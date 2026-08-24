@@ -41,8 +41,7 @@ python3 www/tools/capture.py
 That one command does four things:
 
 - runs the demo programs and inlines their real diagnostics and fault reports
-  into the `<script id="demo-data">` block, along with the crash-debugger
-  recording;
+  into the `<script id="demo-data">` block, along with the debugger recording;
 - runs each program under `tools/demos/snippets/`, diffs it against its `.out`,
   and **pastes its source into the matching `<pre data-snippet>`** — so the code
   the page shows is the code that just ran, in full rather than as an excerpt,
@@ -67,11 +66,27 @@ capture as part of an unrelated change.
 
 ## How the debugger recording is made
 
+The program being driven is `tools/demos/climb.px`. It carries a `:bp` inside a
+function the loop calls twice, and the second call divides by zero — so a single
+run draws **both** screens the debugger has, in this order: a breakpoint stop
+(cyan `⏸`, status bar offering `c continue`), the same marker again as stop #2,
+and then the fault (red `✗ division by zero`, status bar offering `r restart`).
+That works because `crates/praxis-cli/src/run.rs` installs the breakpoint host
+before the entry call and disarms it immediately after; there is no second
+process and no cut. `tools/keys-tui.json` is the take: the `?` overlay, `l`,
+`c`, a `p` the stop refuses, `c` into the fault, `u`/`u`/`home` around the stack,
+and a `p` the fault answers.
+
 `praxis run --debug always` only draws the full-screen TUI when stdin and stdout
 are a terminal; a pipe correctly takes the line-oriented prompt instead, and
 `script(1)` reports a 0x0 window. So `tools/record.py` allocates a pty, sets its
-size with `TIOCSWINSZ`, and feeds it the keystrokes in `tools/keys-tui.json` on a
-schedule, logging the raw output with timestamps.
+size with `TIOCSWINSZ` — 104x32, from `TUI_COLS`/`TUI_ROWS` in `capture.py` —
+and feeds it the keystrokes in `tools/keys-tui.json` on a schedule, logging the
+raw output with timestamps. 104 columns is wide enough for the source pane to
+show a real line and narrow enough that the page can draw the whole screen at a
+legible size; it is *not* wide enough for the locals pane to draw its `@ "expr"`
+provenance column, which is why the take presses `l` to get the same values into
+the wider output pane.
 
 `tools/vt.py` then replays that byte stream through a small VT emulator — enough
 of one for what ratatui emits — and writes one row-diff per redraw.
@@ -102,6 +117,12 @@ A file under `parsers/` carries two directives: `//!` is the human label and
 `//=` is the parser expression shown on the page. The generator requires that
 the `//=` text is literally what the program reads, so the two cannot drift.
 
-Two of the demo programs — `tiles.px` and `maze.px` — are copies of book
-examples, so if one of them changes under `docs/book/examples/` the copy here
-needs the same edit. The rest are written for the site.
+Directly under `tools/demos/` are the programs whose terminals the page shows:
+`segments.px` and `typo.px` and `points.px` and `tiles.px` and `maze.px` for the
+diagnostics and fault reports, and `climb.px` for the debugger recording.
+`points.px` is run with `--debug never` and `climb.px` with `--debug always`;
+which flag each one gets is in `CAPTURES` and `TUI_CMD` in `capture.py`.
+
+Two of them — `tiles.px` and `maze.px` — are copies of book examples, so if one
+of them changes under `docs/book/examples/` the copy here needs the same edit.
+The rest are written for the site.

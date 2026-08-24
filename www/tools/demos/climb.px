@@ -1,0 +1,29 @@
+// Each adjacent pair of readings is a step. Report the steepest
+// climb there is, as a percentage of the reading it started from.
+struct Step {
+    lo: Int
+    hi: Int
+}
+
+fn climb(step: Step) -> Int {
+    var rise = step.hi - step.lo :bp
+    rise * 100 / step.lo
+}
+
+fn measure(xs: Vec[Int], i: Int) -> Int {
+    climb(Step { lo: xs[i], hi: xs[i + 1] })
+}
+
+fn scan(xs: Vec[Int]) -> Int {
+    var steepest = 0
+    for i in 0..xs.len() - 1 {
+        var pct = measure(xs, i)
+        if pct > steepest {
+            steepest = pct
+        }
+    }
+    steepest
+}
+
+var readings = read lines(int)
+out(scan(readings))

@@ -7,10 +7,10 @@ Everything the page shows as terminal output is produced here and inlined into
 `www/index.html`, so the site cannot drift from what the compiler prints. Three
 stages:
 
-  1. `record.py` drives the crash debugger on a **sized pty** and logs its raw
-     output with timestamps. A pipe would take the line-oriented prompt instead
-     of the full-screen TUI, and `script(1)` reports a 0x0 window, so the pty
-     and its `TIOCSWINSZ` are the point rather than an implementation detail.
+  1. `record.py` drives the debugger on a **sized pty** and logs its raw output
+     with timestamps. A pipe would take the line-oriented prompt instead of the
+     full-screen TUI, and `script(1)` reports a 0x0 window, so the pty and its
+     `TIOCSWINSZ` are the point rather than an implementation detail.
   2. `vt.py` replays that stream through a small VT emulator and emits one
      row-diff per redraw.
   3. `pack.py` interns the SGR attributes and writes the blob the page reads.
@@ -44,13 +44,20 @@ CAPTURES = {
 }
 
 # The debugger recording. 104x32 is wide enough that the source pane shows a
-# real line and narrow enough to fit the page's column at a legible size.
+# real line and narrow enough to fit the page's column at a legible size. It is
+# too narrow for the locals pane's `@ "expr"` provenance column, which wants
+# ~132 — so the take presses `l` to put the same values, provenance and all, in
+# the wider output pane.
 TUI_COLS, TUI_ROWS = 104, 32
+
+# `climb.px` carries a `:bp` and then faults, so one run draws both screens the
+# debugger has: the breakpoint stop and the crash. `--debug always` is what asks
+# for them; the pty is what makes them the full-screen ones.
+TUI_CMD = ["run", "climb.px", "--input", "climb.in", "--debug", "always"]
 
 # The widest line a snippet may have. It is what fits a feature card at the
 # page's smallest two-column width without wrapping.
 SNIPPET_COLS = 50
-TUI_CMD = ["run", "walkthrough.px", "--input", "walkthrough.in", "--debug", "always"]
 
 
 def run_px(praxis, path):
