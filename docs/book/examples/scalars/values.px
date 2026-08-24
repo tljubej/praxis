@@ -3,7 +3,7 @@ var n: Int = 42
 var f: Float = 3.5
 var b: Bool = true
 var t: Text = "praxis"
-var c: Char = "p"[0]
+var c: Char = 'p'
 var u: Unit = ()
 
 out(n)

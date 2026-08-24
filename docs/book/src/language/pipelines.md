@@ -132,8 +132,8 @@ bits.insert(5)
 out(bits.to_vec())
 
 // Text yields Char — the same value `t[i]` answers.
-out("mississippi".count(|c| c == "s"[0]))
-out("hello".filter(|c| c != "l"[0]).to_vec())
+out("mississippi".count(|c| c == 's'))
+out("hello".filter(|c| c != 'l').to_vec())
 
 // Map[K, V] yields (K, V), and Counter[T] yields (T, Int).
 var m = Map()

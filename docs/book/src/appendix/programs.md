@@ -157,7 +157,7 @@ fn trees_on_slope(map, right, down) {
     var y = 0
     var hits = 0
     while y < map.height() {
-        if map[x % map.width(), y] == "#"[0] {
+        if map[x % map.width(), y] == '#' {
             hits = hits + 1
         }
         x = x + right
@@ -242,8 +242,8 @@ out(entries.map(|e| e.score).fold(0, |a, s| a + s))
 out(entries.sorted_by_key(|e| 0 - e.score).take(2).map(|e| e.name))
 // `frequencies` counts, and a `Counter` reads absent keys as zero.
 var initials = entries.map(|e| e.name[0]).frequencies()
-out(initials["a"[0]])
-out(initials["z"[0]])
+out(initials['a'])
+out(initials['z'])
 ```
 
 `pipeline.in`:
@@ -397,7 +397,7 @@ var maze = read grid(char)
 
 fn open_cell(maze, p) {
     p.0 >= 0 && p.1 >= 0 && p.0 < maze.width() && p.1 < maze.height()
-        && maze[p.0, p.1] != "#"[0]
+        && maze[p.0, p.1] != '#'
 }
 
 fn neighbours(maze, p) {

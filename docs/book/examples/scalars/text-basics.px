@@ -7,6 +7,6 @@ out(greeting[1])
 
 var vowels = 0
 for c in greeting {
-    if c == "o"[0] || c == "e"[0] { vowels += 1 }
+    if c == 'o' || c == 'e' { vowels += 1 }
 }
 out(vowels)

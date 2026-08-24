@@ -22,5 +22,5 @@ out(entries.map(|e| e.score).fold(0, |a, s| a + s))
 out(entries.sorted_by_key(|e| 0 - e.score).take(2).map(|e| e.name))
 // `frequencies` counts, and a `Counter` reads absent keys as zero.
 var initials = entries.map(|e| e.name[0]).frequencies()
-out(initials["a"[0]])
-out(initials["z"[0]])
+out(initials['a'])
+out(initials['z'])

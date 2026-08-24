@@ -460,17 +460,22 @@ out(data.map.width())
 out(data.map.height())
 out(data.moves.len())
 
-var wall = "#"[0]
+var wall = '#'
 var x = 1
 var y = 1
 var blocked = 0
 for move in data.moves {
     var nx = x
     var ny = y
-    if move == ">"[0] { nx = x + 1 }
-    if move == "<"[0] { nx = x - 1 }
-    if move == "v"[0] { ny = y + 1 }
-    if move == "^"[0] { ny = y - 1 }
+    // `one_of` already refused every other character, but a `Char` match is
+    // never exhaustive without `_`, and an unknown command would stay put.
+    match move {
+        '>' => { nx = x + 1 }
+        '<' => { nx = x - 1 }
+        'v' => { ny = y + 1 }
+        '^' => { ny = y - 1 }
+        _ => {}
+    }
     if data.map[nx, ny] == wall {
         blocked = blocked + 1
     } else {

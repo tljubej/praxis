@@ -12,7 +12,7 @@ fn trees_on_slope(map, right, down) {
     var y = 0
     var hits = 0
     while y < map.height() {
-        if map[x % map.width(), y] == "#"[0] {
+        if map[x % map.width(), y] == '#' {
             hits = hits + 1
         }
         x = x + right

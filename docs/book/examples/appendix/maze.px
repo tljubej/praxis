@@ -13,7 +13,7 @@ var maze = read grid(char)
 
 fn open_cell(maze, p) {
     p.0 >= 0 && p.1 >= 0 && p.0 < maze.width() && p.1 < maze.height()
-        && maze[p.0, p.1] != "#"[0]
+        && maze[p.0, p.1] != '#'
 }
 
 fn neighbours(maze, p) {

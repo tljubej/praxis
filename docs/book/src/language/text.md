@@ -16,7 +16,7 @@ out(greeting[1])
 
 var vowels = 0
 for c in greeting {
-    if c == "o"[0] || c == "e"[0] { vowels += 1 }
+    if c == 'o' || c == 'e' { vowels += 1 }
 }
 out(vowels)
 ```
@@ -225,13 +225,13 @@ Three rows, and they are the whole `Char` surface.
 var digits = "2026"
 var value = 0
 for c in digits {
-    value = value * 10 + (c.to_int() - "0"[0].to_int())
+    value = value * 10 + (c.to_int() - '0'.to_int())
 }
 out(value)
-out("A"[0].to_int())
+out('A'.to_int())
 out(65.to_char())
 out(233.to_char())
-out("A"[0].to_text())
+out('A'.to_text())
 out("count: " + value.to_text())
 ```
 
@@ -289,8 +289,8 @@ the only one that is not a collection:
 // A Text is a pipeline receiver, and its item is the Char `t[i]` answers.
 var line = "a1b2c3"
 out(line.count())
-out(line.count(|c| c >= "0"[0] && c <= "9"[0]))
-out(line.filter(|c| c >= "a"[0]).to_vec().len())
+out(line.count(|c| c >= '0' && c <= '9'))
+out(line.filter(|c| c >= 'a').to_vec().len())
 out(line.map(|c| c.to_int()).sum())
 ```
 
