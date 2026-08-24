@@ -77,6 +77,12 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(grid_contains())
         .entry(grid_neighbors4())
         .entry(grid_neighbors8())
+        .entry(grid_around4())
+        .entry(grid_around8())
+        .entry(grid_count4())
+        .entry(grid_count8())
+        .entry(grid_count4_where())
+        .entry(grid_count8_where())
         .entry(grid_positions())
         .entry(grid_cells())
         .entry(grid_row())
@@ -1671,6 +1677,169 @@ fn grid_neighbors8() -> MethodEntry {
     }
 }
 
+/// `Option[(Int, Int)]` — one direction of a neighbourhood record. `None` is a
+/// direction that leaves the grid, which is exactly what a clipped `Vec`
+/// cannot say.
+fn maybe_point() -> TypePattern {
+    TypePattern::Option(Box::new(point_pattern()))
+}
+
+/// `Around4 { up, left, right, down }` — the plus, read off the page with the
+/// centre skipped (§6.4).
+///
+/// **The field order written here is the runtime's layout order.** A field read
+/// compiles to a slot index taken from this list, and
+/// `praxis_runtime::records::AROUND4_DIRECTIONS` is what the value is assembled
+/// in; the record is nominal so ADR-152's canonicalization leaves both alone,
+/// which means nothing derives one order from the other and the two are simply
+/// required to agree. `around_schemas_match_the_catalog` is what holds them
+/// together — a disagreement reads the wrong direction and says nothing.
+fn around4_pattern() -> TypePattern {
+    TypePattern::Record {
+        name: "Around4",
+        fields: vec![
+            ("up", maybe_point()),
+            ("left", maybe_point()),
+            ("right", maybe_point()),
+            ("down", maybe_point()),
+        ],
+    }
+}
+
+/// `Around8` — the eight cells of a 3×3 block in reading order, centre skipped.
+/// See [`around4_pattern`] on why the order is load-bearing.
+fn around8_pattern() -> TypePattern {
+    TypePattern::Record {
+        name: "Around8",
+        fields: vec![
+            ("up_left", maybe_point()),
+            ("up", maybe_point()),
+            ("up_right", maybe_point()),
+            ("left", maybe_point()),
+            ("right", maybe_point()),
+            ("down_left", maybe_point()),
+            ("down", maybe_point()),
+            ("down_right", maybe_point()),
+        ],
+    }
+}
+
+/// `around4(p)` — the four orthogonal neighbours by name (§6.4).
+///
+/// **Not a replacement for `neighbors4`.** That row answers a `Vec` clipped to
+/// what is in bounds, which is the shape a graph walk takes —
+/// `bfs(start, |p| g.neighbors4(p))` is ADR-060's own spelling and the walk's
+/// neighbours closure is typed `(T) -> Vec[T]`. What it cannot express is
+/// *which* direction each neighbour was, and off the edge of the grid, that
+/// there was a direction at all. Every field here is an `Option`, so both
+/// survive.
+fn grid_around4() -> MethodEntry {
+    MethodEntry {
+        receiver: grid_of_t(),
+        name: "around4",
+        params: vec![point_pattern()],
+        result: around4_pattern(),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridAround4),
+        doc: "The 4 orthogonal neighbors by name: { up, left, right, down }, \
+              each Some((x, y)) or None off the grid.",
+    }
+}
+
+/// `around8(p)` — all eight neighbours by name. See [`grid_around4`].
+fn grid_around8() -> MethodEntry {
+    MethodEntry {
+        receiver: grid_of_t(),
+        name: "around8",
+        params: vec![point_pattern()],
+        result: around8_pattern(),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridAround8),
+        doc: "The 8 neighbors by name, in reading order: { up_left, up, up_right, \
+              left, right, down_left, down, down_right }, each Some((x, y)) or None.",
+    }
+}
+
+/// `count4(p, v)` — the orthogonal in-bounds neighbours holding `v`.
+///
+/// The receiver's `T` is unbounded, exactly as `find(T)` and `find_all(T)` are:
+/// equality goes through the value's own descriptor callback at run time, and a
+/// type without one answers "not equal" rather than being refused here. A
+/// `CapKind` bound would refuse `Grid[T]` receivers that never call this.
+fn grid_count4() -> MethodEntry {
+    MethodEntry {
+        receiver: grid_of_t(),
+        name: "count4",
+        params: vec![point_pattern(), TypePattern::var("T")],
+        result: TypePattern::Scalar(ScalarType::Int),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridCount4),
+        doc: "How many of the 4 orthogonal neighbors hold `value`. \
+              A neighbor off the grid has no cell and is not counted.",
+    }
+}
+
+/// `count8(p, v)` — the eight in-bounds neighbours holding `v`. See
+/// [`grid_count4`].
+fn grid_count8() -> MethodEntry {
+    MethodEntry {
+        receiver: grid_of_t(),
+        name: "count8",
+        params: vec![point_pattern(), TypePattern::var("T")],
+        result: TypePattern::Scalar(ScalarType::Int),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridCount8),
+        doc: "How many of the 8 neighbors hold `value`. \
+              A neighbor off the grid has no cell and is not counted.",
+    }
+}
+
+/// `count4_where(p, f)` — the orthogonal in-bounds neighbours whose cell `f`
+/// accepts.
+///
+/// The predicate is never called for a direction that leaves the grid: there is
+/// no cell to hand it, and inventing one would mean choosing a value the cell
+/// type may not have.
+fn grid_count4_where() -> MethodEntry {
+    MethodEntry {
+        receiver: grid_of_t(),
+        name: "count4_where",
+        params: vec![
+            point_pattern(),
+            TypePattern::Function {
+                params: vec![TypePattern::var("T")],
+                result: Box::new(TypePattern::Scalar(ScalarType::Bool)),
+            },
+        ],
+        result: TypePattern::Scalar(ScalarType::Int),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridCount4Where),
+        doc: "How many of the 4 orthogonal neighbors hold a cell the closure accepts. \
+              A neighbor off the grid has no cell, so the closure never sees one.",
+    }
+}
+
+/// `count8_where(p, f)` — the eight in-bounds neighbours whose cell `f`
+/// accepts. See [`grid_count4_where`].
+fn grid_count8_where() -> MethodEntry {
+    MethodEntry {
+        receiver: grid_of_t(),
+        name: "count8_where",
+        params: vec![
+            point_pattern(),
+            TypePattern::Function {
+                params: vec![TypePattern::var("T")],
+                result: Box::new(TypePattern::Scalar(ScalarType::Bool)),
+            },
+        ],
+        result: TypePattern::Scalar(ScalarType::Int),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridCount8Where),
+        doc: "How many of the 8 neighbors hold a cell the closure accepts. \
+              A neighbor off the grid has no cell, so the closure never sees one.",
+    }
+}
+
 fn grid_positions() -> MethodEntry {
     MethodEntry {
         receiver: grid_of_t(),
@@ -3219,6 +3388,133 @@ mod tests {
         let grid_pat = grid_of_t();
         assert!(cat.by_receiver_and_name(&grid_pat, "width").count() >= 1);
         assert!(cat.by_receiver_and_name(&grid_pat, "neighbors4").count() >= 1);
+    }
+
+    /// **The neighbourhood record's field order is written down twice**, and
+    /// the runtime holds the other copy.
+    ///
+    /// A field read compiles to a slot index taken from *this* list, so what
+    /// this pins is the sequence itself: row order, spelling and arity.
+    /// `praxis_runtime::records::tests::around_schemas_match_the_catalog` is
+    /// the far end of the same assertion — it can see both lists at once, and
+    /// this one is what tells an author editing the catalog that the order is
+    /// not theirs alone to change.
+    ///
+    /// Every field is an `Option`: `None` is a direction that leaves the grid,
+    /// which is the one thing `neighbors4`'s clipped `Vec` cannot say.
+    #[test]
+    fn the_neighbourhood_records_field_order_is_reading_order() {
+        let cat = builtin_catalog();
+        let grid_pat = grid_of_t();
+        for (method, expected) in [
+            ("around4", &["up", "left", "right", "down"][..]),
+            (
+                "around8",
+                &[
+                    "up_left",
+                    "up",
+                    "up_right",
+                    "left",
+                    "right",
+                    "down_left",
+                    "down",
+                    "down_right",
+                ][..],
+            ),
+        ] {
+            let rows: Vec<_> = cat.by_receiver_and_name(&grid_pat, method).collect();
+            assert_eq!(rows.len(), 1, "`Grid[T].{method}` is one row");
+            let TypePattern::Record { name, fields } = &rows[0].result else {
+                panic!("`Grid[T].{method}` answers a nominal record");
+            };
+            assert_eq!(
+                *name,
+                if method == "around4" {
+                    "Around4"
+                } else {
+                    "Around8"
+                }
+            );
+            let names: Vec<&str> = fields.iter().map(|(n, _)| *n).collect();
+            assert_eq!(names, expected, "`{name}`'s fields are its slot order");
+            for (fname, fpat) in fields {
+                assert_eq!(
+                    *fpat,
+                    TypePattern::Option(Box::new(point_pattern())),
+                    "`{name}.{fname}` is an Option[(Int, Int)]"
+                );
+            }
+            // The display is the name alone — a nominal record *is* its name,
+            // and that is what hover and completion read.
+            assert_eq!(rows[0].result.to_string(), *name);
+        }
+    }
+
+    /// **`neighbors4`/`neighbors8` are unchanged**, and that is a decision
+    /// rather than an omission.
+    ///
+    /// The graph walks take a neighbours closure typed `(T) -> Vec[T]` —
+    /// `bfs(start, |p| g.neighbors4(p))` is ADR-060's own spelling, and
+    /// `docs/book/examples/grid-graphs/neighbours-must-be-a-vec.px` gates the
+    /// refusal when it is not a `Vec`. Retyping these rows to the record would
+    /// break every walk in the book; the record is an addition beside them.
+    #[test]
+    fn the_clipped_vec_rows_still_answer_a_vec() {
+        let cat = builtin_catalog();
+        let grid_pat = grid_of_t();
+        let vec_of_points = TypePattern::Collection {
+            ctor: CollectionCtor::Vec,
+            args: vec![point_pattern()],
+        };
+        for method in ["neighbors4", "neighbors8"] {
+            let rows: Vec<_> = cat.by_receiver_and_name(&grid_pat, method).collect();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(
+                rows[0].result, vec_of_points,
+                "`{method}` answers the clipped Vec a graph walk consumes"
+            );
+        }
+    }
+
+    /// The four counts: two compare a value, two run a closure, all four answer
+    /// an `Int`, and only the closure pair can fault.
+    ///
+    /// The effect is the assertion. `MethodEntry::can_fault` reads the manifest,
+    /// and a `_where` row marked `Allocates` would emit no `CheckFault` — a
+    /// predicate that divided by zero would set a fault nothing reads and hand
+    /// the program a Unit sentinel typed as an `Int` (ADR-088). The
+    /// value-comparing pair is the contrast: it calls nothing, so a declared
+    /// fault there would be a dead check after every call.
+    #[test]
+    fn only_the_counts_that_run_a_closure_can_fault() {
+        let cat = builtin_catalog();
+        let grid_pat = grid_of_t();
+        let predicate = TypePattern::Function {
+            params: vec![TypePattern::var("T")],
+            result: Box::new(TypePattern::Scalar(ScalarType::Bool)),
+        };
+        for (method, second, can_fault) in [
+            ("count4", TypePattern::var("T"), false),
+            ("count8", TypePattern::var("T"), false),
+            ("count4_where", predicate.clone(), true),
+            ("count8_where", predicate, true),
+        ] {
+            let rows: Vec<_> = cat.by_receiver_and_name(&grid_pat, method).collect();
+            assert_eq!(rows.len(), 1, "`Grid[T].{method}` is one row");
+            let row = rows[0];
+            assert_eq!(
+                row.params,
+                vec![point_pattern(), second],
+                "`{method}` takes the position and then what to count"
+            );
+            assert_eq!(row.result, TypePattern::Scalar(ScalarType::Int));
+            assert_eq!(
+                row.can_fault(),
+                can_fault,
+                "`{method}`: only a row that calls back into the program \
+                 needs a fault check after it"
+            );
+        }
     }
 
     /// **A standing invariant.** Every catalog row that lowers to a runtime

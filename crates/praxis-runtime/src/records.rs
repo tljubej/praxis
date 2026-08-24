@@ -317,6 +317,180 @@ pub static RECORD: TypeDescriptor = TypeDescriptor::builtin::<RecordPayload>(
 )
 .with_owned_bytes(record_owned_bytes);
 
+// --- the grid neighbourhood records (§6.4) ---------------------------------
+//
+// `Around4` and `Around8` are the two nominal records the *runtime* builds:
+// `g.around4(p)` and `g.around8(p)` answer one, a field per direction, each an
+// `Option[(Int, Int)]` whose `None` is a direction that leaves the grid. They
+// live here rather than in `abi.rs` because the field order is the schema's,
+// and the schema is a record.
+
+/// One direction of a neighbourhood record: the field's name and the `(dx, dy)`
+/// step it names.
+///
+/// Name and offset are **one tuple** on purpose. Two parallel lists — field
+/// names here, offsets in the wrapper — is exactly the shape that lets slot *i*
+/// hold the neighbour of direction *j*, which no test of either list alone
+/// would catch.
+pub struct Direction {
+    /// The record field's name, and therefore the schema's slot at this index.
+    pub name: &'static str,
+    /// Column step. `y` grows downward, so `down` is `+1`.
+    pub dx: i64,
+    /// Row step.
+    pub dy: i64,
+}
+
+/// `Around4`'s directions, **in field order**: the plus read off the page,
+/// centre skipped — up, left, right, down.
+///
+/// # The order is load-bearing
+///
+/// A field read compiles to a slot index taken from the *static* type's field
+/// order (the method catalog's `Around4` row), while a value built here is laid
+/// out in *this* order. ADR-152's permutation into a first-written canonical
+/// order applies only to anonymous shapes, so `Around4` is nominal and these
+/// two lists are simply required to agree. `around_schemas_match_the_catalog`
+/// is what holds them together; a disagreement reads the wrong field and says
+/// nothing.
+///
+/// Note this is **not** `praxis_grid_neighbors4`'s order, which is up, down,
+/// left, right. That wrapper answers a clipped `Vec` in which position carries
+/// no meaning, so nothing depended on its order and nothing changes it.
+pub static AROUND4_DIRECTIONS: &[Direction] = &[
+    Direction {
+        name: "up",
+        dx: 0,
+        dy: -1,
+    },
+    Direction {
+        name: "left",
+        dx: -1,
+        dy: 0,
+    },
+    Direction {
+        name: "right",
+        dx: 1,
+        dy: 0,
+    },
+    Direction {
+        name: "down",
+        dx: 0,
+        dy: 1,
+    },
+];
+
+/// `Around8`'s directions, **in field order**: the eight cells of a 3×3 block
+/// in reading order, centre skipped. Already `praxis_grid_neighbors8`'s order,
+/// which is what makes a printed `Around8` look like the block it describes.
+///
+/// See [`AROUND4_DIRECTIONS`] for why the order is load-bearing.
+pub static AROUND8_DIRECTIONS: &[Direction] = &[
+    Direction {
+        name: "up_left",
+        dx: -1,
+        dy: -1,
+    },
+    Direction {
+        name: "up",
+        dx: 0,
+        dy: -1,
+    },
+    Direction {
+        name: "up_right",
+        dx: 1,
+        dy: -1,
+    },
+    Direction {
+        name: "left",
+        dx: -1,
+        dy: 0,
+    },
+    Direction {
+        name: "right",
+        dx: 1,
+        dy: 0,
+    },
+    Direction {
+        name: "down_left",
+        dx: -1,
+        dy: 1,
+    },
+    Direction {
+        name: "down",
+        dx: 0,
+        dy: 1,
+    },
+    Direction {
+        name: "down_right",
+        dx: 1,
+        dy: 1,
+    },
+];
+
+/// Leak the `'static` schema for a neighbourhood record: one field per
+/// direction, in `directions` order, every field an `Option[(Int, Int)]`.
+///
+/// The field descriptor is [`crate::enums::ENUM`] rather than a null. A null is
+/// legal in a *tuple* slot and [`RecordSchema::descriptor_at`] honours it, but
+/// `record_format` and `record_equals` dereference `fields[i].descriptor`
+/// directly — and here there is nothing to be honest about anyway: every field
+/// of both shapes is an `Option`, statically, for every value ever built.
+fn leak_around_schema(
+    name: &'static str,
+    directions: &'static [Direction],
+) -> &'static RecordSchema {
+    let fields: Vec<RecordField> = directions
+        .iter()
+        .map(|d| RecordField {
+            name: d.name,
+            descriptor: &crate::enums::ENUM,
+        })
+        .collect();
+    Box::leak(Box::new(RecordSchema {
+        identity: SchemaIdentity::Nominal(name),
+        fields: Box::leak(fields.into_boxed_slice()),
+    }))
+}
+
+/// The runtime's own `'static` schema for `Around4` (§6.4).
+///
+/// Nominal, so [`RecordSchema::same_type`] compares the name as well as the
+/// shape — the runtime is the only producer of an `Around4`, and it stays that
+/// way because no source syntax declares one.
+///
+/// A plain `static` will not do: `*const TypeDescriptor` is neither `Send` nor
+/// `Sync`. This is the `OnceLock<SyncPtr>` + `Box::leak` idiom
+/// [`crate::enums::option_schema`] and `tuples::point_schema` already use.
+#[must_use]
+pub fn around4_schema() -> &'static RecordSchema {
+    use std::sync::OnceLock;
+    struct SyncPtr(&'static RecordSchema);
+    // SAFETY: the leaked schema and every descriptor it points at are immutable
+    // and outlive every thread.
+    unsafe impl Send for SyncPtr {}
+    unsafe impl Sync for SyncPtr {}
+    static AROUND4: OnceLock<SyncPtr> = OnceLock::new();
+    AROUND4
+        .get_or_init(|| SyncPtr(leak_around_schema("Around4", AROUND4_DIRECTIONS)))
+        .0
+}
+
+/// The runtime's own `'static` schema for `Around8` (§6.4). See
+/// [`around4_schema`].
+#[must_use]
+pub fn around8_schema() -> &'static RecordSchema {
+    use std::sync::OnceLock;
+    struct SyncPtr(&'static RecordSchema);
+    // SAFETY: as `around4_schema`.
+    unsafe impl Send for SyncPtr {}
+    unsafe impl Sync for SyncPtr {}
+    static AROUND8: OnceLock<SyncPtr> = OnceLock::new();
+    AROUND8
+        .get_or_init(|| SyncPtr(leak_around_schema("Around8", AROUND8_DIRECTIONS)))
+        .0
+}
+
 /// The heap bytes a record owns beyond its payload, for GC pacing.
 /// `capacity`, not `len`: the buffer's real footprint is what the collector is
 /// paced against.
@@ -505,6 +679,111 @@ mod tests {
         let a = record_of(&mut ctx, two_fields, &[1, 2]);
         let b = record_of(&mut ctx, renamed, &[1, 2]);
         assert!(!equal(a, b));
+    }
+
+    /// **ADR-152, and the reason `Around4`/`Around8` are nominal.**
+    ///
+    /// A field read compiles to a slot index taken from the *catalog* row's
+    /// field order; a value is assembled in the *schema's*. Nothing derives one
+    /// from the other — the permutation into a canonical order that keeps the
+    /// two honest for an anonymous shape applies only when the def has no name
+    /// — so the agreement has to be asserted, and this is where.
+    ///
+    /// A drift here is silent: `a.up` would answer the neighbour to the left,
+    /// with no diagnostic anywhere and no crash. That is the whole failure mode
+    /// ADR-152 exists about.
+    #[test]
+    fn around_schemas_match_the_catalog() {
+        use praxis_stdlib::type_pattern::{CollectionCtor, TypePattern};
+
+        let catalog = praxis_stdlib::builtin_catalog();
+        let grid = TypePattern::Collection {
+            ctor: CollectionCtor::Grid,
+            args: vec![TypePattern::var("T")],
+        };
+
+        for (method, schema, directions) in [
+            (
+                "around4",
+                super::around4_schema(),
+                super::AROUND4_DIRECTIONS,
+            ),
+            (
+                "around8",
+                super::around8_schema(),
+                super::AROUND8_DIRECTIONS,
+            ),
+        ] {
+            let entry = catalog
+                .by_receiver_and_name(&grid, method)
+                .next()
+                .unwrap_or_else(|| panic!("`Grid[T].{method}` is a catalog row"));
+            let TypePattern::Record { name, fields } = &entry.result else {
+                panic!("`Grid[T].{method}` answers a nominal record");
+            };
+
+            // The name is the record's identity, and a `Nominal` schema is what
+            // keeps two `Around4`s from comparing equal to two `Around8`s.
+            assert_eq!(
+                schema.identity,
+                SchemaIdentity::Nominal(name),
+                "`{method}`'s schema must name the type its row does"
+            );
+
+            let from_catalog: Vec<&str> = fields.iter().map(|(n, _)| *n).collect();
+            let from_schema: Vec<&str> = schema.fields.iter().map(|f| f.name).collect();
+            assert_eq!(
+                from_catalog, from_schema,
+                "`{method}`'s catalog field order is the slot index a field read \
+                 compiles to, and the schema's is where the value's fields land"
+            );
+
+            // …and the direction table is the third list that must agree: it is
+            // what the wrapper iterates, so slot *i* holds `directions[i]`.
+            let from_directions: Vec<&str> = directions.iter().map(|d| d.name).collect();
+            assert_eq!(from_directions, from_schema);
+
+            // Every field is an `Option[(Int, Int)]`, which is what makes
+            // `crate::enums::ENUM` the right descriptor for all of them.
+            for (fname, fpat) in fields {
+                assert!(
+                    matches!(fpat, TypePattern::Option(_)),
+                    "`{method}.{fname}` must be an Option: a direction that \
+                     leaves the grid has no point"
+                );
+            }
+            for field in schema.fields {
+                assert!(
+                    std::ptr::eq(field.descriptor, &crate::enums::ENUM),
+                    "`{method}.{}` holds an Option, so its slot dispatches \
+                     through ENUM",
+                    field.name
+                );
+            }
+        }
+    }
+
+    /// The two shapes are different *types*, not one shape at two arities.
+    ///
+    /// `same_type` compares the identity before the field list, so this is
+    /// really a check that the identities were not copy-pasted — an `Around8`
+    /// schema calling itself `Around4` would make an eight-field record compare
+    /// against a four-field one, and `record_equals` would answer on the arity
+    /// rather than on the type.
+    #[test]
+    fn around4_and_around8_are_two_types() {
+        let four = super::around4_schema();
+        let eight = super::around8_schema();
+        assert_eq!(four.identity, SchemaIdentity::Nominal("Around4"));
+        assert_eq!(eight.identity, SchemaIdentity::Nominal("Around8"));
+        assert_eq!(four.arity(), 4);
+        assert_eq!(eight.arity(), 8);
+        assert!(!four.same_type(eight));
+        // Each is interned once, so a second call is the same allocation and
+        // two values built in one process are one type by pointer as well as by
+        // name.
+        assert!(std::ptr::eq(four, super::around4_schema()));
+        assert!(std::ptr::eq(eight, super::around8_schema()));
     }
 
     #[test]

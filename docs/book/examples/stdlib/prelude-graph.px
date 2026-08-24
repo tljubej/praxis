@@ -8,6 +8,16 @@ fn steps(n: Int) -> Vec[Int] {
 out(bfs(1, |n| steps(n)).len())
 out(dfs(1, |n| steps(n)).len())
 out(flood_fill(1, |n| steps(n)).len())
-out(bfs_distance(1, |n| steps(n), |n| n == 20))
 out(dijkstra(1, |n| steps(n), |a, b| b - a).len())
-out(a_star(1, |n| steps(n), |a, b| b - a, |n| 20 - n, |n| n == 20))
+
+out(bfs_distance(1, |n| steps(n), |n| n == 20))
+out(bfs_path(1, |n| steps(n), |n| n == 20))
+out(dfs_distance(1, |n| steps(n), |n| n == 20))
+out(dfs_path(1, |n| steps(n), |n| n == 20))
+out(dijkstra_distance(1, |n| steps(n), |a, b| b - a, |n| n == 20))
+out(dijkstra_path(1, |n| steps(n), |a, b| b - a, |n| n == 20))
+out(a_star_distance(1, |n| steps(n), |a, b| b - a, |n| 20 - n, |n| n == 20))
+out(a_star_path(1, |n| steps(n), |a, b| b - a, |n| 20 - n, |n| n == 20))
+
+out(bfs_distance(1, |n| steps(n), |n| n == 21))
+out(bfs_path(1, |n| steps(n), |n| n == 21))

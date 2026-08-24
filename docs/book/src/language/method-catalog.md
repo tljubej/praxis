@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 143 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 144th
+Every method in Praxis is a row in one table. There are 149 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 150th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -363,9 +363,15 @@ safepoint.
 
 | Method | Result | Mutates | Faults | Allocates | What it does |
 |---|---|---|---|---|---|
+| `around4((Int, Int))` | `Around4` | no | no | yes | The 4 orthogonal neighbors by name: { up, left, right, down }, each Some((x, y)) or None off the grid. |
+| `around8((Int, Int))` | `Around8` | no | no | yes | The 8 neighbors by name, in reading order: { up_left, up, up_right, left, right, down_left, down, down_right }, each Some((x, y)) or None. |
 | `cells()` | `Vec[T]` | no | no | yes | All cells in row-major order, as a Vec. |
 | `column(Int)` | `Vec[T]` | no | yes | yes | Column `x` as a Vec; faults if out of range. |
 | `contains(Int, Int)` | `Bool` | no | no | no | True iff (x, y) is within the grid. |
+| `count4((Int, Int), T)` | `Int` | no | no | yes | How many of the 4 orthogonal neighbors hold `value`. A neighbor off the grid has no cell and is not counted. |
+| `count4_where((Int, Int), (T) -> Bool)` | `Int` | no | yes | yes | How many of the 4 orthogonal neighbors hold a cell the closure accepts. A neighbor off the grid has no cell, so the closure never sees one. |
+| `count8((Int, Int), T)` | `Int` | no | no | yes | How many of the 8 neighbors hold `value`. A neighbor off the grid has no cell and is not counted. |
+| `count8_where((Int, Int), (T) -> Bool)` | `Int` | no | yes | yes | How many of the 8 neighbors hold a cell the closure accepts. A neighbor off the grid has no cell, so the closure never sees one. |
 | `find(T)` | `Option[(Int, Int)]` | no | no | yes | The first (x, y) whose cell equals `value` as `Some((x, y))`, or `None`. |
 | `find_all(T)` | `Vec[(Int, Int)]` | no | no | yes | All (x, y) positions whose cell equals `value`, as a Vec. |
 | `get(Int, Int)` | `T` | no | yes | no | The cell at (x, y); faults if out of range. |
@@ -383,9 +389,17 @@ safepoint.
 A grid is indexed `(x, y)` with `x` the column and `y` the row, and
 `positions()`, `cells()` and `find_all()` walk it in row-major order.
 
+`Around4` and `Around8` are the catalog's only named result types, and they are
+**records, not collections**: read the field with a dot, `a.up`, and every one
+of them is an `Option[(Int, Int)]`. `Around4` is the plus with the centre
+skipped; `Around8` is the whole 3×3 block in reading order, again without the
+centre. Neither has a constructor — a grid is the only thing that makes one —
+and the order the rows above list the fields in is the order the runtime lays
+the value out in, which is why it is written that way and not alphabetically.
+
 ```praxis
 var g = read grid(one_of(".#"))
-var wall = "#"[0]
+var wall = '#'
 
 out(g.width())
 out(g.height())
@@ -397,6 +411,13 @@ out(g.cells())
 out(g.positions().len())
 out(g.neighbors4((1, 1)))
 out(g.neighbors8((0, 0)))
+out(g.around4((1, 1)))
+out(g.around8((0, 0)))
+out(g.around4((1, 1)).right)
+out(g.count4((1, 1), wall))
+out(g.count8((1, 1), wall))
+out(g.count4_where((1, 1), |c| c != wall))
+out(g.count8_where((1, 1), |c| c != wall))
 out(g.find(wall))
 out(g.find_all(wall))
 out(g.transpose().row(0))
@@ -425,6 +446,13 @@ false
 6
 [(1, 0), (0, 1), (2, 1)]
 [(1, 0), (0, 1), (1, 1)]
+{ up: Some((1, 0)), left: Some((0, 1)), right: Some((2, 1)), down: None }
+{ up_left: None, up: None, up_right: None, left: None, right: Some((1, 0)), down_left: None, down: Some((0, 1)), down_right: Some((1, 1)) }
+Some((2, 1))
+2
+2
+1
+3
 Some((1, 0))
 [(1, 0), (2, 1)]
 [., .]
@@ -434,8 +462,27 @@ Some((1, 0))
 ```
 
 `neighbors4` and `neighbors8` return only the in-bounds neighbours, so they are
-already the neighbour function a graph walk wants. `transpose`, `rotate_left`
-and `rotate_right` answer copies and leave the receiver alone.
+already the neighbour function a graph walk wants: `bfs(start, |p| g.neighbors4(p))`
+type-checks because the walk's neighbours closure is `(T) -> Vec[T]`.
+
+**`around4` and `around8` are not those rows spelled differently.** A clipped
+`Vec` cannot say *which* direction each neighbour was, and at the edge of the
+grid it cannot say there was a direction at all — `(1, 1)` above has three
+orthogonal neighbours and the `Vec` has three entries, with nothing to mark the
+missing `down`. Every field of an `Around4` is an `Option`, so both survive, at
+the cost of no longer being a `Vec` a walk can consume. Take the `Vec` for a
+search and the record when the direction is the answer.
+
+`count4` and `count8` compare each in-bounds neighbouring **cell** to a value,
+where `neighbors4` and `neighbors8` answer positions; `count4_where` and
+`count8_where` take a predicate on the cell instead. A neighbour off the grid
+has no cell, so it is never counted and the closure never sees one — which is
+why the `_where` pair is the only Grid row besides `column`, `get`, `row` and
+`set` that can fault, and it faults for the predicate's reasons rather than for
+any of its own.
+
+`transpose`, `rotate_left` and `rotate_right` answer copies and leave the
+receiver alone.
 
 **A `Grid` is deliberately not a pipeline receiver.** `for cell in g` walks it
 in row-major order, but `g.map(f)` is a `Y110`: a grid enters a pipeline through
@@ -899,7 +946,7 @@ out((9223372036854775807).checked_add(1))
 out((5).checked_sub(1))
 out((3).wrapping_mul(4))
 out((1660).to_text())
-out("A"[0].to_text())
+out('A'.to_text())
 ```
 
 ```text
@@ -1041,7 +1088,7 @@ instead.
 out("a,b".split(","))
 out([1.5, 2.5].sum())
 out([1, 2].to_map())
-out(["a"[0]].join(""))
+out(['a'].join(""))
 out([1, 2].to_text())
 ```
 
@@ -1067,9 +1114,9 @@ error[Y001]: expected (?T, ?U), found Int
 
 error[Y001]: expected Text, found Char
 
-  catalog-refusals.px:4:14
-  4 | out(["a"[0]].join(""))
-    |              ^^^^ expected Text, found Char
+  catalog-refusals.px:4:11
+  4 | out(['a'].join(""))
+    |           ^^^^ expected Text, found Char
 
 error[Y001]: expected Char, found Int
 

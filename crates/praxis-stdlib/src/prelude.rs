@@ -131,6 +131,13 @@ pub const PRELUDE: &[PreludeEntry] = &[
     // — none of these takes a graph object, so the graph *is* the neighbour
     // function (ADR-060). Every state a walk visits is remembered, so the state
     // type has to be usable as a key.
+    //
+    // The names spell out what a helper answers: **the bare name is the whole
+    // walk, `_distance` is the number of the cheapest route to a goal, and
+    // `_path` is the route.** So a reader who knows one family knows all four,
+    // and a family that has no whole-walk meaning has no bare name — which is
+    // why A\* is only `a_star_distance` and `a_star_path`. `flood_fill` is the
+    // unordered twin of `bfs` and takes no goal at all: a `Set` has no route.
     PreludeEntry::new(
         "bfs",
         "Breadth-first walk: `bfs(start, |s| neighbors(s))` answers every state reached, in the order it was reached.",
@@ -140,16 +147,40 @@ pub const PRELUDE: &[PreludeEntry] = &[
         "Steps to the first state a predicate accepts, or `None` when no goal is reachable: `bfs_distance(start, |s| neighbors(s), |s| s == goal)`.",
     ),
     PreludeEntry::new(
+        "bfs_path",
+        "A shortest route to the first state a predicate accepts, start to goal inclusive, or `None`: `bfs_path(start, |s| neighbors(s), |s| s == goal)`.",
+    ),
+    PreludeEntry::new(
         "dfs",
         "Depth-first walk: `dfs(start, |s| neighbors(s))` answers every state reached, in the order it was reached.",
+    ),
+    PreludeEntry::new(
+        "dfs_distance",
+        "Steps along the route depth-first search reaches a goal by, which need not be the fewest, or `None`: `dfs_distance(start, |s| neighbors(s), |s| s == goal)`.",
+    ),
+    PreludeEntry::new(
+        "dfs_path",
+        "The route depth-first search reaches a goal by, which need not be a shortest one, or `None`: `dfs_path(start, |s| neighbors(s), |s| s == goal)`.",
     ),
     PreludeEntry::new(
         "dijkstra",
         "Least cost from a start state to each reachable state, as a `Map`: `dijkstra(start, |s| neighbors(s), |a, b| weight(a, b))`. An unreachable state is absent rather than `None`.",
     ),
     PreludeEntry::new(
-        "a_star",
-        "Cost of the cheapest path to a goal, or `None`: `a_star(start, neighbors, weight, heuristic, goal)`, where the heuristic estimates the remaining cost from one state.",
+        "dijkstra_distance",
+        "Cost of the cheapest route to a goal, or `None`: `dijkstra_distance(start, |s| neighbors(s), |a, b| weight(a, b), |s| s == goal)`.",
+    ),
+    PreludeEntry::new(
+        "dijkstra_path",
+        "The cheapest route to a goal, start to goal inclusive, or `None`: `dijkstra_path(start, |s| neighbors(s), |a, b| weight(a, b), |s| s == goal)`.",
+    ),
+    PreludeEntry::new(
+        "a_star_distance",
+        "Cost of the cheapest route to a goal, or `None`: `a_star_distance(start, neighbors, weight, heuristic, goal)`, where the heuristic estimates the remaining cost from one state.",
+    ),
+    PreludeEntry::new(
+        "a_star_path",
+        "The cheapest route to a goal, start to goal inclusive, or `None`: `a_star_path(start, neighbors, weight, heuristic, goal)`, where the heuristic estimates the remaining cost from one state.",
     ),
     PreludeEntry::new(
         "flood_fill",
@@ -200,8 +231,14 @@ pub const BUILTIN_TYPES: &[TypeEntry] = &[
 /// to build the scheme, so a helper's signature and the wrapper it becomes are
 /// written down once; the arity that follows from `params` is checked against
 /// [`RuntimeSymbol::arity`] by a unit test, which is as close to ADR-058's
-/// "the arity is the wrapper's arity" as a family with six different shapes
-/// can get.
+/// "the arity is the wrapper's arity" as a family with this many shapes can
+/// get.
+///
+/// The naming is a rule and not a habit: **the bare name is the whole walk,
+/// `_distance` is the number of the cheapest route to a goal, and `_path` is
+/// the route.** So every goal-directed search comes in both forms, over the
+/// same parameters, and a name tells a reader which of the three questions it
+/// answers before they read the row.
 ///
 /// Every helper's first parameter is the start state and every other one is a
 /// function of it, which is §6.5's own spelling:
@@ -228,10 +265,28 @@ pub const GRAPH_HELPERS: &[GraphHelper] = &[
         GraphResult::Distance,
     ),
     GraphHelper::new(
+        "bfs_path",
+        RuntimeSymbol::BfsPath,
+        &[GraphParam::Start, GraphParam::Neighbours, GraphParam::Goal],
+        GraphResult::Path,
+    ),
+    GraphHelper::new(
         "dfs",
         RuntimeSymbol::Dfs,
         &[GraphParam::Start, GraphParam::Neighbours],
         GraphResult::VisitOrder,
+    ),
+    GraphHelper::new(
+        "dfs_distance",
+        RuntimeSymbol::DfsDistance,
+        &[GraphParam::Start, GraphParam::Neighbours, GraphParam::Goal],
+        GraphResult::Distance,
+    ),
+    GraphHelper::new(
+        "dfs_path",
+        RuntimeSymbol::DfsPath,
+        &[GraphParam::Start, GraphParam::Neighbours, GraphParam::Goal],
+        GraphResult::Path,
     ),
     GraphHelper::new(
         "dijkstra",
@@ -244,8 +299,30 @@ pub const GRAPH_HELPERS: &[GraphHelper] = &[
         GraphResult::CostTable,
     ),
     GraphHelper::new(
-        "a_star",
-        RuntimeSymbol::AStar,
+        "dijkstra_distance",
+        RuntimeSymbol::DijkstraDistance,
+        &[
+            GraphParam::Start,
+            GraphParam::Neighbours,
+            GraphParam::Weight,
+            GraphParam::Goal,
+        ],
+        GraphResult::Distance,
+    ),
+    GraphHelper::new(
+        "dijkstra_path",
+        RuntimeSymbol::DijkstraPath,
+        &[
+            GraphParam::Start,
+            GraphParam::Neighbours,
+            GraphParam::Weight,
+            GraphParam::Goal,
+        ],
+        GraphResult::Path,
+    ),
+    GraphHelper::new(
+        "a_star_distance",
+        RuntimeSymbol::AStarDistance,
         &[
             GraphParam::Start,
             GraphParam::Neighbours,
@@ -254,6 +331,18 @@ pub const GRAPH_HELPERS: &[GraphHelper] = &[
             GraphParam::Goal,
         ],
         GraphResult::Distance,
+    ),
+    GraphHelper::new(
+        "a_star_path",
+        RuntimeSymbol::AStarPath,
+        &[
+            GraphParam::Start,
+            GraphParam::Neighbours,
+            GraphParam::Weight,
+            GraphParam::Heuristic,
+            GraphParam::Goal,
+        ],
+        GraphResult::Path,
     ),
     GraphHelper::new(
         "flood_fill",
@@ -303,6 +392,15 @@ pub enum GraphResult {
     /// no goal is reachable. "Unreachable" is an ordinary outcome of a search,
     /// not a fault, and a sentinel `-1` would be a number nobody wrote.
     Distance,
+    /// `Option[Vec[T]]` — the route to the goal a search stopped at, from the
+    /// start to the goal inclusive, or `None` when no goal is reachable.
+    ///
+    /// The `Option` is [`Distance`](Self::Distance)'s, for the same reason: a
+    /// helper that takes a goal may not find one. An empty `Vec` could not
+    /// stand for that, because a route that *was* found always holds at least
+    /// its own start — so "no route" and "a route of nothing" would be the same
+    /// value.
+    Path,
 }
 
 /// One graph prelude helper: the source name, the wrapper it lowers to, and the
@@ -862,15 +960,21 @@ mod tests {
         for h in GRAPH_HELPERS {
             assert!(prelude.contains(h.name), "{} is not in PRELUDE", h.name);
         }
-        // §6.5's six algorithms, verbatim. (Its list also names connected
-        // components and topological sort; neither is a `PRELUDE` name, so
-        // neither is a phantom.)
+        // §6.5's algorithms, in the three questions each family can answer.
+        // (Its list also names connected components and topological sort;
+        // neither is a `PRELUDE` name, so neither is a phantom.)
         for required in [
             "bfs",
             "bfs_distance",
+            "bfs_path",
             "dfs",
+            "dfs_distance",
+            "dfs_path",
             "dijkstra",
-            "a_star",
+            "dijkstra_distance",
+            "dijkstra_path",
+            "a_star_distance",
+            "a_star_path",
             "flood_fill",
         ] {
             assert!(
@@ -880,10 +984,14 @@ mod tests {
         }
         assert!(graph_helper("abs").is_none());
         assert!(graph_helper("out").is_none());
+        // A\* has no whole-walk meaning — "every state A\* reaches" is not a
+        // question anyone asks — so the bare name is not a helper, and the
+        // family is its two goal-directed forms alone.
+        assert!(graph_helper("a_star").is_none());
     }
 
     /// A helper's source arity is its wrapper's arity. `params` states the
-    /// *shape* of each argument because six helpers have five different
+    /// *shape* of each argument because the helpers have several different
     /// signatures and the manifest cannot say which is which — but the count
     /// still has one authority, so a row that grew a parameter without growing
     /// its wrapper is a failure here rather than a call that passes garbage in
@@ -899,7 +1007,7 @@ mod tests {
             );
             // Every wrapper takes only `Gc` operands after the context and
             // returns one — the uniform shape that makes the MIR lowering one
-            // path for all six rather than six branches.
+            // path for the whole table rather than a branch per name.
             assert_uniform_gc_wrapper(h.symbol, h.name, 0);
         }
     }
@@ -931,19 +1039,68 @@ mod tests {
         }
     }
 
-    /// A search that can fail to find anything answers with an `Option`, and a
-    /// walk that always reaches at least its own start does not. The pairing is
-    /// the rule: `dijkstra` needs no `Option` because an unreachable state is
-    /// *absent* from its table, and `bfs`/`dfs`/`flood_fill` always contain the
-    /// start.
+    /// **A helper that takes a goal may not find one, and that is what the
+    /// `Option` is for — whether the answer is the number or the route.** A
+    /// walk that always reaches at least its own start needs no `Option` and
+    /// does not get one: `dijkstra`'s unreachable state is *absent* from its
+    /// table, and `bfs`/`dfs`/`flood_fill` always contain the start.
+    ///
+    /// The biconditional is the whole rule. A goal-directed helper whose result
+    /// is not optional would have to invent an answer for "no goal"; a
+    /// non-goal-directed one that answered `None` would be claiming an absence
+    /// nothing can produce.
     #[test]
     fn only_a_goal_directed_helper_can_answer_with_nothing() {
         for h in GRAPH_HELPERS {
             let goal_directed = h.params.contains(&GraphParam::Goal);
-            let optional = h.result == GraphResult::Distance;
+            let optional = matches!(h.result, GraphResult::Distance | GraphResult::Path);
             assert_eq!(
                 goal_directed, optional,
                 "{} looks for a goal but cannot say it found none (or vice versa)",
+                h.name
+            );
+        }
+    }
+
+    /// **Every goal-directed search comes in both forms**, over the same
+    /// parameters: for each `X_distance` there is an `X_path` and for each
+    /// `X_path` an `X_distance`. That is the harmonization the family is named
+    /// for, and it is checked rather than intended — a new search added with
+    /// only one of its two forms fails here instead of leaving a reader to
+    /// discover that `dijkstra_path` exists and `dijkstra_distance` does not.
+    ///
+    /// The parameters have to match too. Two forms of one search that disagreed
+    /// about their arguments would be two searches sharing a prefix.
+    #[test]
+    fn a_goal_directed_helper_answers_both_the_number_and_the_route() {
+        for h in GRAPH_HELPERS {
+            let (family, twin_suffix, twin_result) = match h.result {
+                GraphResult::Distance => (
+                    h.name.strip_suffix("_distance").unwrap_or_else(|| {
+                        panic!("{} answers a distance but is not `_distance`", h.name)
+                    }),
+                    "_path",
+                    GraphResult::Path,
+                ),
+                GraphResult::Path => (
+                    h.name
+                        .strip_suffix("_path")
+                        .unwrap_or_else(|| panic!("{} answers a path but is not `_path`", h.name)),
+                    "_distance",
+                    GraphResult::Distance,
+                ),
+                _ => continue,
+            };
+            let twin_name = format!("{family}{twin_suffix}");
+            let twin =
+                graph_helper(&twin_name).unwrap_or_else(|| panic!("{} has no {twin_name}", h.name));
+            assert_eq!(
+                twin.result, twin_result,
+                "{twin_name} answers the wrong shape"
+            );
+            assert_eq!(
+                twin.params, h.params,
+                "{} and {twin_name} are two forms of one search and must take the same arguments",
                 h.name
             );
         }

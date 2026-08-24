@@ -1,6 +1,6 @@
 # The prelude
 
-Thirty-one names are bound in every Praxis file before the first line runs.
+Thirty-seven names are bound in every Praxis file before the first line runs.
 There is no import, no `use`, and no way to get more: a program is one file, and
 the prelude is the whole free-function surface of the language. Everything else
 is a method, and those are in [the method catalog](method-catalog.md).
@@ -325,27 +325,46 @@ else about them is what [enums](enums.md) says about any variant.
 
 ## Graph helpers
 
-Six closure-driven walks. None of them takes a graph object — there is no graph
-type — so a program describes its graph by giving a start state and a function
-from a state to its neighbours.
+Twelve closure-driven walks. None of them takes a graph object — there is no
+graph type — so a program describes its graph by giving a start state and a
+function from a state to its neighbours.
+
+**The name says which of three questions a helper answers.** The bare name is
+the whole walk, `_distance` is what the route to a goal came to, and `_path` is
+that route. So knowing one family is knowing all of them, and a family with no
+whole-walk meaning has no bare name — which is why A\* is only `a_star_distance`
+and `a_star_path`. *Which* route depends on the search, and each row says which;
+only depth-first declines to promise a cheapest one.
 
 | Name | Signature | Answers |
 |---|---|---|
 | `bfs` | `(T, (T) -> Vec[T]) -> Vec[T]` | Every state reached, in breadth-first order. |
-| `dfs` | `(T, (T) -> Vec[T]) -> Vec[T]` | Every state reached, in depth-first order. |
-| `flood_fill` | `(T, (T) -> Vec[T]) -> Set[T]` | Every state reached, unordered. |
 | `bfs_distance` | `(T, (T) -> Vec[T], (T) -> Bool) -> Option[Int]` | Steps to the first goal state, or `None`. |
+| `bfs_path` | `(T, (T) -> Vec[T], (T) -> Bool) -> Option[Vec[T]]` | A shortest route to the first goal state, start to goal inclusive, or `None`. |
+| `dfs` | `(T, (T) -> Vec[T]) -> Vec[T]` | Every state reached, in depth-first order. |
+| `dfs_distance` | `(T, (T) -> Vec[T], (T) -> Bool) -> Option[Int]` | Steps along the route depth-first search reached a goal by, which need not be the fewest, or `None`. |
+| `dfs_path` | `(T, (T) -> Vec[T], (T) -> Bool) -> Option[Vec[T]]` | The route depth-first search reached a goal by, which need not be a shortest one, start to goal inclusive, or `None`. |
 | `dijkstra` | `(T, (T) -> Vec[T], (T, T) -> Int) -> Map[T, Int]` | Least cost to each reachable state. An unreachable state is simply absent. |
-| `a_star` | `(T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Int]` | Cost of the cheapest path to a goal, or `None`. |
+| `dijkstra_distance` | `(T, (T) -> Vec[T], (T, T) -> Int, (T) -> Bool) -> Option[Int]` | Cost of the cheapest route to a goal, or `None`. |
+| `dijkstra_path` | `(T, (T) -> Vec[T], (T, T) -> Int, (T) -> Bool) -> Option[Vec[T]]` | The cheapest route to a goal, start to goal inclusive, or `None`. |
+| `a_star_distance` | `(T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Int]` | Cost of the cheapest route to a goal, or `None`. |
+| `a_star_path` | `(T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Vec[T]]` | The cheapest route to a goal, start to goal inclusive, or `None`. |
+| `flood_fill` | `(T, (T) -> Vec[T]) -> Set[T]` | Every state reached, unordered. |
 
 The first parameter is always the start state and every other parameter is a
 function of it. The weight function takes two adjacent states, the heuristic
 takes one state and estimates the remaining cost, and the goal is a *predicate*
 rather than a value, so a search can stop on a property.
 
-Only the two goal-directed helpers answer with an `Option`, and that pairing is
-the rule: a walk that always reaches at least its own start cannot fail, and
+Only the goal-directed helpers answer with an `Option`, and that pairing is the
+rule: a walk that always reaches at least its own start cannot fail, and
 `dijkstra` needs no `Option` because "unreachable" is absence from its table.
+An `Option[Vec[T]]` is for the same reason an `Option[Int]` is, and an empty
+`Vec` could not stand in for it: a route that *was* found always holds at least
+its own start, so "no route" and "a route of nothing" would be the same value.
+
+`flood_fill` is the unordered twin of `bfs` and takes no goal at all, so it has
+neither a `_distance` nor a `_path` form — a `Set` has no route.
 
 ```praxis
 fn steps(n: Int) -> Vec[Int] {
@@ -358,19 +377,48 @@ fn steps(n: Int) -> Vec[Int] {
 out(bfs(1, |n| steps(n)).len())
 out(dfs(1, |n| steps(n)).len())
 out(flood_fill(1, |n| steps(n)).len())
-out(bfs_distance(1, |n| steps(n), |n| n == 20))
 out(dijkstra(1, |n| steps(n), |a, b| b - a).len())
-out(a_star(1, |n| steps(n), |a, b| b - a, |n| 20 - n, |n| n == 20))
+
+out(bfs_distance(1, |n| steps(n), |n| n == 20))
+out(bfs_path(1, |n| steps(n), |n| n == 20))
+out(dfs_distance(1, |n| steps(n), |n| n == 20))
+out(dfs_path(1, |n| steps(n), |n| n == 20))
+out(dijkstra_distance(1, |n| steps(n), |a, b| b - a, |n| n == 20))
+out(dijkstra_path(1, |n| steps(n), |a, b| b - a, |n| n == 20))
+out(a_star_distance(1, |n| steps(n), |a, b| b - a, |n| 20 - n, |n| n == 20))
+out(a_star_path(1, |n| steps(n), |a, b| b - a, |n| 20 - n, |n| n == 20))
+
+out(bfs_distance(1, |n| steps(n), |n| n == 21))
+out(bfs_path(1, |n| steps(n), |n| n == 21))
 ```
 
 ```text
 20
 20
 20
-Some(5)
 20
+Some(5)
+Some([1, 2, 4, 5, 10, 20])
+Some(8)
+Some([1, 2, 4, 8, 16, 17, 18, 19, 20])
 Some(19)
+Some([1, 2, 4, 5, 10, 20])
+Some(19)
+Some([1, 2, 4, 5, 10, 20])
+None
+None
 ```
+
+All twenty states are reachable, so the four whole-walk answers all hold twenty
+entries and differ only in shape — a `Vec` in visit order twice, a `Set`, and a
+`Map` of costs. The goal-directed pairs are where the names earn themselves:
+`bfs_distance` says five steps and `bfs_path` names the six states they pass
+through, while `dfs_distance` says eight, because depth-first reaches `20` by
+the branch it happened to descend rather than by a shortest route. `dijkstra`
+and A\* agree with each other on both the cost and the route, since an
+admissible heuristic changes how much of the graph gets opened and not what is
+found. The last two calls ask for a goal the graph does not contain, and both
+forms answer `None` rather than a sentinel.
 
 Every walk remembers where it has been, so the **state type has to be usable as
 a key**: a number, a `Text`, a `Char`, a tuple of those, or a record or enum of
@@ -402,7 +450,7 @@ Most prelude names cannot fail. The ones that can:
 | `clamp` | empty range | `low > high`. There is no value to answer with, and inventing one would be a guess. |
 | `gcd` | integer overflow | Only for `Int`'s minimum with itself, whose answer is 2⁶³. |
 | `lcm` | integer overflow | The multiple does not fit an `Int`, which happens easily. |
-| the six graph walks | whatever the closures raise | Your neighbour, weight, heuristic or goal function faulted. |
+| the twelve graph walks | whatever the closures raise | Your neighbour, weight, heuristic or goal function faulted. |
 | `Vec(n, fill)` | size or extent out of range | `n` is negative, or larger than the runtime will allocate at a stroke (2²⁸). |
 | `Grid(w, h, fill)` | size or extent out of range | An extent is negative, or `w × h` is past 2²⁸ cells. |
 

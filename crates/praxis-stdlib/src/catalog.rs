@@ -446,6 +446,7 @@ fn mentions_iterable(pat: &TypePattern) -> bool {
             args.iter().any(mentions_iterable)
         }
         TypePattern::Option(inner) => mentions_iterable(inner),
+        TypePattern::Record { fields, .. } => fields.iter().any(|(_, f)| mentions_iterable(f)),
         TypePattern::Function { params, result } => {
             params.iter().any(mentions_iterable) || mentions_iterable(result)
         }

@@ -1,5 +1,5 @@
 var g = read grid(char)
-var blank = "."[0]
+var blank = '.'
 
 // Every position, row-major, as `(x, y)` tuples.
 out(g.positions())
@@ -7,7 +7,7 @@ out(g.positions())
 // Where a value is: the first one as `Option[(Int, Int)]`, or all of them.
 out(g.find(blank))
 out(g.find_all(blank))
-out(g.find("z"[0]))
+out(g.find('z'))
 
 // The in-bounds neighbours of a point. Both take one `(Int, Int)` and
 // answer a `Vec[(Int, Int)]`, already clipped to the grid.

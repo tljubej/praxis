@@ -1,5 +1,5 @@
 var g = read grid(one_of(".#"))
-var wall = "#"[0]
+var wall = '#'
 
 out(g.width())
 out(g.height())
@@ -11,6 +11,13 @@ out(g.cells())
 out(g.positions().len())
 out(g.neighbors4((1, 1)))
 out(g.neighbors8((0, 0)))
+out(g.around4((1, 1)))
+out(g.around8((0, 0)))
+out(g.around4((1, 1)).right)
+out(g.count4((1, 1), wall))
+out(g.count8((1, 1), wall))
+out(g.count4_where((1, 1), |c| c != wall))
+out(g.count8_where((1, 1), |c| c != wall))
 out(g.find(wall))
 out(g.find_all(wall))
 out(g.transpose().row(0))

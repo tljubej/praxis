@@ -68,6 +68,16 @@ pub struct TypeDb {
     /// The prelude `Option`'s def, seeded at construction so there is exactly
     /// one and every `Option[T]` in the program names it.
     option_def: EnumDefId,
+    /// One def per **nominal prelude record** name (`Around4`, `Around8`),
+    /// minted on first demand by [`builtin_record`](Self::builtin_record).
+    ///
+    /// Not seeded in [`new`](Self::new) as `option_def` is, because the field
+    /// *types* come from the catalog row rather than from this arena — the
+    /// method catalog is the authority on what `Around4` holds, and it lives
+    /// downstream in `praxis-stdlib`. What this map guarantees is the half that
+    /// matters: one def per name, so every `g.around4(p)` in a program has the
+    /// same type and the same field order.
+    builtin_records: HashMap<&'static str, RecordDefId>,
     /// Capability requirements that could not be decided when they were
     /// discovered, because the type they are about is still a variable.
     ///
@@ -104,6 +114,7 @@ impl TypeDb {
             enum_defs: Vec::new(),
             // Overwritten below; `register_enum` needs the arena to exist.
             option_def: EnumDefId(0),
+            builtin_records: HashMap::new(),
             pending_constraints: Vec::new(),
         };
         // `forall T. Option[T]`, as one def with one parameter. `T` is created
@@ -769,6 +780,76 @@ impl TypeDb {
         let def = self.option_def;
         self.enum_type(def, vec![elem])
             .expect("Option takes one type argument")
+    }
+
+    // --- the prelude's nominal records ---------------------------------------
+
+    /// The type of the **nominal prelude record** called `name`, minting its
+    /// def on first demand and reusing it forever after.
+    ///
+    /// `Around4` and `Around8` (§6.4) are the two: a grid's named-direction
+    /// neighbourhood, one `Option[(Int, Int)]` per direction. They are what a
+    /// method catalog row's [`TypePattern::Record`] instantiates to.
+    ///
+    /// # Why one def per name, and why nominal at all
+    ///
+    /// A field read compiles to a slot index against the def's field order,
+    /// and the runtime lays the value out in its own schema's order. For an
+    /// **anonymous** shape [`register_record`](Self::register_record) permutes
+    /// every registration into
+    /// [`canonical_field_order`](Self::canonical_field_order) — the order the
+    /// shape was first written *anywhere in the program* (ADR-152) — so a
+    /// record the runtime assembled would be read through whichever order the
+    /// user's source happened to establish, silently. A nominal def is
+    /// untouched by that permutation: its order is its declaration's, which is
+    /// the catalog row's, which is the runtime schema's.
+    ///
+    /// One def per name is then what makes two calls one type: `unify` links
+    /// two records only when their def-ids match or *both* are anonymous, so a
+    /// fresh def per call site would make `var a = g.around4(p)` and
+    /// `a = g.around4(q)` a type error.
+    ///
+    /// # Panics
+    /// If `name` was already registered with a different field-name sequence.
+    /// That is a method-catalog authoring bug — two rows disagreeing about one
+    /// record type — and it fails here, loudly, the way a mis-arity'd
+    /// collection row does, rather than resolving to whichever row ran first.
+    ///
+    /// [`TypePattern::Record`]: praxis_stdlib::type_pattern::TypePattern::Record
+    pub fn builtin_record(&mut self, name: &'static str, fields: FieldSet) -> Type {
+        let fields = fields.into_vec();
+        let def = match self.builtin_records.get(name) {
+            Some(&def) => {
+                // Only the *names* are compared. Field types are interned per
+                // call — `Type` is an arena index, not a structural hash — so
+                // two spellings of `Option[(Int, Int)]` are equal shapes with
+                // different ids, and comparing ids would fail on every row.
+                let declared: Vec<&str> = self
+                    .record_def(def)
+                    .fields
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .collect();
+                let asked: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+                assert!(
+                    declared == asked,
+                    "method catalog rows disagree about the fields of `{name}`: \
+                     {declared:?} then {asked:?}"
+                );
+                def
+            }
+            None => {
+                let def = self.register_record(
+                    Some(name.to_string()),
+                    Vec::new(),
+                    FieldSet::preserving(fields),
+                );
+                self.builtin_records.insert(name, def);
+                def
+            }
+        };
+        self.record_type(def, Vec::new())
+            .expect("a prelude record has no type parameters")
     }
 
     // --- reading a def through an instance's arguments -----------------------

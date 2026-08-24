@@ -1,0 +1,40 @@
+// The same maze, and the same graph — but the route rather than the number.
+var maze = read grid(char)
+var wall = '#'
+
+fn square(maze: Grid[Char], mark: Char) -> (Int, Int) {
+    match maze.find(mark) {
+        Some(p) => p,
+        None => panic("the maze is missing a marker"),
+    }
+}
+
+var start = square(maze, 'S')
+var exit = square(maze, 'E')
+var step = |p| maze.neighbors4(p).filter(|q| match q { (x, y) => maze[x, y] != wall })
+var arrived = |p| p == exit
+
+// The number, then the route: same start, same graph, same goal.
+out(bfs_distance(start, step, arrived))
+
+// `dfs_path` answers *a* route, not a shortest one — depth-first commits to
+// the first neighbour a state reports and backtracks only when it must.
+match dfs_path(start, step, arrived) {
+    Some(route) => out(route.len()),
+    None => out("walled in"),
+}
+
+// A route runs start to goal inclusive, so it holds one more state than the
+// matching `_distance` counts steps.
+match bfs_path(start, step, arrived) {
+    Some(route) => {
+        out(route.len())
+        for (x, y) in route {
+            if maze[x, y] == '.' { maze[x, y] = 'o' }
+        }
+        for y in 0..maze.height() {
+            out(maze.row(y).to_text())
+        }
+    },
+    None => out("walled in"),
+}

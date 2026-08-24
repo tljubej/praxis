@@ -128,9 +128,11 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::AllocUnit => praxis_alloc_unit as *const (),
         RuntimeSymbol::AllocVarCell => praxis_alloc_var_cell as *const (),
         RuntimeSymbol::Assert => praxis_assert as *const (),
-        RuntimeSymbol::AStar => praxis_a_star as *const (),
+        RuntimeSymbol::AStarDistance => praxis_a_star_distance as *const (),
+        RuntimeSymbol::AStarPath => praxis_a_star_path as *const (),
         RuntimeSymbol::Bfs => praxis_bfs as *const (),
         RuntimeSymbol::BfsDistance => praxis_bfs_distance as *const (),
+        RuntimeSymbol::BfsPath => praxis_bfs_path as *const (),
         RuntimeSymbol::BitsetContains => praxis_bitset_contains as *const (),
         RuntimeSymbol::BitsetInsert => praxis_bitset_insert as *const (),
         RuntimeSymbol::BitsetIsEmpty => praxis_bitset_is_empty as *const (),
@@ -166,7 +168,11 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::DequePushFront => praxis_deque_push_front as *const (),
         RuntimeSymbol::Dbg => praxis_dbg as *const (),
         RuntimeSymbol::Dfs => praxis_dfs as *const (),
+        RuntimeSymbol::DfsDistance => praxis_dfs_distance as *const (),
+        RuntimeSymbol::DfsPath => praxis_dfs_path as *const (),
         RuntimeSymbol::Dijkstra => praxis_dijkstra as *const (),
+        RuntimeSymbol::DijkstraDistance => praxis_dijkstra_distance as *const (),
+        RuntimeSymbol::DijkstraPath => praxis_dijkstra_path as *const (),
         RuntimeSymbol::EnumPayload => praxis_enum_payload as *const (),
         RuntimeSymbol::EnumSetPayload => praxis_enum_set_payload as *const (),
         RuntimeSymbol::EnumTag => praxis_enum_tag as *const (),
@@ -187,9 +193,15 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::FloatToText => praxis_float_to_text as *const (),
         RuntimeSymbol::FloodFill => praxis_flood_fill as *const (),
         RuntimeSymbol::GetInput => praxis_get_input as *const (),
+        RuntimeSymbol::GridAround4 => praxis_grid_around4 as *const (),
+        RuntimeSymbol::GridAround8 => praxis_grid_around8 as *const (),
         RuntimeSymbol::GridCells => praxis_grid_cells as *const (),
         RuntimeSymbol::GridColumn => praxis_grid_column as *const (),
         RuntimeSymbol::GridContains => praxis_grid_contains as *const (),
+        RuntimeSymbol::GridCount4 => praxis_grid_count4 as *const (),
+        RuntimeSymbol::GridCount4Where => praxis_grid_count4_where as *const (),
+        RuntimeSymbol::GridCount8 => praxis_grid_count8 as *const (),
+        RuntimeSymbol::GridCount8Where => praxis_grid_count8_where as *const (),
         RuntimeSymbol::GridFind => praxis_grid_find as *const (),
         RuntimeSymbol::GridFindAll => praxis_grid_find_all as *const (),
         RuntimeSymbol::GridGet => praxis_grid_get as *const (),
@@ -5068,6 +5080,23 @@ fn grid_xy(idx: usize, width: usize) -> (i64, i64) {
     ((idx % width) as i64, (idx / width) as i64)
 }
 
+/// Read the two coordinates out of a `(Int, Int)` point tuple.
+///
+/// The inverse of [`alloc_point`], and the one place the grid wrappers unpack a
+/// point: every `Grid` method taking a position takes it as this tuple, so
+/// there is one shape to read and no reason for two readings of it.
+///
+/// # Safety
+/// `point` must be a valid `(Int, Int)` tuple `GcRef` — which the type checker
+/// guarantees for every catalog row whose parameter is `Tuple[Int, Int]`.
+unsafe fn point_xy(point: GcRef) -> (i64, i64) {
+    let tp = point.payload::<crate::tuples::TuplePayload>() as *const crate::tuples::TuplePayload;
+    // SAFETY: caller guarantees `point` is a tuple, so its payload is a
+    // `TuplePayload`, and a `(Int, Int)` shape has both slots filled with `Int`s.
+    let pt = unsafe { &*tp };
+    unsafe { (int_payload(pt.items[0]), int_payload(pt.items[1])) }
+}
+
 /// The height (row count) of a grid: `items.len() / width`, or 0 if width is 0
 /// (avoids division by zero on a degenerate empty grid).
 fn grid_height(items_len: usize, width: usize) -> usize {
@@ -5380,11 +5409,7 @@ pub unsafe extern "C" fn praxis_grid_neighbors4(
 ) -> GcRef {
     abi_guard!("praxis_grid_neighbors4", ctx, {
         let p = unsafe { grid_payload(grid) };
-        // `point` is an `(Int, Int)` tuple; read its two elements.
-        let tp =
-            point.payload::<crate::tuples::TuplePayload>() as *const crate::tuples::TuplePayload;
-        let pt = unsafe { &*tp };
-        let (px, py) = unsafe { (int_payload(pt.items[0]), int_payload(pt.items[1])) };
+        let (px, py) = unsafe { point_xy(point) };
         let height = grid_height(p.items.len(), p.width);
         let result = unsafe { praxis_vec_new(ctx, &crate::tuples::TUPLE as *const _) };
         let scope = unsafe { NativeScope::new(ctx) };
@@ -5411,10 +5436,7 @@ pub unsafe extern "C" fn praxis_grid_neighbors8(
 ) -> GcRef {
     abi_guard!("praxis_grid_neighbors8", ctx, {
         let p = unsafe { grid_payload(grid) };
-        let tp =
-            point.payload::<crate::tuples::TuplePayload>() as *const crate::tuples::TuplePayload;
-        let pt = unsafe { &*tp };
-        let (px, py) = unsafe { (int_payload(pt.items[0]), int_payload(pt.items[1])) };
+        let (px, py) = unsafe { point_xy(point) };
         let height = grid_height(p.items.len(), p.width);
         let result = unsafe { praxis_vec_new(ctx, &crate::tuples::TUPLE as *const _) };
         let scope = unsafe { NativeScope::new(ctx) };
@@ -5431,6 +5453,294 @@ pub unsafe extern "C" fn praxis_grid_neighbors8(
             }
         }
         result
+    })
+}
+
+/// Build one neighbourhood record: a field per direction, in `directions`
+/// order, each `Some((x, y))` or `None`.
+///
+/// # What the field order means, and what it costs to get wrong
+///
+/// Slot *i* of the record is `directions[i]`, and the reader's slot index comes
+/// from the *static* type — the catalog's `Around4`/`Around8` row. The two
+/// orders are required to agree and nothing derives one from the other, so
+/// `around_schemas_match_the_catalog` asserts it: a mismatch is a field read
+/// that quietly answers the wrong direction.
+///
+/// # Rooting
+///
+/// Every field costs up to four allocations (two `Int`s, a point tuple, a
+/// `Some`), each a safepoint, so the record is rooted for the whole loop. Each
+/// field's own value is stored the moment it exists — `praxis_record_set_field`
+/// allocates nothing — so no second reference is ever live across a safepoint.
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid` must be a valid `Grid` `GcRef` and
+/// `point` a valid `(Int, Int)` tuple.
+unsafe fn grid_around(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+    schema: &'static crate::records::RecordSchema,
+    directions: &'static [crate::records::Direction],
+) -> GcRef {
+    // SAFETY: the caller upholds every argument's validity.
+    let (width, height) = unsafe {
+        let p = grid_payload(grid);
+        (p.width, grid_height(p.items.len(), p.width))
+    };
+    let (px, py) = unsafe { point_xy(point) };
+    let scope = unsafe { NativeScope::new(ctx) };
+    let record = scope.root(unsafe { praxis_alloc_record(ctx, schema) });
+    for (i, d) in directions.iter().enumerate() {
+        let field = match grid_neighbor(px, py, d.dx, d.dy, width, height) {
+            // `option_some` roots the point across the enum allocation.
+            Some((nx, ny)) => unsafe { option_some(ctx, alloc_point(ctx, nx, ny)) },
+            None => unsafe { option_none(ctx) },
+        };
+        unsafe { praxis_record_set_field(ctx, record.get(), i as u32, field) };
+    }
+    record.get()
+}
+
+/// The four orthogonal neighbours of `point` as an `Around4` record — `up`,
+/// `left`, `right`, `down`, each `Some((x, y))` or `None` (§6.4).
+///
+/// **Not a shorter `neighbors4`.** That wrapper answers a `Vec` clipped to what
+/// is in bounds, which is what a graph walk wants and what
+/// `bfs(start, |p| g.neighbors4(p))` passes; it throws away *which* direction
+/// each neighbour was, and off the edge of the grid it throws away that there
+/// was a direction at all. This answers exactly that, and the `None` is the
+/// half a `Vec` cannot carry.
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid` and `point` must be valid `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_grid_around4(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_grid_around4", ctx, {
+        unsafe {
+            grid_around(
+                ctx,
+                grid,
+                point,
+                crate::records::around4_schema(),
+                crate::records::AROUND4_DIRECTIONS,
+            )
+        }
+    })
+}
+
+/// All eight neighbours of `point` as an `Around8` record, in reading order —
+/// `up_left`, `up`, `up_right`, `left`, `right`, `down_left`, `down`,
+/// `down_right` (§6.4). See [`praxis_grid_around4`].
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid` and `point` must be valid `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_grid_around8(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_grid_around8", ctx, {
+        unsafe {
+            grid_around(
+                ctx,
+                grid,
+                point,
+                crate::records::around8_schema(),
+                crate::records::AROUND8_DIRECTIONS,
+            )
+        }
+    })
+}
+
+/// How many of `point`'s in-bounds neighbours in `directions` hold a cell equal
+/// to `value`.
+///
+/// Equality is the value's own descriptor callback — the same path
+/// `praxis_grid_find` and `praxis_grid_find_all` take, so "equals" means one
+/// thing across every `Grid` row (§5.5).
+///
+/// A direction that leaves the grid has no cell, so it is not counted. Nothing
+/// allocates until the answer is boxed, so `grid` needs no root.
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid`, `point` and `value` must be valid
+/// `GcRef`s.
+unsafe fn grid_count_equal(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+    value: GcRef,
+    directions: &'static [crate::records::Direction],
+) -> GcRef {
+    // SAFETY: the caller upholds every argument's validity.
+    let p = unsafe { grid_payload(grid) };
+    let height = grid_height(p.items.len(), p.width);
+    let (px, py) = unsafe { point_xy(point) };
+    let eq = value.descriptor().equals;
+    let mut n = 0_i64;
+    for d in directions {
+        let Some((nx, ny)) = grid_neighbor(px, py, d.dx, d.dy, p.width, height) else {
+            continue;
+        };
+        let cell = p.items[ny as usize * p.width + nx as usize];
+        let matches = match eq {
+            // SAFETY: `equals` came off `value`'s descriptor, and the grid's
+            // cells are values of the element type the catalog row unified
+            // `value` with.
+            Some(equals) => unsafe {
+                equals(
+                    cell.payload::<u8>() as *const u8,
+                    value.payload::<u8>() as *const u8,
+                )
+            },
+            None => cell == value,
+        };
+        n += i64::from(matches);
+    }
+    unsafe { int_ref(ctx, n) }
+}
+
+/// `g.count4(p, v)` — how many of the four orthogonal in-bounds neighbours hold
+/// `v` (§6.4).
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid`, `point` and `value` must be valid
+/// `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_grid_count4(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_grid_count4", ctx, {
+        unsafe { grid_count_equal(ctx, grid, point, value, crate::records::AROUND4_DIRECTIONS) }
+    })
+}
+
+/// `g.count8(p, v)` — how many of the eight in-bounds neighbours hold `v`
+/// (§6.4).
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid`, `point` and `value` must be valid
+/// `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_grid_count8(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_grid_count8", ctx, {
+        unsafe { grid_count_equal(ctx, grid, point, value, crate::records::AROUND8_DIRECTIONS) }
+    })
+}
+
+/// How many of `point`'s in-bounds neighbours in `directions` hold a cell the
+/// closure accepts.
+///
+/// A direction that leaves the grid has no cell, so the closure is not called
+/// for it — the predicate never sees a position that is not on the grid.
+///
+/// # Rooting, and what a faulting closure does
+///
+/// The closure runs arbitrary Praxis code between iterations, so it allocates
+/// and it collects. Every cell the loop will hand it is read out of the grid
+/// and rooted **before the first call**: `grid_payload` hands back a borrow of
+/// a heap object, and a collection triggered by call *i* would otherwise be
+/// free to reclaim the cell call *i + 1* is about to receive.
+///
+/// A fault stops the count and answers the Unit sentinel, exactly as
+/// `praxis_vec_sorted_by_key` does: the call site's own fault check is what
+/// reports, and a half-finished count is not an answer.
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid` and `point` must be valid `GcRef`s and
+/// `pred` a valid closure `GcRef`.
+unsafe fn grid_count_where(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+    pred: GcRef,
+    directions: &'static [crate::records::Direction],
+) -> GcRef {
+    let scope = unsafe { NativeScope::new(ctx) };
+    // SAFETY: the caller upholds every argument's validity.
+    let cells: Vec<GcRef> = unsafe {
+        let p = grid_payload(grid);
+        let height = grid_height(p.items.len(), p.width);
+        let (px, py) = point_xy(point);
+        directions
+            .iter()
+            .filter_map(|d| grid_neighbor(px, py, d.dx, d.dy, p.width, height))
+            .map(|(nx, ny)| {
+                scope
+                    .root(p.items[ny as usize * p.width + nx as usize])
+                    .get()
+            })
+            .collect()
+    };
+    let mut n = 0_i64;
+    for cell in cells {
+        let Some(answer) = (unsafe { call_unary_closure(ctx, pred, cell) }) else {
+            // The closure faulted (or is not a closure, which the type checker
+            // already refused). Leave the fault for the call site's check.
+            return unsafe { unit_sentinel(ctx) };
+        };
+        // A `Bool`'s payload is **one byte**, and `read_scalar` takes the width
+        // from `BOOL_PAYLOAD`'s own type after checking the descriptor — so a
+        // closure that answered something else is a `TypeMismatch` rather than
+        // seven bytes of uninitialized alignment padding.
+        // SAFETY: `answer` is the `GcRef` the call just produced.
+        let Some(byte) = (unsafe { read_scalar(answer, scalars::BOOL_PAYLOAD) }) else {
+            unsafe { set_fault(ctx, RaisedFault::TYPE_MISMATCH) };
+            return unsafe { unit_sentinel(ctx) };
+        };
+        n += i64::from(byte != 0);
+    }
+    unsafe { int_ref(ctx, n) }
+}
+
+/// `g.count4_where(p, f)` — how many of the four orthogonal in-bounds
+/// neighbours hold a cell `f` accepts (§6.4).
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid`, `point` and `pred` must be valid
+/// `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_grid_count4_where(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+    pred: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_grid_count4_where", ctx, {
+        unsafe { grid_count_where(ctx, grid, point, pred, crate::records::AROUND4_DIRECTIONS) }
+    })
+}
+
+/// `g.count8_where(p, f)` — how many of the eight in-bounds neighbours hold a
+/// cell `f` accepts (§6.4).
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid`, `point` and `pred` must be valid
+/// `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_grid_count8_where(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    point: GcRef,
+    pred: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_grid_count8_where", ctx, {
+        unsafe { grid_count_where(ctx, grid, point, pred, crate::records::AROUND8_DIRECTIONS) }
     })
 }
 
@@ -6357,10 +6667,16 @@ pub unsafe extern "C" fn praxis_run_parser(
 // ---------------------------------------------------------------------------
 // Graph helpers (§6.5, ADR-060).
 //
-// Six prelude names whose graph is a closure: the caller passes a start state
-// and a function from a state to its neighbours, and the wrapper walks whatever
-// that function describes. `crate::graph` owns the six algorithms and never
+// Twelve prelude names whose graph is a closure: the caller passes a start
+// state and a function from a state to its neighbours, and the wrapper walks
+// whatever that function describes. `crate::graph` owns the walks and never
 // touches a closure; `ClosureOracle` below is the one thing that does.
+//
+// The bare name is the whole walk, `_distance` is the number of the cheapest
+// route to a goal, and `_path` is the route. The two goal-directed forms of a
+// family share one walk and project the `cost` or the `states` out of the one
+// `graph::Route` it answers, so they can never disagree about which route was
+// found.
 // ---------------------------------------------------------------------------
 
 /// A [`GraphOracle`](crate::graph::GraphOracle) backed by the closures a
@@ -6665,8 +6981,119 @@ pub unsafe extern "C" fn praxis_bfs_distance(
                 heuristic: unit_sentinel(ctx),
                 goal,
             };
-            match crate::graph::bfs_distance(&mut oracle, start) {
-                Ok(distance) => alloc_optional_int(ctx, distance),
+            match crate::graph::bfs_route(&mut oracle, start) {
+                Ok(route) => alloc_optional_int(ctx, route.map(|r| r.cost)),
+                Err(_) => unit_sentinel(ctx),
+            }
+        }
+    })
+}
+
+/// `bfs_path(start, neighbours, is_goal)` — a shortest route to a goal, from
+/// the start to the goal inclusive, or `None` (§6.5).
+///
+/// The same walk [`praxis_bfs_distance`] runs; this projects the route out of
+/// its answer where that one projects the number.
+///
+/// # Safety
+/// As [`praxis_bfs_distance`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_bfs_path(
+    ctx: *mut RuntimeContext,
+    start: GcRef,
+    neighbours: GcRef,
+    goal: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_bfs_path", ctx, {
+        // SAFETY: the caller upholds ctx/operand validity.
+        unsafe {
+            let scope = NativeScope::new(ctx);
+            let mut oracle = ClosureOracle {
+                ctx,
+                scope: &scope,
+                neighbours,
+                weight: unit_sentinel(ctx),
+                heuristic: unit_sentinel(ctx),
+                goal,
+            };
+            match crate::graph::bfs_route(&mut oracle, start) {
+                Ok(route) => states_as_optional_vec(
+                    ctx,
+                    state_descriptor(start),
+                    route.as_ref().map(|r| r.states.as_slice()),
+                ),
+                Err(_) => unit_sentinel(ctx),
+            }
+        }
+    })
+}
+
+/// `dfs_distance(start, neighbours, is_goal)` — the number of edges on the
+/// route depth-first search found to a goal, or `None` (§6.5).
+///
+/// Depth-first arrives by the route it descended into first, which need not be
+/// a short one, so this and [`praxis_bfs_distance`] answer different numbers on
+/// the same graph.
+///
+/// # Safety
+/// As [`praxis_bfs_distance`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_dfs_distance(
+    ctx: *mut RuntimeContext,
+    start: GcRef,
+    neighbours: GcRef,
+    goal: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_dfs_distance", ctx, {
+        // SAFETY: the caller upholds ctx/operand validity.
+        unsafe {
+            let scope = NativeScope::new(ctx);
+            let mut oracle = ClosureOracle {
+                ctx,
+                scope: &scope,
+                neighbours,
+                weight: unit_sentinel(ctx),
+                heuristic: unit_sentinel(ctx),
+                goal,
+            };
+            match crate::graph::dfs_route(&mut oracle, start) {
+                Ok(route) => alloc_optional_int(ctx, route.map(|r| r.cost)),
+                Err(_) => unit_sentinel(ctx),
+            }
+        }
+    })
+}
+
+/// `dfs_path(start, neighbours, is_goal)` — the route depth-first search found
+/// to a goal, from the start to the goal inclusive, or `None` (§6.5).
+///
+/// # Safety
+/// As [`praxis_bfs_distance`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_dfs_path(
+    ctx: *mut RuntimeContext,
+    start: GcRef,
+    neighbours: GcRef,
+    goal: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_dfs_path", ctx, {
+        // SAFETY: the caller upholds ctx/operand validity.
+        unsafe {
+            let scope = NativeScope::new(ctx);
+            let mut oracle = ClosureOracle {
+                ctx,
+                scope: &scope,
+                neighbours,
+                weight: unit_sentinel(ctx),
+                heuristic: unit_sentinel(ctx),
+                goal,
+            };
+            match crate::graph::dfs_route(&mut oracle, start) {
+                Ok(route) => states_as_optional_vec(
+                    ctx,
+                    state_descriptor(start),
+                    route.as_ref().map(|r| r.states.as_slice()),
+                ),
                 Err(_) => unit_sentinel(ctx),
             }
         }
@@ -6718,15 +7145,91 @@ pub unsafe extern "C" fn praxis_dijkstra(
     })
 }
 
-/// `a_star(start, neighbours, weight, heuristic, is_goal)` — the cheapest cost
-/// to a goal, or `None` (§6.5).
+/// `dijkstra_distance(start, neighbours, weight, is_goal)` — the cost of the
+/// cheapest route to a goal, or `None` (§6.5).
+///
+/// The search [`praxis_dijkstra`] runs, stopped at the first goal it settles,
+/// so it makes the same two refusals: a negative edge weight and a cost with no
+/// `Int`.
+///
+/// # Safety
+/// `ctx` must be live and wired; `start` must be a valid `GcRef`, `neighbours` a
+/// `(T) -> Vec[T]` closure, `weight` a `(T, T) -> Int` closure and `goal` a
+/// `(T) -> Bool` closure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_dijkstra_distance(
+    ctx: *mut RuntimeContext,
+    start: GcRef,
+    neighbours: GcRef,
+    weight: GcRef,
+    goal: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_dijkstra_distance", ctx, {
+        // SAFETY: the caller upholds ctx/operand validity.
+        unsafe {
+            let scope = NativeScope::new(ctx);
+            let mut oracle = ClosureOracle {
+                ctx,
+                scope: &scope,
+                neighbours,
+                weight,
+                heuristic: unit_sentinel(ctx),
+                goal,
+            };
+            match crate::graph::dijkstra_route(&mut oracle, start) {
+                Ok(route) => alloc_optional_int(ctx, route.map(|r| r.cost)),
+                Err(_) => unit_sentinel(ctx),
+            }
+        }
+    })
+}
+
+/// `dijkstra_path(start, neighbours, weight, is_goal)` — the cheapest route to
+/// a goal, from the start to the goal inclusive, or `None` (§6.5).
+///
+/// # Safety
+/// As [`praxis_dijkstra_distance`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_dijkstra_path(
+    ctx: *mut RuntimeContext,
+    start: GcRef,
+    neighbours: GcRef,
+    weight: GcRef,
+    goal: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_dijkstra_path", ctx, {
+        // SAFETY: the caller upholds ctx/operand validity.
+        unsafe {
+            let scope = NativeScope::new(ctx);
+            let mut oracle = ClosureOracle {
+                ctx,
+                scope: &scope,
+                neighbours,
+                weight,
+                heuristic: unit_sentinel(ctx),
+                goal,
+            };
+            match crate::graph::dijkstra_route(&mut oracle, start) {
+                Ok(route) => states_as_optional_vec(
+                    ctx,
+                    state_descriptor(start),
+                    route.as_ref().map(|r| r.states.as_slice()),
+                ),
+                Err(_) => unit_sentinel(ctx),
+            }
+        }
+    })
+}
+
+/// `a_star_distance(start, neighbours, weight, heuristic, is_goal)` — the cost
+/// of the cheapest route to a goal, or `None` (§6.5).
 ///
 /// # Safety
 /// `ctx` must be live and wired; `start` must be a valid `GcRef` and each of
 /// `neighbours`, `weight`, `heuristic` and `goal` a closure value of the type
 /// the helper's signature declares.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn praxis_a_star(
+pub unsafe extern "C" fn praxis_a_star_distance(
     ctx: *mut RuntimeContext,
     start: GcRef,
     neighbours: GcRef,
@@ -6734,7 +7237,7 @@ pub unsafe extern "C" fn praxis_a_star(
     heuristic: GcRef,
     goal: GcRef,
 ) -> GcRef {
-    abi_guard!("praxis_a_star", ctx, {
+    abi_guard!("praxis_a_star_distance", ctx, {
         // SAFETY: the caller upholds ctx/operand validity.
         unsafe {
             let scope = NativeScope::new(ctx);
@@ -6746,8 +7249,46 @@ pub unsafe extern "C" fn praxis_a_star(
                 heuristic,
                 goal,
             };
-            match crate::graph::a_star_cost(&mut oracle, start) {
-                Ok(cost) => alloc_optional_int(ctx, cost),
+            match crate::graph::a_star_route(&mut oracle, start) {
+                Ok(route) => alloc_optional_int(ctx, route.map(|r| r.cost)),
+                Err(_) => unit_sentinel(ctx),
+            }
+        }
+    })
+}
+
+/// `a_star_path(start, neighbours, weight, heuristic, is_goal)` — the cheapest
+/// route to a goal, from the start to the goal inclusive, or `None` (§6.5).
+///
+/// # Safety
+/// As [`praxis_a_star_distance`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_a_star_path(
+    ctx: *mut RuntimeContext,
+    start: GcRef,
+    neighbours: GcRef,
+    weight: GcRef,
+    heuristic: GcRef,
+    goal: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_a_star_path", ctx, {
+        // SAFETY: the caller upholds ctx/operand validity.
+        unsafe {
+            let scope = NativeScope::new(ctx);
+            let mut oracle = ClosureOracle {
+                ctx,
+                scope: &scope,
+                neighbours,
+                weight,
+                heuristic,
+                goal,
+            };
+            match crate::graph::a_star_route(&mut oracle, start) {
+                Ok(route) => states_as_optional_vec(
+                    ctx,
+                    state_descriptor(start),
+                    route.as_ref().map(|r| r.states.as_slice()),
+                ),
                 Err(_) => unit_sentinel(ctx),
             }
         }
@@ -6770,6 +7311,34 @@ unsafe fn alloc_optional_int(ctx: *mut RuntimeContext, value: Option<i64>) -> Gc
             Some(n) => {
                 let boxed = int_ref(ctx, n);
                 option_some(ctx, boxed)
+            }
+            None => option_none(ctx),
+        }
+    }
+}
+
+/// Allocate `Some(states)` as an `Option[Vec[T]]`, or `None` when the search
+/// found no route.
+///
+/// The `Vec` is rooted before the `Some` is built: `option_some` allocates an
+/// enum, an allocation is a safepoint, and a bare `GcRef` in a local is in
+/// nobody's root set. That ordering is the whole of what this adds to
+/// [`states_as_vec`] and [`option_some`].
+///
+/// # Safety
+/// `ctx` must be live and wired; every state must be a valid, rooted `GcRef`.
+unsafe fn states_as_optional_vec(
+    ctx: *mut RuntimeContext,
+    element: *const TypeDescriptor,
+    states: Option<&[GcRef]>,
+) -> GcRef {
+    // SAFETY: the caller upholds ctx/state validity.
+    unsafe {
+        match states {
+            Some(states) => {
+                let scope = NativeScope::new(ctx);
+                let vec = scope.root(states_as_vec(ctx, element, states));
+                option_some(ctx, vec.get())
             }
             None => option_none(ctx),
         }
@@ -9672,6 +10241,214 @@ mod tests {
         assert_eq!(rt.fault(), FaultKind::None);
     }
 
+    /// A 3×3 grid of `Int`s holding `1..=9` in reading order, so a neighbour's
+    /// cell names its own position.
+    fn nine_grid(rt: &mut Runtime) -> GcRef {
+        let cells: Vec<GcRef> = (1..=9).map(|n| rt.alloc_int(n)).collect();
+        rt.alloc_grid(&crate::scalars::INT, cells, 3)
+    }
+
+    /// Every field of a neighbourhood record as `(name, Some((x, y)) | None)`,
+    /// **in slot order** — which is what a field read indexes, so a test that
+    /// reads through this is a test of the order and not only of the values.
+    ///
+    /// # Safety
+    /// `record` must be an `Around4`/`Around8` `GcRef`.
+    unsafe fn around_fields(record: GcRef) -> Vec<(&'static str, Option<(i64, i64)>)> {
+        // SAFETY: the caller guarantees a record built under one of the two
+        // neighbourhood schemas, so every field is an `Option[(Int, Int)]`.
+        unsafe {
+            let rp = &*(record.payload::<u8>() as *const crate::records::RecordPayload);
+            let schema = &*rp.schema;
+            schema
+                .fields
+                .iter()
+                .zip(&rp.items)
+                .map(|(field, value)| {
+                    let ep = &*(value.payload::<u8>() as *const crate::enums::EnumPayload);
+                    let point = (i64::from(ep.tag) == crate::enums::OPTION_SOME_TAG)
+                        .then(|| point_xy(ep.items[0]));
+                    (field.name, point)
+                })
+                .collect()
+        }
+    }
+
+    /// `around4` names all four directions, and a direction that leaves the
+    /// grid is `None` rather than absent.
+    ///
+    /// That is the whole difference from `neighbors4`, which answers a clipped
+    /// `Vec` in which the corner case and the interior case are two lists of
+    /// different lengths with no way to tell which entry was which direction.
+    #[test]
+    fn around4_answers_every_direction_and_the_missing_ones_are_none() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        let grid = nine_grid(&mut rt);
+        let (middle, corner, far_corner) = unsafe {
+            let m = around_fields(praxis_grid_around4(ctx, grid, alloc_point(ctx, 1, 1)));
+            let c = around_fields(praxis_grid_around4(ctx, grid, alloc_point(ctx, 0, 0)));
+            let f = around_fields(praxis_grid_around4(ctx, grid, alloc_point(ctx, 2, 2)));
+            (m, c, f)
+        };
+        unsafe { drop_ctx(ctx) };
+
+        assert_eq!(
+            middle,
+            vec![
+                ("up", Some((1, 0))),
+                ("left", Some((0, 1))),
+                ("right", Some((2, 1))),
+                ("down", Some((1, 2))),
+            ],
+            "the plus in reading order, centre skipped"
+        );
+        assert_eq!(
+            corner,
+            vec![
+                ("up", None),
+                ("left", None),
+                ("right", Some((1, 0))),
+                ("down", Some((0, 1))),
+            ]
+        );
+        assert_eq!(
+            far_corner,
+            vec![
+                ("up", Some((2, 1))),
+                ("left", Some((1, 2))),
+                ("right", None),
+                ("down", None),
+            ]
+        );
+        assert_eq!(rt.fault(), FaultKind::None);
+    }
+
+    /// `around8`'s slots are the 3×3 block in reading order, centre skipped —
+    /// which is what makes a printed `Around8` look like the block it
+    /// describes, and what a diagonal read depends on.
+    #[test]
+    fn around8_is_a_3x3_block_in_reading_order() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        let grid = nine_grid(&mut rt);
+        let (middle, edge) = unsafe {
+            let m = around_fields(praxis_grid_around8(ctx, grid, alloc_point(ctx, 1, 1)));
+            let e = around_fields(praxis_grid_around8(ctx, grid, alloc_point(ctx, 1, 0)));
+            (m, e)
+        };
+        unsafe { drop_ctx(ctx) };
+
+        assert_eq!(
+            middle,
+            vec![
+                ("up_left", Some((0, 0))),
+                ("up", Some((1, 0))),
+                ("up_right", Some((2, 0))),
+                ("left", Some((0, 1))),
+                ("right", Some((2, 1))),
+                ("down_left", Some((0, 2))),
+                ("down", Some((1, 2))),
+                ("down_right", Some((2, 2))),
+            ]
+        );
+        // The top edge: the whole first row of the block is off the grid, and
+        // says so three times rather than shortening the answer.
+        assert_eq!(
+            edge,
+            vec![
+                ("up_left", None),
+                ("up", None),
+                ("up_right", None),
+                ("left", Some((0, 0))),
+                ("right", Some((2, 0))),
+                ("down_left", Some((0, 1))),
+                ("down", Some((1, 1))),
+                ("down_right", Some((2, 1))),
+            ]
+        );
+        assert_eq!(rt.fault(), FaultKind::None);
+    }
+
+    /// `neighbors_of_an_extreme_point_are_empty_rather_than_a_panic`'s case for
+    /// the record and the counts: `grid_neighbor`'s `checked_add` is what keeps
+    /// `(i64::MAX, i64::MAX)` from overflowing inside `extern "C"`, and every
+    /// wrapper that steps a point has to be behind it.
+    #[test]
+    fn a_neighbourhood_of_an_extreme_point_is_all_absent_rather_than_a_panic() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        let grid = nine_grid(&mut rt);
+        let one = rt.alloc_int(1);
+        let observed = unsafe {
+            let mut observed = Vec::new();
+            for (x, y) in [
+                (i64::MAX, i64::MAX),
+                (i64::MIN, i64::MIN),
+                (i64::MAX, 0),
+                (0, i64::MIN),
+            ] {
+                let point = alloc_point(ctx, x, y);
+                let four = around_fields(praxis_grid_around4(ctx, grid, point));
+                let eight = around_fields(praxis_grid_around8(ctx, grid, point));
+                observed.push((
+                    four.iter().filter(|(_, p)| p.is_some()).count(),
+                    eight.len(),
+                    eight.iter().filter(|(_, p)| p.is_some()).count(),
+                    int_payload(praxis_grid_count4(ctx, grid, point, one)),
+                    int_payload(praxis_grid_count8(ctx, grid, point, one)),
+                ));
+            }
+            observed
+        };
+        unsafe { drop_ctx(ctx) };
+
+        for row in &observed {
+            assert_eq!(
+                *row,
+                (0, 8, 0, 0, 0),
+                "an out-of-range point has no in-grid neighbours, and its \
+                 record still has all eight fields: {observed:?}"
+            );
+        }
+        assert_eq!(rt.fault(), FaultKind::None);
+    }
+
+    /// `count4`/`count8` count cells, so a direction with no cell is not one of
+    /// them — a corner counts over three neighbours, not eight.
+    ///
+    /// Equality is the descriptor's, which is `praxis_grid_find`'s path: the
+    /// grid holds `1..=9`, so each count is the size of a known subset.
+    #[test]
+    fn a_neighbourhood_count_counts_only_the_cells_that_are_there() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        let grid = nine_grid(&mut rt);
+        let counts = unsafe {
+            let centre = alloc_point(ctx, 1, 1);
+            let corner = alloc_point(ctx, 0, 0);
+            let two = praxis_alloc_int(ctx, 2);
+            let five = praxis_alloc_int(ctx, 5);
+            let nine = praxis_alloc_int(ctx, 9);
+            [
+                // `2` is the cell above the centre: one orthogonal hit.
+                int_payload(praxis_grid_count4(ctx, grid, centre, two)),
+                // `9` is diagonal from the centre, so only the eight sees it.
+                int_payload(praxis_grid_count4(ctx, grid, centre, nine)),
+                int_payload(praxis_grid_count8(ctx, grid, centre, nine)),
+                // The centre is never its own neighbour.
+                int_payload(praxis_grid_count8(ctx, grid, centre, five)),
+                // A corner's neighbourhood is two cells of four, three of eight.
+                int_payload(praxis_grid_count4(ctx, grid, corner, five)),
+                int_payload(praxis_grid_count8(ctx, grid, corner, five)),
+            ]
+        };
+        unsafe { drop_ctx(ctx) };
+
+        assert_eq!(counts, [1, 0, 1, 0, 0, 1]);
+        assert_eq!(rt.fault(), FaultKind::None);
+    }
+
     /// `map[key]` faults on an absent key where `.get` answers, and
     /// `praxis_counter_set` replaces a count where `praxis_counter_inc` only
     /// adds one.
@@ -9868,7 +10645,7 @@ mod tests {
     /// `BOOL` is built from it), so an eight-byte read would take seven further
     /// bytes from past the object.
     ///
-    /// Every `bfs_distance` / `a_star` / `flood_fill` goal predicate goes
+    /// Every goal predicate of every goal-directed helper goes
     /// through that read, so this walk is the whole class: the goal answers
     /// `false` at the only reachable state, and the answer must be `None`.
     ///

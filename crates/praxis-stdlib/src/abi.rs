@@ -215,9 +215,11 @@ runtime_symbols! {
     AllocUnit = "praxis_alloc_unit": (Ctx) -> GcUnit, Pure;
     AllocVarCell = "praxis_alloc_var_cell": (Ctx, Gc) -> Gc, Allocates;
     Assert = "praxis_assert": (Ctx, Gc) -> GcUnit, Faults;
-    AStar = "praxis_a_star": (Ctx, Gc, Gc, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
+    AStarDistance = "praxis_a_star_distance": (Ctx, Gc, Gc, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
+    AStarPath = "praxis_a_star_path": (Ctx, Gc, Gc, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
     Bfs = "praxis_bfs": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     BfsDistance = "praxis_bfs_distance": (Ctx, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
+    BfsPath = "praxis_bfs_path": (Ctx, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
     // `-> RawI64` and not `-> Gc`, which is what makes `bs.contains(x)` a
     // scalar-producing MIR instruction rather than a call whose answer has to
     // be unboxed again (ADR-118 decision 6). `StructEq` and `ValueCmp` are the
@@ -270,7 +272,11 @@ runtime_symbols! {
     DequeSet = "praxis_deque_set": (Ctx, Gc, Gc, Gc) -> GcUnit, Faults;
     Dbg = "praxis_dbg": (Ctx, Gc) -> Gc, Pure;
     Dfs = "praxis_dfs": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    DfsDistance = "praxis_dfs_distance": (Ctx, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
+    DfsPath = "praxis_dfs_path": (Ctx, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
     Dijkstra = "praxis_dijkstra": (Ctx, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
+    DijkstraDistance = "praxis_dijkstra_distance": (Ctx, Gc, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
+    DijkstraPath = "praxis_dijkstra_path": (Ctx, Gc, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
     EnumPayload = "praxis_enum_payload": (Ctx, Gc, RawI64) -> Gc, Pure;
     EnumSetPayload = "praxis_enum_set_payload": (Ctx, Gc, RawI64, Gc) -> Gc, Pure;
     EnumTag = "praxis_enum_tag": (Ctx, Gc) -> Gc, Allocates;
@@ -291,9 +297,26 @@ runtime_symbols! {
     FloatToText = "praxis_float_to_text": (Ctx, Gc) -> Gc, Allocates;
     FloodFill = "praxis_flood_fill": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     GetInput = "praxis_get_input": (Ctx) -> Gc, AllocatesAndFaults;
+    // The named-direction neighbourhoods (§6.4). A record of `Option`s, so
+    // every direction is answered — including the ones off the edge, which is
+    // the whole difference from `GridNeighbors4`/`8` and their clipped `Vec`s.
+    // Nothing here can be refused: a point outside the grid has eight outside
+    // neighbours and that is a perfectly good answer, so they allocate and do
+    // not fault.
+    GridAround4 = "praxis_grid_around4": (Ctx, Gc, Gc) -> Gc, Allocates;
+    GridAround8 = "praxis_grid_around8": (Ctx, Gc, Gc) -> Gc, Allocates;
     GridCells = "praxis_grid_cells": (Ctx, Gc) -> Gc, Allocates;
     GridColumn = "praxis_grid_column": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     GridContains = "praxis_grid_contains": (Ctx, Gc, Gc, Gc) -> Gc, Pure;
+    // The neighbourhood counts (§6.4). The `_where` pair calls back into JIT'd
+    // code, so it declares the fault that closure may raise — without it MIR
+    // emits no `CheckFault` and a faulting predicate hands the program a Unit
+    // sentinel typed as an `Int` (ADR-088). The value-comparing pair calls
+    // nothing and only boxes its answer.
+    GridCount4 = "praxis_grid_count4": (Ctx, Gc, Gc, Gc) -> Gc, Allocates;
+    GridCount4Where = "praxis_grid_count4_where": (Ctx, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
+    GridCount8 = "praxis_grid_count8": (Ctx, Gc, Gc, Gc) -> Gc, Allocates;
+    GridCount8Where = "praxis_grid_count8_where": (Ctx, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
     // `Grid(w, h, fill)` (ADR-146). The extents arrive boxed where `GridNew`'s
     // arrive raw, because these two come from lowered argument expressions and
     // a `RawI64` would cost an `ExtractScalar` apiece; `GridNew`'s are `iconst`

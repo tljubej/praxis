@@ -704,6 +704,14 @@ order, which is what the original sentence here promised.
 An anonymous record is written as well as derived: `{ x: 1, y: 2 }` is a record
 literal with no head, admitted wherever a `{` cannot open a block (ADR-152).
 
+**Canonicalization is for anonymous shapes only**, and a record the *runtime*
+builds is therefore nominal (ADR-158). The runtime fixes a value's layout before
+any program is read, so it cannot take part in an order derived from the
+program's first spelling — and a shape whose order came out of the user's source
+while its layout came out of the runtime would read the wrong field, silently,
+which is the bug this rule exists to close. A nominal def keeps its declaration's
+order, and for a prelude record the declaration is the method catalog row (§5.7).
+
 ### 5.7 Method resolution
 
 Method resolution uses a closed compiler table keyed by receiver type shape and method name.
@@ -718,7 +726,18 @@ Iterable[T].to_set() -> Set[T]
 Text.ints() -> Vec[Int]
 Map[K,V].get(K) -> Option[V]
 Grid[T].neighbors4(Point) -> Vec[Point]
+Grid[T].around4(Point) -> Around4
 ```
+
+A row's result may be a **nominal record the prelude declares and no syntax
+names** — `Around4` and `Around8` are the two (§6.4, ADR-158). The catalog row
+*is* the declaration, so the row's field order is the record's field order, and
+because a field read compiles to a slot index against it (§5.6) that order is
+also the layout the runtime assembles a value in. Nominal is what makes that
+safe: §5.6's canonicalization applies to anonymous shapes only, so a named def
+keeps the row's order verbatim rather than taking whichever order the user's
+source happened to establish first. A record is a result and never a receiver —
+no row dispatches on one.
 
 The sequence rows answer `Vec`, not the `Seq[U]` they once wrote: §6.3's
 pipeline is eagerly materialized, so `Seq[T]` is never a row's result type
@@ -936,6 +955,12 @@ grid.row(y)
 grid.column(x)
 grid.neighbors4(point)
 grid.neighbors8(point)
+grid.around4(point)
+grid.around8(point)
+grid.count4(point, value)
+grid.count8(point, value)
+grid.count4_where(point, fn)
+grid.count8_where(point, fn)
 grid.find(value)
 grid.find_all(value)
 grid.map(fn)
@@ -943,6 +968,10 @@ grid.transpose()
 grid.rotate_left()
 grid.rotate_right()
 ```
+
+**A neighbourhood comes in two shapes and they answer different questions** (ADR-158). `neighbors4`/`neighbors8` answer a `Vec[(Int, Int)]` **clipped** to the grid, which is what a graph walk consumes — `bfs(start, |p| grid.neighbors4(p))` is §6.5's own spelling and the neighbour closure is typed `(T) -> Vec[T]` — and in which the position of an element carries no meaning. `around4`/`around8` answer a **nominal record with one named field per direction**, every field an `Option[(Int, Int)]`: `Around4 { up, left, right, down }` and `Around8 { up_left, up, up_right, left, right, down_left, down, down_right }`, the 3×3 block in reading order with the centre skipped. The `None` is the half a clipped `Vec` cannot carry — a direction that leaves the grid still had a direction — and the field is the *position*, because the cell is one subscript away and the position is what a further step needs. The two records are declared by the method catalog and by nothing else; no annotation names them, and their field order is their layout order (§5.7).
+
+**The counts answer a number without building a collection.** `count4(p, v)` and `count8(p, v)` compare each in-bounds neighbouring cell to `v` through the value's own equality (§5.5), the same path `find` takes, so the receiver's `T` carries no bound; `count4_where(p, f)` and `count8_where(p, f)` run a predicate instead, and only that pair can fault, because only that pair calls back into program code. A neighbour off the grid has no cell, so it is not counted and the predicate never sees one: `grid.count4_where((0, 0), |c| true)` is 2.
 
 ### 6.5 Graph helpers
 
@@ -966,6 +995,24 @@ Initial algorithms:
 - Flood fill.
 - Connected components.
 - Topological sort.
+
+**A helper's name says which of three questions it answers** (ADR-157): the bare name is the whole walk, `_distance` is the number, and `_path` is the route, from the start to the goal inclusive. So every goal-directed search comes in both forms over the same arguments, and a reader who knows one family knows all four.
+
+| Name | Scheme |
+|---|---|
+| `bfs` / `dfs` | `forall T. (T, (T) -> Vec[T]) -> Vec[T]` |
+| `bfs_distance` / `dfs_distance` | `forall T. (T, (T) -> Vec[T], (T) -> Bool) -> Option[Int]` |
+| `bfs_path` / `dfs_path` | `forall T. (T, (T) -> Vec[T], (T) -> Bool) -> Option[Vec[T]]` |
+| `dijkstra` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int) -> Map[T, Int]` |
+| `dijkstra_distance` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Bool) -> Option[Int]` |
+| `dijkstra_path` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Bool) -> Option[Vec[T]]` |
+| `a_star_distance` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Int]` |
+| `a_star_path` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Vec[T]]` |
+| `flood_fill` | `forall T. (T, (T) -> Vec[T]) -> Set[T]` |
+
+A helper takes a goal predicate **if and only if** it answers an `Option`: a search that looks for a goal may not find one, and a walk that always reaches at least its own start has no absence to report — `dijkstra`'s unreachable state is simply missing from its table. **There is no `a_star`.** "Every state A\* reaches" is a property of the heuristic rather than of the graph, so the family has no whole-walk form, and one name outside the naming rule is the whole cost of having the rule. Connected components and topological sort remain unimplemented and are not prelude names.
+
+A distance and a route are two projections of **one** search: the runtime's goal-directed walks answer a `Route { cost, states }`, `X_distance` reads `cost` and `X_path` reads `states`, so the number is always that route's price and the two forms fault on exactly the same graphs. `dfs_path` answers the route depth-first descent reached the goal by, which need not be a shortest one; `bfs_path` is the one that promises shortest.
 
 ---
 
@@ -2329,8 +2376,17 @@ Automatically available:
 out dbg panic assert
 abs sign min max clamp gcd lcm
 Vec Deque Map Set Counter MinHeap MaxHeap Grid BitSet
-bfs bfs_distance dfs dijkstra a_star flood_fill
+bfs bfs_distance bfs_path
+dfs dfs_distance dfs_path
+dijkstra dijkstra_distance dijkstra_path
+a_star_distance a_star_path
+flood_fill
 ```
+
+The graph names are four search families and one naming rule — bare name for the
+whole walk, `_distance` for the number, `_path` for the route — set out with
+their schemes in §6.5. A\* has no bare form, and `flood_fill` takes no goal so it
+has neither suffixed one.
 
 ### 16.2 Method catalog
 

@@ -1476,6 +1476,146 @@ fn grid_neighbors8_center() {
     assert_eq!(result.as_int(), 8);
 }
 
+/// Encode one `Option[(Int, Int)]` as a digit over a 3×3 grid: `None` is `0`
+/// and `(x, y)` is `x * 3 + y + 1`, so every position of the grid has its own
+/// non-zero digit.
+///
+/// Reading the fields into a base-ten accumulator is what makes the *order*
+/// testable: a schema whose slots were permuted answers the same set of points
+/// through the same set of names, and only the pairing changes. As one number
+/// it is a single, exact assertion.
+const AROUND_DIGIT: &str = "fn enc(o: Option[(Int, Int)]) -> Int {\n  \
+     match o {\n    Some(p) => p.0 * 3 + p.1 + 1,\n    None => 0,\n  }\n}\n";
+
+/// **Each `Around8` field reads back the point its name promises** (§6.4,
+/// ADR-152).
+///
+/// The one bug this exists for is silent: a field read compiles to a slot index
+/// taken from the catalog's field order, the runtime lays the record out in its
+/// schema's, and nothing derives one from the other — so a permutation answers
+/// a valid point at every field and the wrong one at most of them. The digits
+/// below are the whole 3×3 block in reading order; any transposition changes
+/// the number.
+#[test]
+fn around8_reads_back_the_block_in_reading_order() {
+    let src = format!(
+        "{AROUND_DIGIT}\
+         fn main() -> Int {{\n  \
+           var g = read grid(char)\n  \
+           var a = g.around8((1, 1))\n  \
+           var n = 0\n  \
+           n = n * 10 + enc(a.up_left)\n  \
+           n = n * 10 + enc(a.up)\n  \
+           n = n * 10 + enc(a.up_right)\n  \
+           n = n * 10 + enc(a.left)\n  \
+           n = n * 10 + enc(a.right)\n  \
+           n = n * 10 + enc(a.down_left)\n  \
+           n = n * 10 + enc(a.down)\n  \
+           n = n * 10 + enc(a.down_right)\n  \
+           n\n\
+         }}\n"
+    );
+    let (rt, result) = run_main_with_input(&src, "abc\ndef\nghi\n");
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    // (0,0)(1,0)(2,0) (0,1)(2,1) (0,2)(1,2)(2,2) → 1 4 7 · 2 8 · 3 6 9.
+    assert_eq!(result.as_int(), 14_728_369);
+}
+
+/// `Around4` is the same assertion over the plus, at a corner — so two of the
+/// four fields are `None`, which is the state a clipped `Vec` cannot represent
+/// and the whole reason the record exists.
+#[test]
+fn around4_names_the_directions_that_leave_the_grid() {
+    let src = format!(
+        "{AROUND_DIGIT}\
+         fn main() -> Int {{\n  \
+           var g = read grid(char)\n  \
+           var a = g.around4((0, 0))\n  \
+           var n = 0\n  \
+           n = n * 10 + enc(a.up)\n  \
+           n = n * 10 + enc(a.left)\n  \
+           n = n * 10 + enc(a.right)\n  \
+           n = n * 10 + enc(a.down)\n  \
+           n\n\
+         }}\n"
+    );
+    let (rt, result) = run_main_with_input(&src, "abc\ndef\nghi\n");
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    // up and left are off the grid; right is (1,0) → 4, down is (0,1) → 2.
+    assert_eq!(result.as_int(), 42);
+}
+
+/// A neighbourhood record survives a collection. Every field costs up to four
+/// allocations and each one is a safepoint, so a record that were not rooted
+/// across its own construction would be swept out from under the loop filling
+/// it.
+#[test]
+fn a_neighbourhood_survives_the_allocations_that_build_it() {
+    let src = format!(
+        "{AROUND_DIGIT}\
+         fn main() -> Int {{\n  \
+           var g = read grid(char)\n  \
+           var total = 0\n  \
+           for p in g.positions() {{\n    \
+             var a = g.around8(p)\n    \
+             total = total + enc(a.up_left) + enc(a.down_right)\n  \
+           }}\n  \
+           total\n\
+         }}\n"
+    );
+    let (rt, result) = run_main_with_input(&src, "abc\ndef\nghi\n");
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    // Nine records, two digits read out of each: 5+8+0+6+10+4+0+2+5. A record
+    // the collector reclaimed mid-construction would not answer this.
+    assert_eq!(result.as_int(), 40);
+}
+
+/// The counts, end to end. Two properties in one number: the four/eight split
+/// at the centre, and **the `_where` pair agreeing with the value pair** where
+/// the closure is the equality the value form performs itself.
+///
+/// The corner digits are the "a direction off the grid has no cell" rule: a
+/// corner is counted over three neighbours whichever family asks.
+#[test]
+fn a_neighbourhood_count_reaches_the_backend() {
+    let src = "fn main() -> Int {\n  \
+                 var g = read grid(char)\n  \
+                 var n = g.count4((1, 1), '#') * 100000\n  \
+                 n = n + g.count8((1, 1), '#') * 10000\n  \
+                 n = n + g.count4_where((1, 1), |c| c == '#') * 1000\n  \
+                 n = n + g.count8_where((1, 1), |c| c == '#') * 100\n  \
+                 n = n + g.count4((0, 0), '#') * 10\n  \
+                 n + g.count8((0, 0), '#')\n\
+               }\n";
+    // ###
+    // #.#
+    // ###
+    let (rt, result) = run_main_with_input(src, "###\n#.#\n###\n");
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    // Centre: 4 orthogonal and 8 total, and the predicate answers the same.
+    // Corner (0, 0): two orthogonal neighbours in bounds and both `#`; its
+    // third neighbour is the diagonal `.`, so the eight sees two as well.
+    assert_eq!(result.as_int(), 484_822);
+}
+
+/// `count4_where`'s row declares that it faults, and this is what that buys: a
+/// predicate that divides by zero stops the count and the fault reaches the
+/// host, instead of a Unit sentinel arriving under an `Int` static type
+/// (ADR-088).
+#[test]
+fn a_faulting_count_predicate_reaches_the_host() {
+    let src = "fn main() -> Int {\n  \
+                 var g = read grid(char)\n  \
+                 g.count8_where((1, 1), |c| 1 / 0 == 0)\n\
+               }\n";
+    let (rt, _result) = run_main_with_input(src, "abc\ndef\nghi\n");
+    assert!(
+        rt.has_pending_fault(),
+        "a faulting predicate must reach the call site's check"
+    );
+    assert_eq!(rt.fault(), praxis_runtime::FaultKind::DivByZero);
+}
+
 #[test]
 fn grid_positions_count() {
     // A 2×3 grid has 6 positions.
@@ -6080,9 +6220,9 @@ fn a_cost_table_holds_the_least_cost_to_every_reachable_state() {
     assert_eq!(rt.fault(), praxis_runtime::FaultKind::NoAnswer);
 }
 
-/// `a_star` answers the cheapest cost to a goal, and the heuristic changes only
-/// which states it examines — never the answer. The same graph is searched with
-/// a zero heuristic (which is Dijkstra) and with an exact one.
+/// `a_star_distance` answers the cheapest cost to a goal, and the heuristic
+/// changes only which states it examines — never the answer. The same graph is
+/// searched with a zero heuristic (which is Dijkstra) and with an exact one.
 #[test]
 fn a_star_finds_the_cheapest_goal_and_the_heuristic_does_not_change_it() {
     let graph = "fn steps(n: Int) -> Vec[Int] {\n\
@@ -6104,14 +6244,14 @@ fn a_star_finds_the_cheapest_goal_and_the_heuristic_does_not_change_it() {
 
     let (rt, result) = run_main(&format!(
         "{graph}fn main() -> Int \
-         {{ unwrap(a_star(1, |n| steps(n), |a, b| cost(a, b), |n| 0, |n| n == 4)) }}"
+         {{ unwrap(a_star_distance(1, |n| steps(n), |a, b| cost(a, b), |n| 0, |n| n == 4)) }}"
     ));
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 3);
 
     let (rt, result) = run_main(&format!(
         "{graph}fn main() -> Int \
-         {{ unwrap(a_star(1, |n| steps(n), |a, b| cost(a, b), |n| remaining(n), |n| n == 4)) }}"
+         {{ unwrap(a_star_distance(1, |n| steps(n), |a, b| cost(a, b), |n| remaining(n), |n| n == 4)) }}"
     ));
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(
@@ -6123,13 +6263,13 @@ fn a_star_finds_the_cheapest_goal_and_the_heuristic_does_not_change_it() {
     // An unreachable goal is `None`, and a start that is already a goal is 0.
     let (rt, result) = run_main(&format!(
         "{graph}fn main() -> Int \
-         {{ unwrap(a_star(1, |n| steps(n), |a, b| cost(a, b), |n| 0, |n| n == 99)) }}"
+         {{ unwrap(a_star_distance(1, |n| steps(n), |a, b| cost(a, b), |n| 0, |n| n == 99)) }}"
     ));
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), -1);
     let (rt, result) = run_main(&format!(
         "{graph}fn main() -> Int \
-         {{ unwrap(a_star(1, |n| steps(n), |a, b| cost(a, b), |n| 0, |n| n == 1)) }}"
+         {{ unwrap(a_star_distance(1, |n| steps(n), |a, b| cost(a, b), |n| 0, |n| n == 1)) }}"
     ));
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 0);
@@ -6138,10 +6278,296 @@ fn a_star_finds_the_cheapest_goal_and_the_heuristic_does_not_change_it() {
     // the one caller error A* can see.
     let (rt, _result) = run_main(&format!(
         "{graph}fn main() -> Int \
-         {{ unwrap(a_star(1, |n| steps(n), |a, b| cost(a, b), |n| 0 - 5, |n| n == 4)) }}"
+         {{ unwrap(a_star_distance(1, |n| steps(n), |a, b| cost(a, b), |n| 0 - 5, |n| n == 4)) }}"
     ));
     assert!(rt.has_pending_fault());
     assert_eq!(rt.fault(), praxis_runtime::FaultKind::NoAnswer);
+}
+
+/// Reading an `Option[Vec[Int]]` route as one number, for the tests below.
+/// `Some([1, 2, 4])` reads as `124` and `None` as `-1`, so an assertion names
+/// the route it expects rather than its length — a walk that found the right
+/// states in the wrong order fails instead of passing a count.
+const ROUTE: &str = "fn digits(v: Vec[Int]) -> Int {\n\
+                     \x20 var t = 0\n\
+                     \x20 for n in v { t = t * 10 + n }\n\
+                     \x20 t\n\
+                     }\n\
+                     fn route(r: Option[Vec[Int]]) -> Int {\n\
+                     \x20 match r {\n    Some(v) => digits(v),\n    None => 0 - 1,\n  }\n\
+                     }\n";
+
+/// A weighted graph whose cheapest route is not its shortest: `1 -> 4` is one
+/// edge costing 10, and `1 -> 2 -> 3 -> 4` is three edges costing 3.
+const TOLL_ROAD: &str = "fn steps(n: Int) -> Vec[Int] {\n\
+                         \x20 var v = Vec()\n\
+                         \x20 if n == 1 {\n    v.push(2)\n    v.push(4)\n  }\n\
+                         \x20 if n == 2 { v.push(3) }\n\
+                         \x20 if n == 3 { v.push(4) }\n\
+                         \x20 v\n\
+                         }\n\
+                         fn cost(a: Int, b: Int) -> Int {\n\
+                         \x20 if a == 1 {\n    if b == 4 { 10 } else { 1 }\n  } else { 1 }\n\
+                         }\n";
+
+/// `bfs_path` answers the route itself — the states from the start to the goal,
+/// in order, inclusive of both.
+///
+/// The half no type test can see. Inference says `Option[Vec[Int]]`; that the
+/// `Vec` inside holds the walk's own predecessors, reconstructed from the goal
+/// back to the start and reversed, is a fact only a run establishes.
+#[test]
+fn a_path_is_the_route_from_the_start_to_the_goal() {
+    let (rt, result) = run_main(&format!(
+        "{DIAMOND}{ROUTE}fn main() -> Int \
+         {{ route(bfs_path(1, |n| steps(n), |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(
+        result.as_int(),
+        124,
+        "1 to 4 by way of 2, both ends included"
+    );
+
+    // A start that is already a goal is a route of one state, not an empty one.
+    let (rt, result) = run_main(&format!(
+        "{DIAMOND}{ROUTE}fn main() -> Int \
+         {{ route(bfs_path(1, |n| steps(n), |n| n == 1)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 1);
+
+    // No goal is reachable: `None`, not an empty `Vec`. The two are different
+    // answers, which is why the result is an `Option` at all.
+    let (rt, result) = run_main(&format!(
+        "{DIAMOND}{ROUTE}fn main() -> Int \
+         {{ route(bfs_path(1, |n| steps(n), |n| n == 99)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), -1);
+
+    // The route is a real `Vec`: its length is its own, and it is one longer
+    // than the distance the same search reports.
+    let (rt, result) = run_main(&format!(
+        "{DIAMOND}fn main() -> Int {{\n\
+         \x20 match bfs_path(1, |n| steps(n), |n| n == 4) {{\n\
+         \x20   Some(v) => v.len(),\n\
+         \x20   None => 0,\n\
+         \x20 }}\n\
+         }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 3);
+}
+
+/// **`dijkstra_path` and `bfs_path` disagree, and both are right.** On a graph
+/// whose cheapest route is not its shortest, the weighted search takes the
+/// three-hop route costing 3 and the step-counting one takes the single edge
+/// costing 10 — the observable difference between "cheapest" and "fewest", and
+/// the reason both families exist.
+///
+/// Each family's two forms agree with *each other*: the distance is the price
+/// of the route the path form answers, because one walk produces both.
+#[test]
+fn the_cheapest_route_and_the_shortest_route_are_different_routes() {
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(dijkstra_path(1, |n| steps(n), |a, b| cost(a, b), |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 1234, "the cheap long route");
+
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(bfs_path(1, |n| steps(n), |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 14, "the dear short route");
+
+    // The number each family answers is the price of the route it answered:
+    // 3 for the weighted search's three cheap hops, 1 for the single edge.
+    let unwrap = "fn unwrap(d: Option[Int]) -> Int {\n\
+                  \x20 match d {\n    Some(k) => k,\n    None => 0 - 1,\n  }\n\
+                  }\n";
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{unwrap}fn main() -> Int \
+         {{ unwrap(dijkstra_distance(1, |n| steps(n), |a, b| cost(a, b), |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 3);
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{unwrap}fn main() -> Int \
+         {{ unwrap(bfs_distance(1, |n| steps(n), |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 1);
+
+    // An unreachable goal is `None` from both forms of the weighted search, and
+    // its refusals are the ones `dijkstra` makes: a negative edge weight is a
+    // cost nobody paid, whichever form asked for it.
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(dijkstra_path(1, |n| steps(n), |a, b| cost(a, b), |n| n == 99)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), -1);
+    let (rt, _result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(dijkstra_path(1, |n| steps(n), |a, b| 0 - 1, |n| n == 4)) }}"
+    ));
+    assert!(rt.has_pending_fault());
+    assert_eq!(rt.fault(), praxis_runtime::FaultKind::NoAnswer);
+}
+
+/// A depth-first route is the one the descent reached first, **not** a short
+/// one. On the same graph `bfs_path` crosses one edge and `dfs_path` crosses
+/// three, and `dfs_distance` is the length of the route `dfs_path` answered —
+/// which is the honest reason the depth-first family has both forms.
+#[test]
+fn a_depth_first_route_is_the_one_the_descent_found() {
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(dfs_path(1, |n| steps(n), |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(
+        result.as_int(),
+        1234,
+        "depth-first descends into the first neighbour and arrives the long way"
+    );
+
+    let unwrap = "fn unwrap(d: Option[Int]) -> Int {\n\
+                  \x20 match d {\n    Some(k) => k,\n    None => 0 - 1,\n  }\n\
+                  }\n";
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{unwrap}fn main() -> Int \
+         {{ unwrap(dfs_distance(1, |n| steps(n), |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 3, "three edges, which is not the fewest");
+
+    // A start that is already a goal is zero edges, and an unreachable goal is
+    // `None` — the same two boundaries every goal-directed helper has.
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{unwrap}fn main() -> Int \
+         {{ unwrap(dfs_distance(1, |n| steps(n), |n| n == 1)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 0);
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(dfs_path(1, |n| steps(n), |n| n == 99)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), -1);
+}
+
+/// `a_star_path` answers the cheapest route, the heuristic changes only which
+/// states are examined, and the negative-heuristic refusal is the same one
+/// `a_star_distance` makes — one search behind both forms.
+#[test]
+fn a_star_path_is_the_cheapest_route_whatever_the_heuristic_estimates() {
+    let remaining = "fn remaining(n: Int) -> Int {\n\
+                     \x20 if n == 1 { 3 } else {\n    if n == 2 { 2 } else {\n      \
+                     if n == 3 { 1 } else { 0 }\n    }\n  }\n\
+                     }\n";
+
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(a_star_path(1, |n| steps(n), |a, b| cost(a, b), |n| 0, |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 1234);
+
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{remaining}{ROUTE}fn main() -> Int \
+         {{ route(a_star_path(1, |n| steps(n), |a, b| cost(a, b), |n| remaining(n), |n| n == 4)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(
+        result.as_int(),
+        1234,
+        "an admissible heuristic changes the order, not the route"
+    );
+
+    let (rt, result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(a_star_path(1, |n| steps(n), |a, b| cost(a, b), |n| 0, |n| n == 99)) }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), -1);
+
+    let (rt, _result) = run_main(&format!(
+        "{TOLL_ROAD}{ROUTE}fn main() -> Int \
+         {{ route(a_star_path(1, |n| steps(n), |a, b| cost(a, b), |n| 0 - 5, |n| n == 4)) }}"
+    ));
+    assert!(rt.has_pending_fault());
+    assert_eq!(rt.fault(), praxis_runtime::FaultKind::NoAnswer);
+}
+
+/// A route's states are **values**, held across the walk's own allocations. A
+/// grid position is a record, the neighbour function mints a fresh one every
+/// call, and the route the search answers with is a `Vec` of them — so every
+/// state on it had to be rooted while the parent table held it.
+#[test]
+fn a_route_carries_the_states_it_walked_through() {
+    let grid = "struct P { x: Int, y: Int }\n\
+                fn steps(p: P) -> Vec[P] {\n\
+                \x20 var v = Vec()\n\
+                \x20 if p.x < 2 { v.push(P { x: p.x + 1, y: p.y }) }\n\
+                \x20 if p.y < 2 { v.push(P { x: p.x, y: p.y + 1 }) }\n\
+                \x20 v\n\
+                }\n\
+                fn corner(p: P) -> Bool {\n\
+                \x20 if p.x == 2 { p.y == 2 } else { false }\n\
+                }\n";
+
+    // Five positions from one corner to the other: four steps, both ends
+    // included. The last one is the corner itself.
+    let (rt, result) = run_main(&format!(
+        "{grid}fn main() -> Int {{\n\
+         \x20 match bfs_path(P {{ x: 0, y: 0 }}, |p| steps(p), |p| corner(p)) {{\n\
+         \x20   Some(v) => v.len(),\n\
+         \x20   None => 0,\n\
+         \x20 }}\n\
+         }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 5);
+
+    let (rt, result) = run_main(&format!(
+        "{grid}fn main() -> Int {{\n\
+         \x20 match bfs_path(P {{ x: 0, y: 0 }}, |p| steps(p), |p| corner(p)) {{\n\
+         \x20   Some(v) => v[0].x + v[0].y + v[4].x + v[4].y,\n\
+         \x20   None => 0 - 1,\n\
+         \x20 }}\n\
+         }}"
+    ));
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(
+        result.as_int(),
+        4,
+        "the route starts at 0,0 and ends at 2,2"
+    );
+
+    // A graph long enough to collect several times over, whose neighbour
+    // function allocates on every call: the route back through the parent table
+    // is only walkable if every state on it stayed rooted.
+    let (rt, result) = run_main(
+        "fn steps(n: Int) -> Vec[Int] {\n\
+         \x20 var v = Vec()\n\
+         \x20 if n < 400 { v.push(n + 1) }\n\
+         \x20 v\n\
+         }\n\
+         fn main() -> Int {\n\
+         \x20 match dijkstra_path(0, |n| steps(n), |a, b| 2, |n| n == 400) {\n\
+         \x20   Some(v) => v.len() * 1000 + v[400],\n\
+         \x20   None => 0,\n\
+         \x20 }\n\
+         }",
+    );
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 401_400, "401 states, the last of them 400");
 }
 
 /// A state is a **value**, not an integer the walk happens to understand. A

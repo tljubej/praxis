@@ -1,0 +1,11 @@
+{ up: None, left: None, right: Some((1, 0)), down: Some((0, 1)) }
+None
+Some((1, 0))
+#
+off the grid
+{ up_left: Some((0, 0)), up: Some((1, 0)), up_right: Some((2, 0)), left: Some((0, 1)), right: Some((2, 1)), down_left: Some((0, 2)), down: Some((1, 2)), down_right: Some((2, 2)) }
+2
+3
+2
+5
+2

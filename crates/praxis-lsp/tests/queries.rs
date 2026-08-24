@@ -201,7 +201,20 @@ fn typing_grid_dot_offers_grid_methods_with_signatures_and_nothing_else() {
     assert!(!items.is_empty(), "`grid.` must offer something");
 
     let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-    for grid_method in ["width", "height", "neighbors4", "row", "column"] {
+    for grid_method in [
+        "width",
+        "height",
+        "neighbors4",
+        "row",
+        "column",
+        // The neighbourhood family (§6.4). A record-typed result reaches the
+        // editor through the same `completion_data` rendering as every other
+        // shape — a receiver-only pattern arm would have made it unprintable.
+        "around4",
+        "around8",
+        "count4",
+        "count8_where",
+    ] {
         assert!(
             labels.contains(&grid_method),
             "`{grid_method}` is a Grid method and must be offered; got {labels:?}"

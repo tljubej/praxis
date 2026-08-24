@@ -3116,6 +3116,20 @@ fn pattern_to_type(db: &mut TypeDb, p: &TypePattern, names: &mut HashMap<String,
             let elem = pattern_to_type(db, inner, names);
             db.option_of(elem)
         }
+        // A nominal prelude record (`Around4`, `Around8`), built **in the order
+        // the row lists** and handed to the arena's one-def-per-name accessor.
+        // The order is the runtime schema's layout order too (ADR-152), so it
+        // travels verbatim: no sort, no permutation, and the field types share
+        // this instantiation's variables like every other composite here.
+        TypePattern::Record { name, fields } => {
+            let field_tys: Vec<(String, Type)> = fields
+                .iter()
+                .map(|(fname, fpat)| ((*fname).to_string(), pattern_to_type(db, fpat, names)))
+                .collect();
+            let set = praxis_typeck::FieldSet::from_pairs(field_tys)
+                .unwrap_or_else(|e| panic!("method catalog row `{name}`: {e}"));
+            db.builtin_record(name, set)
+        }
         TypePattern::Iterable { .. } => iterable_is_not_a_type(),
     }
 }

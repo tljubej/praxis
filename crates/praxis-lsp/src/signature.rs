@@ -87,11 +87,11 @@ fn call_signature(snapshot: &Snapshot, list: &SyntaxNode, offset: u32) -> Option
             let rendered = symbol.rendered_type(db)?;
             let params = function_params(db, scheme);
             // A prelude callee carries §16.1's sentence, and it is worth more
-            // here than anywhere: `a_star(start, neighbors, weight, heuristic,
-            // goal)`'s five parameters render as five bare closure types, and
-            // which one is the heuristic is exactly what the sentence says. The
-            // declaration-site test is hover's — a user's own `fn` gets no
-            // prelude description, however it is spelled.
+            // here than anywhere: `a_star_path(start, neighbors, weight,
+            // heuristic, goal)`'s five parameters render as five bare closure
+            // types, and which one is the heuristic is exactly what the
+            // sentence says. The declaration-site test is hover's — a user's
+            // own `fn` gets no prelude description, however it is spelled.
             let doc = symbol
                 .decl
                 .is_none()

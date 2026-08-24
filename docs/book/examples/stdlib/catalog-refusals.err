@@ -18,9 +18,9 @@ error[Y001]: expected (?T, ?U), found Int
 
 error[Y001]: expected Text, found Char
 
-  catalog-refusals.px:4:14
-  4 | out(["a"[0]].join(""))
-    |              ^^^^ expected Text, found Char
+  catalog-refusals.px:4:11
+  4 | out(['a'].join(""))
+    |           ^^^^ expected Text, found Char
 
 error[Y001]: expected Char, found Int
 

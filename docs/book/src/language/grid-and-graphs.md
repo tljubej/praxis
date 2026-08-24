@@ -2,11 +2,11 @@
 
 Two things live in this chapter. `Grid[T]` is the rectangular two-dimensional
 collection: fixed width and height, one `T` per cell, indexed `grid[x, y]`. And
-the prelude has six graph walks — `bfs`, `bfs_distance`, `dfs`, `dijkstra`,
-`a_star`, `flood_fill` — which take a start state and a closure that answers
-"what is next to here?". They are related because most puzzle graphs *are* a
-grid, but neither needs the other: a walk never sees a grid, and a grid knows
-nothing about search.
+the prelude has twelve graph helpers — the `bfs`, `dfs`, `dijkstra` and A\*
+families, plus `flood_fill` — which take a start state and a closure that
+answers "what is next to here?". They are related because most puzzle graphs
+*are* a grid, but neither needs the other: a walk never sees a grid, and a grid
+knows nothing about search.
 
 ## Coordinates
 
@@ -38,7 +38,7 @@ refusal: the extents are ordinary `Int`s computed at run time.
 ```praxis
 // `read grid(char)` makes every character of every line a cell.
 var map = read grid(char)
-var rock = "#"[0]
+var rock = '#'
 
 out(map.width())
 out(map.height())
@@ -104,8 +104,10 @@ false
 ##.#
 ```
 
-There is no `Char` literal, which is why the wall is written `"#"[0]` — a
-one-character `Text` subscripted at 0. See [Text and Char](text.md).
+The wall is written `'#'`, a [character literal](scalars.md) — the spelling for
+a character the program chose. `"#"[0]`, a one-character `Text` subscripted at
+0, is the same `Char` and is what a program reaches for when the character came
+out of text it did not write down. See [Text and Char](text.md).
 
 Note what a grid does *not* have. There is no `len()`: "how many" would have to
 choose between cells and rows, and the catalog picks neither, so `map.len()` is a
@@ -116,11 +118,73 @@ resolve either — `map.cells()` is the bridge, and
 over the grid itself works and yields cells in row-major order, which is the
 case that mattered.
 
+## The working grid
+
+The allocated grid above, in use: a visited mask over a maze, sized from the
+maze's own extents and marked as the walk goes.
+
+```praxis
+// `Grid(w, h, fill)` is the working grid — the one an algorithm allocates for
+// itself rather than reads. Here it is a visited mask over a maze, filled with
+// `false` and marked as the walk goes.
+var maze = read grid(char)
+
+var seen = Grid(maze.width(), maze.height(), false)
+var frontier = Vec()
+frontier.push((0, 0))
+seen[0, 0] = true
+
+var reached = 0
+var at = 0
+while at < frontier.len() {
+    var cur = frontier[at]
+    at = at + 1
+    reached = reached + 1
+    for n in maze.neighbors4(cur) {
+        if maze[n.0, n.1] != '#' && !seen[n.0, n.1] {
+            seen[n.0, n.1] = true
+            frontier.push(n)
+        }
+    }
+}
+
+out(seen.width())
+out(seen.height())
+out(reached)
+out(seen[0, 0])
+out(seen.contains(0, 0))
+out(seen.contains(seen.width(), 0))
+```
+
+On the input
+
+```text
+....#
+.##.#
+....#
+```
+
+that prints
+
+```text
+5
+3
+10
+true
+true
+false
+```
+
+The mask is a `Grid[Bool]` and the maze a `Grid[Char]`: the two have the same
+extents and nothing ties them together, which is the usual arrangement. Written
+out by hand this is `bfs` — and the whole of [the graph
+helpers](#the-graph-helpers) below is the case where you would rather not.
+
 ## Positions and neighbours
 
 ```praxis
 var g = read grid(char)
-var blank = "."[0]
+var blank = '.'
 
 // Every position, row-major, as `(x, y)` tuples.
 out(g.positions())
@@ -128,7 +192,7 @@ out(g.positions())
 // Where a value is: the first one as `Option[(Int, Int)]`, or all of them.
 out(g.find(blank))
 out(g.find_all(blank))
-out(g.find("z"[0]))
+out(g.find('z'))
 
 // The in-bounds neighbours of a point. Both take one `(Int, Int)` and
 // answer a `Vec[(Int, Int)]`, already clipped to the grid.
@@ -175,7 +239,9 @@ e
 
 The neighbour lists are already clipped, so a corner gets two entries and not
 four — no bounds test of your own. `neighbors4` runs up, down, left, right;
-`neighbors8` runs the 3×3 block row-major with the centre skipped. `find`
+`neighbors8` runs the 3×3 block row-major with the centre skipped. Which entry
+was which direction is not in the list; that is what `around4` and `around8`,
+[below](#naming-the-directions-and-counting-them), are for. `find`
 answers `Option[(Int, Int)]`, so a value that is not there is `None` rather than
 a position nobody wrote; `find_all` needs no `Option` because an empty `Vec`
 already says it.
@@ -186,6 +252,99 @@ than a run-time surprise. A pattern takes the whole tuple at once — in a `for`
 binding as above, or in a [`match`](pattern-matching.md). If you want names, use
 a [record](records.md) as your position instead; both work everywhere a tuple
 does.
+
+### Naming the directions, and counting them
+
+A clipped `Vec` drops two facts on the floor: which direction each neighbour
+was, and — at the edge — that there was a direction at all. `around4` and
+`around8` keep both. They answer a **record**, one field per direction, and
+every field is an `Option[(Int, Int)]`: `None` is the direction that leaves the
+grid.
+
+The field order is the order the record prints in. `around4` is the plus read
+off the page with the centre skipped — `up`, `left`, `right`, `down`. `around8`
+is the whole 3×3 block in reading order, again with the centre skipped —
+`up_left`, `up`, `up_right`, `left`, `right`, `down_left`, `down`,
+`down_right`.
+
+The four counts are the other half. `count4(p, v)` and `count8(p, v)` count the
+neighbouring cells that hold `v`; `count4_where(p, f)` and `count8_where(p, f)`
+count the ones whose cell a closure accepts. A neighbour off the grid has no
+cell, so it is not counted, and `f` is never called for it — there is no cell to
+hand it, and inventing one would mean choosing a value the cell type may not
+have.
+
+```praxis
+// `#` is a wall. Which way is which, and how boxed in is a square?
+var g = read grid(char)
+var wall = '#'
+
+// `around4` answers a record with one field per direction, named: `up`,
+// `left`, `right`, `down`, in that order.
+var corner = g.around4((0, 0))
+out(corner)
+out(corner.up)
+out(corner.right)
+
+// Every field is an `Option`, because a direction can leave the grid — the one
+// thing a clipped `Vec` of neighbours cannot say.
+match corner.down {
+    Some(p) => out(g[p.0, p.1]),
+    None => out("off the grid"),
+}
+match corner.up {
+    Some(p) => out(g[p.0, p.1]),
+    None => out("off the grid"),
+}
+
+// `around8` names all eight, in reading order with the centre skipped.
+out(g.around8((1, 1)))
+
+// The counts answer a number without building a collection first.
+out(g.count4((1, 1), wall))
+out(g.count8((1, 1), wall))
+out(g.count4_where((1, 1), |c| c != wall))
+out(g.count8_where((1, 1), |c| c != wall))
+
+// A neighbour off the grid has no cell, so it is not counted and the closure
+// is never called for it: the corner has two neighbours, not four.
+out(g.count4_where((0, 0), |c| true))
+```
+
+On the input
+
+```text
+..#
+#..
+.#.
+```
+
+that prints
+
+```text
+{ up: None, left: None, right: Some((1, 0)), down: Some((0, 1)) }
+None
+Some((1, 0))
+#
+off the grid
+{ up_left: Some((0, 0)), up: Some((1, 0)), up_right: Some((2, 0)), left: Some((0, 1)), right: Some((2, 1)), down_left: Some((0, 2)), down: Some((1, 2)), down_right: Some((2, 2)) }
+2
+3
+2
+5
+2
+```
+
+The record's type is called `Around4` — a type error prints that name — but it
+is not a name you can write: `var a: Around4 = ...` is an `N002`. Bind it with a
+plain `var` and read its fields.
+
+**`neighbors4` and `neighbors8` are still here, and still answer a `Vec`.** That
+is not a leftover. The graph helpers below type their neighbour argument as
+`(T) -> Vec[T]`, so `bfs(start, |p| g.neighbors4(p))` is the spelling a walk
+needs, and a record of four `Option`s is not a `Vec` of anything. Use
+`neighbors4` to *walk* and `around4` to *look*; use a count when the answer was
+going to be a number and the loop only existed to add it up.
 
 ## Turning a grid
 
@@ -300,7 +459,7 @@ Backtrace:
 
 ## The `Grid[T]` method surface
 
-That is all of it — eighteen rows, including the two subscript forms.
+That is all of it — twenty-four rows, including the two subscript forms.
 
 | Call | Answers | Notes |
 |---|---|---|
@@ -317,6 +476,12 @@ That is all of it — eighteen rows, including the two subscript forms.
 | `grid.positions()` | `Vec[(Int, Int)]` | row-major |
 | `grid.neighbors4(p)` | `Vec[(Int, Int)]` | `p` is `(Int, Int)`; clipped |
 | `grid.neighbors8(p)` | `Vec[(Int, Int)]` | `p` is `(Int, Int)`; clipped |
+| `grid.around4(p)` | `{ up, left, right, down }` | each field `Option[(Int, Int)]`; `None` off the grid |
+| `grid.around8(p)` | `{ up_left, up, up_right, left, right, down_left, down, down_right }` | reading order, centre skipped |
+| `grid.count4(p, v)` | `Int` | orthogonal neighbours holding `v`; off-grid does not count |
+| `grid.count8(p, v)` | `Int` | all eight; off-grid does not count |
+| `grid.count4_where(p, f)` | `Int` | orthogonal neighbours whose cell `f` accepts |
+| `grid.count8_where(p, f)` | `Int` | all eight; `f` never sees an off-grid cell |
 | `grid.find(v)` | `Option[(Int, Int)]` | first match, row-major |
 | `grid.find_all(v)` | `Vec[(Int, Int)]` | every match |
 | `grid.transpose()` | `Grid[T]` | a new grid |
@@ -347,20 +512,64 @@ A state is any value you can put in a `Set`, so an `Int` node id, a `Text`, an
 `(Int, Int)` grid position and a record all work, and the walk never learns
 where they came from.
 
+There are twelve of them, and the names are a rule rather than a list. **The
+bare name is the whole walk, `_distance` is the number, and `_path` is the
+route.** One search, three questions. Learn the rule on one family and you can
+write the other three from the name: the arguments are the same in the same
+order, and the only one the bare form does not take is the goal predicate —
+which it has no use for, because it is not looking for anything.
+
 | Helper | Signature |
 |---|---|
 | `bfs` | `forall T. (T, (T) -> Vec[T]) -> Vec[T]` |
-| `dfs` | `forall T. (T, (T) -> Vec[T]) -> Vec[T]` |
-| `flood_fill` | `forall T. (T, (T) -> Vec[T]) -> Set[T]` |
 | `bfs_distance` | `forall T. (T, (T) -> Vec[T], (T) -> Bool) -> Option[Int]` |
+| `bfs_path` | `forall T. (T, (T) -> Vec[T], (T) -> Bool) -> Option[Vec[T]]` |
+| `dfs` | `forall T. (T, (T) -> Vec[T]) -> Vec[T]` |
+| `dfs_distance` | `forall T. (T, (T) -> Vec[T], (T) -> Bool) -> Option[Int]` |
+| `dfs_path` | `forall T. (T, (T) -> Vec[T], (T) -> Bool) -> Option[Vec[T]]` |
 | `dijkstra` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int) -> Map[T, Int]` |
-| `a_star` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Int]` |
+| `dijkstra_distance` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Bool) -> Option[Int]` |
+| `dijkstra_path` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Bool) -> Option[Vec[T]]` |
+| `a_star_distance` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Int]` |
+| `a_star_path` | `forall T. (T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Vec[T]]` |
+| `flood_fill` | `forall T. (T, (T) -> Vec[T]) -> Set[T]` |
 
-The order is always start, neighbours, then weight, heuristic and goal where
-they apply. The goal is a **predicate**, not a value: `|p| p == exit` for a
-specific square, `|s| s.depth == 26` for a property. `a_star`'s five arguments
-are the honest count — a start, a graph, a cost, an estimate and a goal, none of
+The argument order is always start, neighbours, then weight, heuristic and goal
+where they apply. The goal is a **predicate**, not a value: `|p| p == exit` for
+a specific square, `|s| s.depth == 26` for a property. A\*'s five arguments are
+the honest count — a start, a graph, a cost, an estimate and a goal, none of
 which has a default worth guessing.
+
+Two families are short a row, and both gaps say something. **A\* has no bare
+`a_star`**: the heuristic estimates the remaining cost *to a goal*, so a
+whole-graph A\* would be a search steering at nothing — `dijkstra` is that walk,
+and it is why the two share a weight function. **`flood_fill` has no
+`_distance` and no `_path`**: it is `bfs`'s unordered twin, and a `Set` has
+thrown away the order a route would be made of. Ask `bfs_path` for that.
+
+What the three forms answer:
+
+- The **bare** name walks everything reachable. `bfs` and `dfs` answer a
+  `Vec[T]` in the order they reached it, `flood_fill` a `Set[T]`, `dijkstra` a
+  `Map[T, Int]` of least costs. None of them needs an `Option`, because all of
+  them contain the state you started from.
+- **`_distance`** answers `Option[Int]` — the cost of the route the search
+  reaches a goal by, or `None` when no goal is reachable. For `bfs_distance`
+  and `dfs_distance` the cost is the step count, one per edge.
+- **`_path`** answers `Option[Vec[T]]` — that same route, start to goal
+  *inclusive*, so a route holds exactly one more state than the matching
+  `_distance` counts steps. The `Option` is the same `Option`: a found route
+  always holds at least its own start, so an empty `Vec` could not stand for
+  "no route".
+
+One honest caveat, and it is the whole of the difference between the two
+unweighted families: **`dfs_path` answers *a* route, not the shortest one**, and
+`dfs_distance` is that route's length rather than the fewest steps. Depth-first
+search commits to the first neighbour a state reports and backtracks only when
+it must, so it finds a goal by wandering to it. `bfs_path` is the shortest
+route; `dfs_path` is a route that exists. Reach for `dfs_*` when the graph is a
+tree, when any route will do, or when you want the one depth-first happens to
+take — never when you meant "shortest".
 
 ### A maze
 
@@ -370,7 +579,7 @@ A grid on stdin, a shortest path, an answer.
 // A maze on stdin: `#` is a wall, `S` the start, `E` the exit.
 // How few steps is the exit?
 var maze = read grid(char)
-var wall = "#"[0]
+var wall = '#'
 
 // The graph is this function. `bfs_distance` never sees the grid: it only
 // ever asks "what is next to here?" and "is this the exit?".
@@ -391,8 +600,8 @@ fn square(maze: Grid[Char], mark: Char) -> (Int, Int) {
     }
 }
 
-var start = square(maze, "S"[0])
-var exit = square(maze, "E"[0])
+var start = square(maze, 'S')
+var exit = square(maze, 'E')
 
 var steps = bfs_distance(
     start,
@@ -426,6 +635,79 @@ state by its shortest path. `is_goal` is asked about the start first, so a
 search that begins at its goal answers `Some(0)`. A goal nothing satisfies is
 `None`, not `-1` and not a fault; see [Option](enums.md).
 
+### The same maze, drawn
+
+Change the suffix and the same search hands back the route instead of its
+length. Nothing else about the call moves — same start, same neighbours, same
+goal predicate, same three arguments in the same order — which is the whole
+point of the naming rule.
+
+```praxis
+// The same maze, and the same graph — but the route rather than the number.
+var maze = read grid(char)
+var wall = '#'
+
+fn square(maze: Grid[Char], mark: Char) -> (Int, Int) {
+    match maze.find(mark) {
+        Some(p) => p,
+        None => panic("the maze is missing a marker"),
+    }
+}
+
+var start = square(maze, 'S')
+var exit = square(maze, 'E')
+var step = |p| maze.neighbors4(p).filter(|q| match q { (x, y) => maze[x, y] != wall })
+var arrived = |p| p == exit
+
+// The number, then the route: same start, same graph, same goal.
+out(bfs_distance(start, step, arrived))
+
+// `dfs_path` answers *a* route, not a shortest one — depth-first commits to
+// the first neighbour a state reports and backtracks only when it must.
+match dfs_path(start, step, arrived) {
+    Some(route) => out(route.len()),
+    None => out("walled in"),
+}
+
+// A route runs start to goal inclusive, so it holds one more state than the
+// matching `_distance` counts steps.
+match bfs_path(start, step, arrived) {
+    Some(route) => {
+        out(route.len())
+        for (x, y) in route {
+            if maze[x, y] == '.' { maze[x, y] = 'o' }
+        }
+        for y in 0..maze.height() {
+            out(maze.row(y).to_text())
+        }
+    },
+    None => out("walled in"),
+}
+```
+
+On the same input, that prints
+
+```text
+Some(11)
+20
+12
+Soo#....#
+.#o#.#..#
+.#ooo#.#.
+.#.#o#..#
+...#oooE#
+```
+
+Eleven steps and twelve squares: the route is inclusive of both ends. The
+depth-first route through the same maze is twenty of them — a route that
+exists, and not the shortest one. The two calls differ by three letters and
+answer routes of different lengths, which is the caveat above measured on the
+maze this chapter is built around.
+
+Marking the route back onto the grid is a good part of why `_path` exists at
+all. `bfs_distance` can tell you a puzzle has an answer; only the route can tell
+you the answer went the way you thought it did.
+
 ### Traversals
 
 `bfs`, `dfs` and `flood_fill` do not look for anything. They answer everything
@@ -435,7 +717,7 @@ All three contain the state you started from, which is why none of them needs an
 
 ```praxis
 var maze = read grid(char)
-var wall = "#"[0]
+var wall = '#'
 
 // The same graph as the maze, written as one closure: the in-bounds
 // neighbours, minus the walls.
@@ -489,11 +771,14 @@ be handed to as many helpers as you like. So can a top-level `fn` by name:
 result is an ordinary `Vec`, so a [pipeline](pipelines.md) is a fine way to
 build it, as `step` does here.
 
-### Costs: `dijkstra` and `a_star`
+### Costs: `dijkstra` and A\*
 
-`dijkstra` answers a whole `Map[T, Int]` — the least cost from the start to
-every state it reaches. `a_star` answers one `Option[Int]` for one goal, and
-takes an estimate of the remaining cost to steer with.
+The weighted families are the same three questions over a cost instead of a
+step count. `dijkstra` answers a whole `Map[T, Int]` — the least cost from the
+start to every state it reaches; `dijkstra_distance` and `dijkstra_path` answer
+the number and the route for one goal. A\* is the same pair with one extra
+argument, an estimate of the remaining cost to steer with, and no whole-walk
+form to be the third.
 
 ```praxis
 // A cost field: entering a square costs the number written on it.
@@ -513,6 +798,12 @@ out(table[(2, 0)])
 out(table[goal])
 out(table.contains((99, 99)))
 
+// The goal-directed pair over the same weights: `dijkstra_distance` is the
+// number the table already holds for one state, `dijkstra_path` the route to
+// it, start to goal inclusive.
+out(dijkstra_distance((0, 0), step, price, |p| p == goal))
+out(dijkstra_path((0, 0), step, price, |p| p == goal))
+
 fn manhattan(a: (Int, Int), b: (Int, Int)) -> Int {
     match a {
         (ax, ay) => match b {
@@ -521,15 +812,22 @@ fn manhattan(a: (Int, Int), b: (Int, Int)) -> Int {
     }
 }
 
-// `a_star` answers one number, and wants an estimate that never overshoots.
-// Every step here costs at least 1, so Manhattan distance is admissible.
-out(a_star((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
+// A* takes one more argument than Dijkstra — an estimate that never
+// overshoots. Every step here costs at least 1, so Manhattan distance is
+// admissible. There is no bare `a_star`: an estimate is an estimate *of the
+// remaining cost to a goal*, so a whole-graph A* would be a walk with nothing
+// to steer towards.
+out(a_star_distance((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
+out(a_star_path((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
 
 // A zero estimate is admissible too; it turns A* back into Dijkstra.
-out(a_star((0, 0), step, price, |p| 0, |p| p == goal))
+out(a_star_distance((0, 0), step, price, |p| 0, |p| p == goal))
 
-// A goal nothing satisfies is `None`, not a fault and not a sentinel.
-out(a_star((0, 0), step, price, |p| 0, |p| p == (99, 99)))
+// A goal nothing satisfies is `None`, not a fault and not a sentinel — and a
+// `_path` says it the same way, because an empty route would be a route that
+// does not even hold its own start.
+out(a_star_distance((0, 0), step, price, |p| 0, |p| p == (99, 99)))
+out(a_star_path((0, 0), step, price, |p| 0, |p| p == (99, 99)))
 ```
 
 On
@@ -550,7 +848,11 @@ it prints
 6
 false
 Some(6)
+Some([(0, 0), (0, 1), (0, 2), (1, 2), (1, 3), (2, 3), (3, 3)])
 Some(6)
+Some([(0, 0), (0, 1), (0, 2), (1, 2), (1, 3), (2, 3), (3, 3)])
+Some(6)
+None
 None
 ```
 
@@ -560,6 +862,11 @@ square you enter; a graph whose edges carry their own cost would use both.
 
 A\*'s contract is that the estimate never exceeds the true remaining cost.
 `|p| 0` always satisfies it, and turns the search into Dijkstra with one goal.
+
+`dijkstra_distance` and `a_star_distance` agree here, and so do their `_path`
+forms, because both routes cost six: the estimate steers which states get
+looked at, not which answer comes out. A cost of six over seven squares is the
+route-is-inclusive rule again — six edges, seven states.
 
 ### What a state has to be
 
@@ -660,6 +967,10 @@ The full list of stops:
 | a negative heuristic, which makes `g + h` fall along a path | `an argument this algorithm has no answer for` |
 | a path cost or step count that leaves `Int` | `integer overflow` |
 | a fault raised inside one of your closures | that fault, with your function on the backtrace |
+
+The list is per *family*, not per name: the weight rules bind all five weighted
+helpers, and a `_path` form stops where its `_distance` form does. It is one
+algorithm answering a different question, not a different algorithm.
 
 The last row is worth stating plainly: a walk calls back into your code, and a
 division by zero inside a neighbour function stops the walk rather than letting

@@ -920,6 +920,95 @@ fn every_option_names_the_one_option_def() {
     assert_eq!(db.render(opt_a), "Option[Int]");
 }
 
+/// A prelude record is one def per name, so two catalog instantiations are the
+/// **same type** — which is what `var a = g.around4(p)` followed by
+/// `a = g.around4(q)` needs, since `unify` links two records only on a matching
+/// def-id or on both being anonymous.
+#[test]
+fn a_builtin_record_is_one_def_per_name() {
+    let mut db = TypeDb::new();
+    let a = around4(&mut db);
+    let b = around4(&mut db);
+    let (TypeData::Record { def: da, .. }, TypeData::Record { def: db_id, .. }) =
+        (db.data(a).clone(), db.data(b).clone())
+    else {
+        panic!("expected two records");
+    };
+    assert_eq!(da, db_id, "one def, not one per instantiation");
+    db.unify(a, b).expect("Around4 ~ Around4");
+    assert_eq!(db.render(a), "Around4");
+}
+
+/// **The order the first caller wrote is the order the def keeps** (ADR-152).
+///
+/// `register_record` permutes into a canonical order only when the name is
+/// absent, and this is the property that permutation would break: a field read
+/// compiles to a slot index against this list, and the runtime schema is laid
+/// out in the same order with nothing joining them. Registering a *different*
+/// anonymous shape whose names sort the same must not disturb it.
+#[test]
+fn a_builtin_records_field_order_is_its_declarations() {
+    let mut db = TypeDb::new();
+    // An anonymous record establishes a canonical order for this name set…
+    let int = db.int();
+    let anon = FieldSet::from_pairs(vec![
+        ("down".to_string(), int),
+        ("right".to_string(), int),
+        ("left".to_string(), int),
+        ("up".to_string(), int),
+    ])
+    .expect("distinct names");
+    let _ = db.record(None, anon);
+    // …and the nominal one is untouched by it.
+    let ty = around4(&mut db);
+    let TypeData::Record { def, .. } = db.data(ty).clone() else {
+        panic!("expected a record");
+    };
+    let names: Vec<&str> = db
+        .record_def(def)
+        .fields
+        .iter()
+        .map(|f| f.name.as_str())
+        .collect();
+    assert_eq!(names, ["up", "left", "right", "down"]);
+}
+
+/// Two rows disagreeing about one record name is a catalog authoring bug, and
+/// it fails loudly rather than resolving to whichever row was instantiated
+/// first — which would give one program's `Around4` a field order that depended
+/// on the order its call sites were checked in.
+#[test]
+#[should_panic(expected = "disagree about the fields of `Around4`")]
+fn two_spellings_of_one_builtin_record_are_refused() {
+    let mut db = TypeDb::new();
+    let _ = around4(&mut db);
+    let int = db.int();
+    let wrong = FieldSet::from_pairs(vec![
+        ("up".to_string(), int),
+        ("down".to_string(), int),
+        ("left".to_string(), int),
+        ("right".to_string(), int),
+    ])
+    .expect("distinct names");
+    let _ = db.builtin_record("Around4", wrong);
+}
+
+/// `Around4` as the catalog spells it: four `Option[(Int, Int)]` fields in
+/// reading order.
+fn around4(db: &mut TypeDb) -> Type {
+    let fields: Vec<(String, Type)> = ["up", "left", "right", "down"]
+        .into_iter()
+        .map(|name| {
+            let int = db.int();
+            let int2 = db.int();
+            let point = db.pair(int, int2);
+            (name.to_string(), db.option_of(point))
+        })
+        .collect();
+    let set = FieldSet::from_pairs(fields).expect("distinct names");
+    db.builtin_record("Around4", set)
+}
+
 /// Unifying two instances fixes the element type: `Option[?T]` unified with
 /// `Option[Int]` pins `?T = Int`. The work happens in the *arguments*, not in a
 /// pairwise walk over two defs' variant payloads.

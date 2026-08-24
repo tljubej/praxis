@@ -1171,6 +1171,10 @@ impl Inferer {
                             let int_ty = db.int();
                             db.option_of(int_ty)
                         }
+                        praxis_stdlib::GraphResult::Path => {
+                            let states = db.vec(state);
+                            db.option_of(states)
+                        }
                     };
                     db.func(params, result)
                 }

@@ -78,6 +78,15 @@ mod tests {
             has_grid_neighbors4,
             "Grid[T].neighbors4 must be in completion data"
         );
+        // A record-typed result renders as its *name*, which is what makes the
+        // neighbourhood rows offerable at all: `TypePattern`'s `Display` is the
+        // only thing between the catalog and the editor.
+        let around4 = items
+            .iter()
+            .find(|i| i.receiver == "Grid[T]" && i.name == "around4")
+            .expect("Grid[T].around4 must be in completion data");
+        assert_eq!(around4.result, "Around4");
+        assert_eq!(around4.params, vec!["(Int, Int)".to_string()]);
     }
 
     #[test]

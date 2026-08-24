@@ -1417,13 +1417,14 @@ fn lower_expr_gc(b: &mut Builder<'_>, e: &TypedExpr) -> LocalId {
                 b.call_runtime(dst, helper.symbol, arg_locals);
                 return dst;
             }
-            // §6.5's graph helpers: `bfs`, `bfs_distance`, `dfs`, `dijkstra`,
-            // `a_star`, `flood_fill`. Each is one runtime call taking the start
-            // state and the closures the program wrote — the same one path as
-            // the numeric helpers, because every one of them takes only `Gc`
-            // operands and returns one. All six allocate and all six can fault
-            // (a closure they call may), so each is followed by a fault check
-            // (ADR-060).
+            // §6.5's graph helpers: the walks (`bfs`, `dfs`, `dijkstra`,
+            // `flood_fill`) and, for each goal-directed search, its
+            // `_distance` and `_path` forms. Each is one runtime call taking
+            // the start state and the closures the program wrote — the same one
+            // path as the numeric helpers, because every one of them takes only
+            // `Gc` operands and returns one. All of them allocate and all of
+            // them can fault (a closure they call may), so each is followed by
+            // a fault check (ADR-060).
             if let Some(helper) = praxis_stdlib::graph_helper(callee_name) {
                 let arg_locals: Vec<LocalId> = args.iter().map(|a| lower_expr_gc(b, a)).collect();
                 let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, espan);

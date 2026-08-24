@@ -1,5 +1,5 @@
 var maze = read grid(char)
-var wall = "#"[0]
+var wall = '#'
 
 // The search never sees the grid. It only asks
 // what is next to here.

@@ -114,6 +114,37 @@ pub enum TypePattern {
     /// miss is an absent value, not a `V` or an `(Int, Int)` standing in for
     /// one.
     Option(Box<TypePattern>),
+    /// A **nominal prelude record** — one name, one declared field order, e.g.
+    /// `Around4 { up, left, right, down }`.
+    ///
+    /// # The field order written here is the runtime's layout, and that is not a convention
+    ///
+    /// A field read compiles to a **slot index** taken from the def's field
+    /// order, while the value is laid out in its schema's order. ADR-152 makes
+    /// those agree for an *anonymous* shape by permuting every registration
+    /// into the order the shape was first written anywhere in the program —
+    /// which a runtime-built record cannot participate in, because the runtime
+    /// built its schema before the program was read. So a catalog record is
+    /// nominal: `TypeDb::register_record` permutes only when the name is
+    /// absent, and a nominal def keeps this list's order verbatim.
+    ///
+    /// The consequence is that **this list and the runtime schema's field list
+    /// are one order in two places**. `praxis_runtime::records::around4_schema`
+    /// is the other, and `praxis_runtime::records::tests::around_schemas_match_the_catalog`
+    /// is what keeps them from drifting — it is the one test that can see both
+    /// lists at once. A disagreement is a silently wrong field read, not a
+    /// crash.
+    ///
+    /// A record is a method *result*, never a receiver:
+    /// `praxis_hir::catalog::type_to_pattern` answers `None` for
+    /// `TypeData::Record`, so no row can dispatch on one.
+    Record {
+        /// The declared type name, which is the record's identity (§4.5) and
+        /// the `SchemaIdentity::Nominal` the runtime builds values under.
+        name: &'static str,
+        /// The fields, **in declaration order**. See the type-level note.
+        fields: Vec<(&'static str, TypePattern)>,
+    },
     /// A receiver the pipeline walks: any of the ten iterables named by
     /// [`is_pipeline_receiver`], binding what it yields to `item` (ADR-127).
     ///
@@ -221,6 +252,27 @@ pub fn pattern_matches(catalog_pat: &TypePattern, concrete_pat: &TypePattern) ->
         // `Option[T]` matches through its argument, for the same reason a
         // collection does.
         (TypePattern::Option(a), TypePattern::Option(b)) => pattern_matches(a, b),
+        // A nominal record matches by name first — that *is* its identity — and
+        // then field-wise through the pattern, positionally, because a nominal
+        // record's field order is part of its declaration. Reached only through
+        // a nested position; a record is never a receiver.
+        (
+            TypePattern::Record {
+                name: n1,
+                fields: f1,
+            },
+            TypePattern::Record {
+                name: n2,
+                fields: f2,
+            },
+        ) => {
+            n1 == n2
+                && f1.len() == f2.len()
+                && f1
+                    .iter()
+                    .zip(f2)
+                    .all(|((na, pa), (nb, pb))| na == nb && pattern_matches(pa, pb))
+        }
         _ => catalog_pat == concrete_pat,
     }
 }
@@ -290,6 +342,11 @@ impl TypePattern {
             // *pinned* to `Int` rather than merely permitted.
             TypePattern::Iterable { item } => item.collect_bounds(into),
             TypePattern::Option(inner) => inner.collect_bounds(into),
+            TypePattern::Record { fields, .. } => {
+                for (_, f) in fields {
+                    f.collect_bounds(into);
+                }
+            }
             TypePattern::Function { params, result } => {
                 for p in params {
                     p.collect_bounds(into);
@@ -425,6 +482,10 @@ impl fmt::Display for TypePattern {
                 f.write_str(")")
             }
             TypePattern::Option(inner) => write!(f, "Option[{inner}]"),
+            // The *name*, not the shape. A nominal record is its name (§4.5),
+            // and that is what hover and completion should read; the field list
+            // is documentation's job, and the row's `doc` carries it.
+            TypePattern::Record { name, .. } => f.write_str(name),
             // Not a type a user can write — no annotation names it — but the
             // completion table renders every receiver, and "the thing a `for`
             // walks" is what this says.
@@ -581,6 +642,59 @@ mod tests {
             vec![TypePattern::Scalar(ScalarType::Int)],
         );
         assert!(!pattern_matches(&to_map, &grid));
+    }
+
+    /// A nominal record displays as its **name**, and matches on it.
+    ///
+    /// Two things ride on the name alone: the completion table renders a result
+    /// through `Display`, and `pattern_matches` is what would let one shape
+    /// stand in for another. One field list under two names is two types (§4.5),
+    /// and the arity is not what decides it.
+    #[test]
+    fn a_nominal_record_is_its_name() {
+        let point = TypePattern::Option(Box::new(TypePattern::Tuple(vec![
+            TypePattern::Scalar(ScalarType::Int),
+            TypePattern::Scalar(ScalarType::Int),
+        ])));
+        let plus = |name| TypePattern::Record {
+            name,
+            fields: vec![
+                ("up", point.clone()),
+                ("left", point.clone()),
+                ("right", point.clone()),
+                ("down", point.clone()),
+            ],
+        };
+        assert_eq!(plus("Around4").to_string(), "Around4");
+        assert!(pattern_matches(&plus("Around4"), &plus("Around4")));
+        assert!(!pattern_matches(&plus("Around4"), &plus("Corners")));
+        // …and the field *order* is part of the shape, because a nominal
+        // record's order is its declaration's and a field read is a slot index.
+        let reordered = TypePattern::Record {
+            name: "Around4",
+            fields: vec![
+                ("left", point.clone()),
+                ("up", point.clone()),
+                ("right", point.clone()),
+                ("down", point.clone()),
+            ],
+        };
+        assert!(!pattern_matches(&plus("Around4"), &reordered));
+    }
+
+    /// A bound written inside a record field is still the row's, so the sweep
+    /// reaches through the arm. No row does this today — the two prelude
+    /// records hold points — and the arm exists so that the day one does, the
+    /// bound is not silently dropped.
+    #[test]
+    fn a_bound_inside_a_record_field_is_found() {
+        let mut bounds = Vec::new();
+        TypePattern::Record {
+            name: "R",
+            fields: vec![("f", TypePattern::is_scalar("T", ScalarType::Int))],
+        }
+        .collect_bounds(&mut bounds);
+        assert_eq!(bounds, vec![("T", Bound::Is(ScalarType::Int))]);
     }
 
     /// `sum`'s `Int` bound lives on the pipeline receiver's *item*, and there is

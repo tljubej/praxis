@@ -3,6 +3,11 @@
 **Date:** 2026-07-30
 **Status:** Accepted — implemented
 **Milestone:** Repair (stage S17 — TY-33, unit 3 of 4)
+**Amended by:** [ADR-157](./157-a-graph-helpers-name-says-which-question-it-answers.md)
+— Decision 1's helper table only: `a_star` is renamed to `a_star_distance`,
+every goal-directed search gains a `_path` form answering `Option[Vec[T]]`, and
+`dfs` gains both. Decisions 2 to 5 stand, and Decision 2's `Option` now covers
+the route as well as the number.
 
 ## Context
 

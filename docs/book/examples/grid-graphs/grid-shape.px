@@ -1,6 +1,6 @@
 // `read grid(char)` makes every character of every line a cell.
 var map = read grid(char)
-var rock = "#"[0]
+var rock = '#'
 
 out(map.width())
 out(map.height())

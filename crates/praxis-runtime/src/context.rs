@@ -308,9 +308,10 @@ pub enum FaultKind {
     /// message that lies (ADR-059, ADR-075).
     EmptyRange = 14,
     /// An argument this algorithm has no answer for: a negative edge weight in
-    /// `dijkstra`/`a_star`, whose settle-once-and-never-reconsider shape makes a
-    /// negative edge silently overstate the answer, and a negative heuristic,
-    /// which makes `f = g + h` decrease along a path (ADR-060).
+    /// the Dijkstra and A\* searches, whose settle-once-and-never-reconsider
+    /// shape makes a negative edge silently overstate the answer, and a
+    /// negative heuristic, which makes `f = g + h` decrease along a path
+    /// (ADR-060).
     ///
     /// The operand is well-formed and the graph is well-formed; what is absent
     /// is a *correct answer this algorithm could produce*, which is why neither

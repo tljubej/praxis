@@ -2048,13 +2048,13 @@ fn each_numeric_helper_reaches_the_backend() {
 /// graph.
 const STEPS: &str = "fn steps(n: Int) -> Vec[Int] { Vec() }\n";
 
-/// Each of the six has the signature its contract needs: one state type, a
+/// Each of the twelve has the signature its contract needs: one state type, a
 /// neighbour function of it, the result the helper's name promises — and the
 /// arity, which a fresh type variable could not enforce at all.
 #[test]
 fn each_graph_helper_has_the_signature_its_contract_needs() {
     // The results are what §6.5's names promise: an order, a set, a cost table,
-    // an optional distance.
+    // an optional distance, an optional route.
     assert!(!has_type_error(&format!(
         "{STEPS}fn main() -> Vec[Int] {{ bfs(1, |n| steps(n)) }}"
     )));
@@ -2071,8 +2071,31 @@ fn each_graph_helper_has_the_signature_its_contract_needs() {
         "{STEPS}fn main() -> Option[Int] {{ bfs_distance(1, |n| steps(n), |n| n == 9) }}"
     )));
     assert!(!has_type_error(&format!(
+        "{STEPS}fn main() -> Option[Int] {{ dfs_distance(1, |n| steps(n), |n| n == 9) }}"
+    )));
+    assert!(!has_type_error(&format!(
         "{STEPS}fn main() -> Option[Int] \
-         {{ a_star(1, |n| steps(n), |a, b| 1, |n| 0, |n| n == 9) }}"
+         {{ dijkstra_distance(1, |n| steps(n), |a, b| 1, |n| n == 9) }}"
+    )));
+    assert!(!has_type_error(&format!(
+        "{STEPS}fn main() -> Option[Int] \
+         {{ a_star_distance(1, |n| steps(n), |a, b| 1, |n| 0, |n| n == 9) }}"
+    )));
+    // The four `_path` forms answer the route rather than its price, and the
+    // route is a `Vec` of the *state* type.
+    assert!(!has_type_error(&format!(
+        "{STEPS}fn main() -> Option[Vec[Int]] {{ bfs_path(1, |n| steps(n), |n| n == 9) }}"
+    )));
+    assert!(!has_type_error(&format!(
+        "{STEPS}fn main() -> Option[Vec[Int]] {{ dfs_path(1, |n| steps(n), |n| n == 9) }}"
+    )));
+    assert!(!has_type_error(&format!(
+        "{STEPS}fn main() -> Option[Vec[Int]] \
+         {{ dijkstra_path(1, |n| steps(n), |a, b| 1, |n| n == 9) }}"
+    )));
+    assert!(!has_type_error(&format!(
+        "{STEPS}fn main() -> Option[Vec[Int]] \
+         {{ a_star_path(1, |n| steps(n), |a, b| 1, |n| 0, |n| n == 9) }}"
     )));
 
     // …and each is *that* result, not "whatever the caller wanted".
@@ -2088,6 +2111,18 @@ fn each_graph_helper_has_the_signature_its_contract_needs() {
     assert!(has_type_error(&format!(
         "{STEPS}fn main() -> Set[Int] {{ dijkstra(1, |n| steps(n), |a, b| 1) }}"
     )));
+    // A route is not the number and the number is not the route: the two forms
+    // of one search have different result types, which is the whole point of
+    // there being two of them.
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() -> Option[Int] {{ bfs_path(1, |n| steps(n), |n| n == 9) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() -> Option[Vec[Int]] {{ bfs_distance(1, |n| steps(n), |n| n == 9) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() -> Vec[Int] {{ bfs_path(1, |n| steps(n), |n| n == 9) }}"
+    )));
 
     // The arity is the wrapper's, and inference enforces it: neither a short
     // call nor a long one typechecks.
@@ -2099,7 +2134,51 @@ fn each_graph_helper_has_the_signature_its_contract_needs() {
         "{STEPS}fn main() {{ bfs_distance(1, |n| steps(n)) }}"
     )));
     assert!(has_type_error(&format!(
-        "{STEPS}fn main() {{ a_star(1, |n| steps(n), |a, b| 1, |n| 0) }}"
+        "{STEPS}fn main() {{ bfs_path(1, |n| steps(n)) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() {{ dijkstra_path(1, |n| steps(n), |a, b| 1) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() {{ a_star_distance(1, |n| steps(n), |a, b| 1, |n| 0) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() {{ a_star_path(1, |n| steps(n), |a, b| 1, |n| 0) }}"
+    )));
+    // `a_star` alone is not a name — A\* has no whole-walk meaning, so the
+    // family is its two goal-directed forms. The bare spelling resolves to
+    // nothing, which is a *name* error and not a type one.
+    assert!(has_name_error(&format!(
+        "{STEPS}fn main() {{ a_star(1, |n| steps(n), |a, b| 1, |n| 0, |n| n == 9) }}"
+    )));
+}
+
+/// A `_path` call infers `Option[Vec[T]]` at the state type the call fixes,
+/// with no annotation to lean on. The route is a `Vec` of *states*, so a helper
+/// whose result forgot the state type would still satisfy an annotation that
+/// named one and would fail here.
+#[test]
+fn a_path_helper_infers_an_optional_vec_of_the_state() {
+    // The element type follows the start state, not the annotation: a `Text`
+    // walk answers `Option[Vec[Text]]` and refuses to be an `Option[Vec[Int]]`.
+    assert!(!has_type_error(
+        "fn steps(t: Text) -> Vec[Text] { Vec() }\n\
+         fn main() -> Option[Vec[Text]] { bfs_path(\"a\", |t| steps(t), |t| t == \"z\") }"
+    ));
+    assert!(has_type_error(
+        "fn steps(t: Text) -> Vec[Text] { Vec() }\n\
+         fn main() -> Option[Vec[Int]] { bfs_path(\"a\", |t| steps(t), |t| t == \"z\") }"
+    ));
+    // Unannotated, the route matches against `Option`'s own variants and its
+    // payload is indexable as a `Vec` — which is only true if the inferred type
+    // is `Option[Vec[Int]]` and not a fresh variable.
+    assert!(!has_type_error(&format!(
+        "{STEPS}fn main() -> Int {{\n\
+         \x20 match dijkstra_path(1, |n| steps(n), |a, b| 1, |n| n == 9) {{\n\
+         \x20   Some(route) => route.len(),\n\
+         \x20   None => 0,\n\
+         \x20 }}\n\
+         }}"
     )));
 }
 
@@ -2120,16 +2199,29 @@ fn a_graph_helpers_closures_agree_with_each_other_about_the_state() {
     assert!(has_type_error(&format!(
         "{STEPS}fn main() {{ bfs(\"a\", |n| steps(n)) }}"
     )));
-    // The goal predicate answers `Bool`.
+    // The goal predicate answers `Bool` — in the `_path` form as much as in the
+    // `_distance` one, because the two forms share their parameters.
     assert!(has_type_error(&format!(
         "{STEPS}fn main() {{ bfs_distance(1, |n| steps(n), |n| n + 1) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() {{ bfs_path(1, |n| steps(n), |n| n + 1) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() {{ dfs_path(1, |n| steps(n), |n| n + 1) }}"
     )));
     // The weight and the heuristic answer `Int`.
     assert!(has_type_error(&format!(
         "{STEPS}fn main() {{ dijkstra(1, |n| steps(n), |a, b| true) }}"
     )));
     assert!(has_type_error(&format!(
-        "{STEPS}fn main() {{ a_star(1, |n| steps(n), |a, b| 1, |n| \"far\", |n| n == 9) }}"
+        "{STEPS}fn main() {{ dijkstra_path(1, |n| steps(n), |a, b| true, |n| n == 9) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() {{ a_star_distance(1, |n| steps(n), |a, b| 1, |n| \"far\", |n| n == 9) }}"
+    )));
+    assert!(has_type_error(&format!(
+        "{STEPS}fn main() {{ a_star_path(1, |n| steps(n), |a, b| 1, |n| \"far\", |n| n == 9) }}"
     )));
     // A weight function takes *two* states — the edge, not the endpoint.
     assert!(has_type_error(&format!(
@@ -2159,13 +2251,22 @@ fn a_graph_helpers_state_must_be_one_the_walk_can_remember() {
         "a mutable state type must be the same Y014 a Map key is, got {codes:?}"
     );
 
-    // Every mutable collection is refused, in every helper.
+    // Every mutable collection is refused, in every helper — the `_path` forms
+    // remember states exactly as the walks do, and a route is made of them.
     for state in ["Vec[Int]", "Set[Int]", "Map[Int, Int]", "Deque[Int]"] {
         let src = format!(
             "fn steps(v: {state}) -> Vec[{state}] {{ Vec() }}\n\
              fn walk(start: {state}) {{ bfs(start, |v| steps(v)) }}"
         );
         assert!(has_type_error(&src), "a {state} state was accepted");
+        let src = format!(
+            "fn steps(v: {state}) -> Vec[{state}] {{ Vec() }}\n\
+             fn walk(start: {state}) {{ dijkstra_path(start, |v| steps(v), |a, b| 1, |v| true) }}"
+        );
+        assert!(
+            has_type_error(&src),
+            "a {state} state was accepted by a route"
+        );
     }
     // …and an immutable one is not. A record of scalars is what a grid position
     // is written as, and it is a legal state.
@@ -2202,18 +2303,33 @@ fn a_graph_state_requirement_reaches_through_a_generic_function() {
     )));
 }
 
-/// The half a type test cannot see: each of the six lowers to its own runtime
-/// call, not to a `CallTarget::User` the backend cannot resolve.
+/// The half a type test cannot see: each of the twelve lowers to its own
+/// runtime call, not to a `CallTarget::User` the backend cannot resolve.
 #[test]
 fn each_graph_helper_reaches_the_backend() {
-    for src in [
+    let sources = [
         "fn main() -> Vec[Int] { bfs(1, |n| steps(n)) }",
-        "fn main() -> Vec[Int] { dfs(1, |n| steps(n)) }",
-        "fn main() -> Set[Int] { flood_fill(1, |n| steps(n)) }",
-        "fn main() -> Map[Int, Int] { dijkstra(1, |n| steps(n), |a, b| 1) }",
         "fn main() -> Option[Int] { bfs_distance(1, |n| steps(n), |n| n == 9) }",
-        "fn main() -> Option[Int] { a_star(1, |n| steps(n), |a, b| 1, |n| 0, |n| n == 9) }",
-    ] {
+        "fn main() -> Option[Vec[Int]] { bfs_path(1, |n| steps(n), |n| n == 9) }",
+        "fn main() -> Vec[Int] { dfs(1, |n| steps(n)) }",
+        "fn main() -> Option[Int] { dfs_distance(1, |n| steps(n), |n| n == 9) }",
+        "fn main() -> Option[Vec[Int]] { dfs_path(1, |n| steps(n), |n| n == 9) }",
+        "fn main() -> Map[Int, Int] { dijkstra(1, |n| steps(n), |a, b| 1) }",
+        "fn main() -> Option[Int] { dijkstra_distance(1, |n| steps(n), |a, b| 1, |n| n == 9) }",
+        "fn main() -> Option[Vec[Int]] { dijkstra_path(1, |n| steps(n), |a, b| 1, |n| n == 9) }",
+        "fn main() -> Option[Int] { a_star_distance(1, |n| steps(n), |a, b| 1, |n| 0, |n| n == 9) }",
+        "fn main() -> Option[Vec[Int]] \
+         { a_star_path(1, |n| steps(n), |a, b| 1, |n| 0, |n| n == 9) }",
+        "fn main() -> Set[Int] { flood_fill(1, |n| steps(n)) }",
+    ];
+    // One program per row of the table, so a helper added without a lowering
+    // fails here rather than at the first program that calls it.
+    assert_eq!(
+        sources.len(),
+        praxis_stdlib::GRAPH_HELPERS.len(),
+        "a graph helper has no end-to-end lowering check"
+    );
+    for src in sources {
         let program = format!("{STEPS}{src}");
         assert!(is_clean_with_lower(&program), "did not lower: {src}");
     }
@@ -8100,4 +8216,117 @@ fn a_mistake_inside_a_hole_is_still_reported() {
         errors.iter().any(|e| e.starts_with("Y001")),
         "expected the hole's own mismatch, got {errors:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// §6.4: the named-direction neighbourhood records.
+// ---------------------------------------------------------------------------
+
+/// `around4`/`around8` answer a **nominal** record, and every field is an
+/// `Option[(Int, Int)]` — so a direction that leaves the grid is a value rather
+/// than a missing element.
+#[test]
+fn a_neighbourhood_is_a_named_record_of_optional_points() {
+    assert_eq!(expr_type("Grid[Int](3, 3, 0).around4((1, 1))"), "Around4");
+    assert_eq!(expr_type("Grid[Int](3, 3, 0).around8((1, 1))"), "Around8");
+    for (method, field) in [
+        ("around4", "up"),
+        ("around4", "down"),
+        ("around8", "up_left"),
+        ("around8", "down_right"),
+    ] {
+        assert_eq!(
+            expr_type(&format!("Grid[Int](3, 3, 0).{method}((1, 1)).{field}")),
+            "Option[(Int, Int)]",
+            "`{method}().{field}`"
+        );
+    }
+    // The element type does not reach the record: a neighbourhood is positions,
+    // not cells, whatever the grid holds.
+    assert_eq!(
+        expr_type("Grid[Text](3, 3, \"\").around4((0, 0))"),
+        "Around4"
+    );
+}
+
+/// **One def per record name.** `unify` links two records only when their
+/// def-ids match, so a fresh def per call site would make the second assignment
+/// a type error — which is the failure this pins.
+#[test]
+fn two_neighbourhoods_of_one_shape_are_one_type() {
+    assert!(
+        errors_of(concat!(
+            "var g = Grid[Int](3, 3, 0)\n",
+            "var a = g.around4((0, 0))\n",
+            "a = g.around4((1, 1))\n",
+            "var b = g.around8((0, 0))\n",
+            "b = g.around8((2, 2))\n",
+        ))
+        .is_empty()
+    );
+    // …and the two shapes are still two types, so one cannot stand in for the
+    // other however alike their fields read.
+    assert!(has_type_error(concat!(
+        "var g = Grid[Int](3, 3, 0)\n",
+        "var a = g.around4((0, 0))\n",
+        "a = g.around8((1, 1))\n",
+    )));
+}
+
+/// A field the record does not have is refused, and the four/eight split is
+/// what decides: `up_left` is an `Around8` field and nothing else.
+#[test]
+fn a_neighbourhood_has_only_the_directions_it_names() {
+    assert!(has_type_error_with_lower(
+        "fn main() { var g = Grid[Int](3, 3, 0)\n out(g.around4((0, 0)).up_left) }"
+    ));
+    assert!(is_clean_with_lower(
+        "fn main() { var g = Grid[Int](3, 3, 0)\n out(g.around8((0, 0)).up_left) }"
+    ));
+}
+
+/// `neighbors4`/`neighbors8` are untouched: they still answer the clipped
+/// `Vec[(Int, Int)]` a graph walk's `(T) -> Vec[T]` neighbours closure needs
+/// (ADR-060), and the record is an addition beside them.
+#[test]
+fn the_clipped_neighbour_lists_are_still_vectors() {
+    assert_eq!(
+        expr_type("Grid[Int](3, 3, 0).neighbors4((1, 1))"),
+        "Vec[(Int, Int)]"
+    );
+    assert_eq!(
+        expr_type("Grid[Int](3, 3, 0).neighbors8((1, 1))"),
+        "Vec[(Int, Int)]"
+    );
+}
+
+/// The counts answer an `Int`. `count4`/`count8` take a cell, so the receiver's
+/// element type pins the argument; `count4_where`/`count8_where` take a
+/// `(T) -> Bool`, so the closure's parameter is pinned the same way and its
+/// result must be a `Bool`.
+#[test]
+fn a_neighbourhood_count_is_an_int_over_the_grids_own_element() {
+    assert_eq!(expr_type("Grid[Int](3, 3, 0).count4((1, 1), 7)"), "Int");
+    assert_eq!(expr_type("Grid[Int](3, 3, 0).count8((1, 1), 7)"), "Int");
+    assert_eq!(
+        expr_type("Grid[Int](3, 3, 0).count4_where((1, 1), |c| c > 0)"),
+        "Int"
+    );
+    assert_eq!(
+        expr_type("Grid[Char](3, 3, '.').count8_where((1, 1), |c| c == '#')"),
+        "Int"
+    );
+
+    // A cell of the wrong type is the ordinary mismatch at the method name…
+    assert!(has_type_error(
+        "var g = Grid[Int](3, 3, 0)\nvar n = g.count4((0, 0), \"x\")\n"
+    ));
+    // …and so is a predicate that answers something other than a `Bool`.
+    assert!(has_type_error(
+        "var g = Grid[Int](3, 3, 0)\nvar n = g.count8_where((0, 0), |c| c + 1)\n"
+    ));
+    // The position is a point, not two arguments (§6.4 spells it `(x, y)`).
+    assert!(has_type_error(
+        "var g = Grid[Int](3, 3, 0)\nvar n = g.count4(0, 0)\n"
+    ));
 }

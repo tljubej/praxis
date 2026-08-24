@@ -15,6 +15,12 @@ out(table[(2, 0)])
 out(table[goal])
 out(table.contains((99, 99)))
 
+// The goal-directed pair over the same weights: `dijkstra_distance` is the
+// number the table already holds for one state, `dijkstra_path` the route to
+// it, start to goal inclusive.
+out(dijkstra_distance((0, 0), step, price, |p| p == goal))
+out(dijkstra_path((0, 0), step, price, |p| p == goal))
+
 fn manhattan(a: (Int, Int), b: (Int, Int)) -> Int {
     match a {
         (ax, ay) => match b {
@@ -23,12 +29,19 @@ fn manhattan(a: (Int, Int), b: (Int, Int)) -> Int {
     }
 }
 
-// `a_star` answers one number, and wants an estimate that never overshoots.
-// Every step here costs at least 1, so Manhattan distance is admissible.
-out(a_star((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
+// A* takes one more argument than Dijkstra — an estimate that never
+// overshoots. Every step here costs at least 1, so Manhattan distance is
+// admissible. There is no bare `a_star`: an estimate is an estimate *of the
+// remaining cost to a goal*, so a whole-graph A* would be a walk with nothing
+// to steer towards.
+out(a_star_distance((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
+out(a_star_path((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
 
 // A zero estimate is admissible too; it turns A* back into Dijkstra.
-out(a_star((0, 0), step, price, |p| 0, |p| p == goal))
+out(a_star_distance((0, 0), step, price, |p| 0, |p| p == goal))
 
-// A goal nothing satisfies is `None`, not a fault and not a sentinel.
-out(a_star((0, 0), step, price, |p| 0, |p| p == (99, 99)))
+// A goal nothing satisfies is `None`, not a fault and not a sentinel — and a
+// `_path` says it the same way, because an empty route would be a route that
+// does not even hold its own start.
+out(a_star_distance((0, 0), step, price, |p| 0, |p| p == (99, 99)))
+out(a_star_path((0, 0), step, price, |p| 0, |p| p == (99, 99)))

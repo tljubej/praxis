@@ -3,6 +3,11 @@
 **Date:** 2026-08-10
 **Status:** accepted
 **Milestone:** 12
+**Amended by:** [ADR-158](./158-a-direction-off-the-grid-is-a-none-and-a-runtime-built-record-is-nominal.md)
+— Decision 2's canonical order is for anonymous shapes alone, and a record the
+*runtime* builds is therefore nominal: its order is the method catalog row's,
+and a cross-crate assertion rather than canonicalization is what keeps the slot
+index and the layout agreeing.
 
 ## Context
 
