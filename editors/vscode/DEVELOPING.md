@@ -168,7 +168,9 @@ just vsix          # build editors/vscode/praxis-<version>.vsix
 - **Marketplace:** <https://marketplace.visualstudio.com/manage> → the publisher
   → *New extension* → *Visual Studio Code*. A later version goes in through the
   extension's ⋮ → *Edit* → the pencil beside the VSIX name.
-- **Open VSX:** <https://open-vsx.org> → *Publish* → *Publish Extension*.
+- **Open VSX:** <https://open-vsx.org> → *Publish* → *Publish Extension*. The
+  listing carries a ⚠ until the `tljubej` namespace has an owner, which is a
+  public request rather than a command — see the ADR.
 
 `just publish-vsix` does the same upload from the command line, and is there for
 the day this becomes a workflow rather than a step. It costs a credential per

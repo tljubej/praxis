@@ -24,7 +24,9 @@
 # ## What the credentials are
 #
 # Open VSX is the simple one: `OVSX_PAT` is an access token from an eclipse.org
-# account that owns the `tljubej` namespace.
+# account that is a member of the `tljubej` namespace. Being a *member* is what
+# publishing needs; being the *owner* is a separate thing, asked for by hand, and
+# it is what turns the listing's warning icon into a shield. ADR-159 has both.
 #
 # The Marketplace has two ways in and **the one that works today has a
 # deadline**.

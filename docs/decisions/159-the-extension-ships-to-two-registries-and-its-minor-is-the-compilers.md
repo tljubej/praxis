@@ -94,9 +94,23 @@ the Marketplace is not merely lower-ranked for those users; it does not exist.
   project-shaped id like `praxis-lang` would read better and was what this
   manifest first said, but the account that owns the publisher is a person's,
   and matching what the registry actually holds beats matching what the name
-  ought to be. The same string is the Open VSX namespace, claimed with
-  `ovsx create-namespace` — that is what makes the listing a verified one rather
-  than an extension sitting in a namespace nobody owns.
+  ought to be. The same string is the Open VSX namespace.
+
+- **On Open VSX, existing and being owned are two different things, and only the
+  second is asked for by hand.** A namespace has to exist before anything
+  publishes into it, and `ovsx create-namespace tljubej` makes it and makes you a
+  *contributor* — not the owner. A namespace with no owner is **unverified**:
+  every extension in it carries a ⚠ on its page, and nothing stops another
+  account publishing into it either, because there is no owner to say who may.
+  Ownership is claimed by opening an issue on
+  [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org), publicly,
+  so that the claim is on the record. Once granted, the namespace is verified,
+  the ⚠ becomes a shield, and the owner controls who can publish.
+
+  So the release does not depend on it — an unverified extension installs and
+  works — but the first release is the right time to file it, because until it is
+  granted the listing tells every reader that nobody has established the package
+  is ours.
 
 - **`--publish` is for the day this is automated, and is not the way in.** It
   exists so a release can stop being a manual step, and it costs a credential
