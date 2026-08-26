@@ -156,14 +156,23 @@ trusted window.
 
 ## Releasing it
 
-The policy is `scripts/publish-vscode.sh`; the justfile recipes only name its
-modes.
+`just vsix` builds the `.vsix`, and **both registries take that file through
+their website** — so a release by hand is one build and two drag-and-drops, with
+no token anywhere:
 
 ```bash
 just vsix-plan     # local version, what the registries have; reads only
-just vsix          # package, uploading nothing
-just publish-vsix  # the upload
+just vsix          # build editors/vscode/praxis-<version>.vsix
 ```
+
+- **Marketplace:** <https://marketplace.visualstudio.com/manage> → the publisher
+  → *New extension* → *Visual Studio Code*. A later version goes in through the
+  extension's ⋮ → *Edit* → the pencil beside the VSIX name.
+- **Open VSX:** <https://open-vsx.org> → *Publish* → *Publish Extension*.
+
+`just publish-vsix` does the same upload from the command line, and is there for
+the day this becomes a workflow rather than a step. It costs a credential per
+registry, and the Marketplace one is the awkward part — see the ADR.
 
 **The version tracks the compiler's minor.** The extension is a launcher for a
 particular toolchain, and a user who installs it should get one that speaks to
@@ -176,7 +185,8 @@ So a release is: `just set-version X.Y.Z` at the root, bump `"version"` here to
 match, `just ci`, then the recipes above. Add the version to
 [CHANGELOG.md](CHANGELOG.md) — that file is the Marketplace's *Changelog* tab.
 
-The registry-side setup — the publisher, the namespace, and which Marketplace
-credential, which is the part most likely to have changed since this was written
-(Azure DevOps retires the kind of token `VSCE_PAT` holds on 2026-12-01) — is in
+The registry-side setup — the publisher, the namespace, and the credentials the
+automated path needs, which is the part most likely to have changed since this
+was written (Azure DevOps retires the kind of token `VSCE_PAT` holds on
+2026-12-01) — is in
 [docs/decisions/159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md](../../docs/decisions/159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md).

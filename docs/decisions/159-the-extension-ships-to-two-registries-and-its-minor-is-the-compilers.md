@@ -76,20 +76,34 @@ the Marketplace is not merely lower-ranked for those users; it does not exist.
 
 ## Consequences
 
-- Two accounts exist outside the repository, and a release needs a credential
-  for each in the environment. `--publish` refuses when either is missing rather
-  than prompting, because a prompt in CI is a job that hangs.
-  - **Open VSX:** an eclipse.org account with the publisher agreement signed, an
-    access token in `OVSX_PAT`, and a `praxis-lang` namespace created with
-    `ovsx create-namespace`.
-  - **Marketplace:** a publisher whose ID is `praxis-lang` — the manifest's
-    `publisher`, which cannot be changed after the first upload without becoming
-    a different extension — and one of the two credentials below.
+- Two accounts exist outside the repository. Both registries take a `.vsix`
+  **through their website**, and for a release performed by hand that is the
+  whole of the upload — no token, no CLI, and nothing to keep secret:
+  - **Marketplace:** <https://marketplace.visualstudio.com/manage> → the
+    publisher → *New extension* → *Visual Studio Code*, and drop the file. A
+    later version goes in through the extension's ⋮ → *Edit* → the pencil beside
+    the VSIX name.
+  - **Open VSX:** <https://open-vsx.org> → *Publish* → *Publish Extension*, and
+    drop the file.
 
-- **The Marketplace credential that works today expires, and the successor is
-  not a drop-in.** This is the part of the setup most likely to be wrong by the
-  time somebody reads it, so it is dated rather than stated flatly. As of
-  2026-08-26:
+  The publisher ID must be `praxis-lang`, matching the manifest's `publisher`;
+  it cannot be changed after the first upload without becoming a different
+  extension. On Open VSX the matching namespace is claimed with
+  `ovsx create-namespace`, which is what makes the listing a verified one rather
+  than an extension sitting in a namespace nobody owns.
+
+- **`--publish` is for the day this is automated, and is not the way in.** It
+  exists so a release can stop being a manual step, and it costs a credential
+  per registry — `OVSX_PAT`, and for the Marketplace one of the two below. It
+  refuses when either is missing rather than prompting, because a prompt in CI
+  is a job that hangs. Until there is a workflow calling it, `just vsix` and two
+  drag-and-drops are strictly less machinery.
+
+- **If it is automated, the Marketplace credential that works today expires, and
+  the successor is not a drop-in.** This is the part most likely to be wrong by
+  the time somebody reads it, so it is dated rather than stated flatly — and it
+  is a reason to stay with the website upload until there is a workflow that
+  needs otherwise. As of 2026-08-26:
 
   | | Today | After 2026-12-01 |
   |---|---|---|

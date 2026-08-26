@@ -147,6 +147,10 @@ vsix:
 # **Irreversible** — a version can be unpublished but the number is never
 # reissued, and each upload must be strictly greater than the last.
 #
+# For automation. Both registries also take the `.vsix` from `just vsix` through
+# their own website, which needs no credential at all and is the shorter path
+# for a release performed by hand — see editors/vscode/DEVELOPING.md.
+#
 # Publish to both registries. Needs OVSX_PAT and a Marketplace credential.
 publish-vsix:
     ./scripts/publish-vscode.sh --publish

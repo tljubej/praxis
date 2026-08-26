@@ -174,7 +174,14 @@ test -f "$VSIX" || {
 if [[ "$MODE" == package ]]; then
     echo
     echo "packaged $VSIX"
-    echo "install it locally: code --install-extension $VSIX"
+    echo
+    echo "install it locally:"
+    echo "  code --install-extension $VSIX"
+    echo
+    echo "or upload it — both registries take the file through their website, which is"
+    echo "the whole of a release done by hand and needs no credential:"
+    echo "  https://marketplace.visualstudio.com/manage  new extension > Visual Studio Code"
+    echo "  https://open-vsx.org                         Publish > Publish Extension"
     exit 0
 fi
 
