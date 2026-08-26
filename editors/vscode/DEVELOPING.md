@@ -176,6 +176,7 @@ So a release is: `just set-version X.Y.Z` at the root, bump `"version"` here to
 match, `just ci`, then the recipes above. Add the version to
 [CHANGELOG.md](CHANGELOG.md) — that file is the Marketplace's *Changelog* tab.
 
-The registry-side setup — the publisher, the tokens, and what to do the very
-first time — is in
+The registry-side setup — the publisher, the namespace, and which Marketplace
+credential, which is the part most likely to have changed since this was written
+(Azure DevOps retires the kind of token `VSCE_PAT` holds on 2026-12-01) — is in
 [docs/decisions/159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md](../../docs/decisions/159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md).

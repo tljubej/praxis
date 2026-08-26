@@ -147,7 +147,7 @@ vsix:
 # **Irreversible** — a version can be unpublished but the number is never
 # reissued, and each upload must be strictly greater than the last.
 #
-# Publish to both registries. Needs VSCE_PAT and OVSX_PAT in the environment.
+# Publish to both registries. Needs OVSX_PAT and a Marketplace credential.
 publish-vsix:
     ./scripts/publish-vscode.sh --publish
 

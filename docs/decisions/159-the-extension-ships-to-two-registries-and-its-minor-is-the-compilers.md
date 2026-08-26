@@ -76,17 +76,41 @@ the Marketplace is not merely lower-ranked for those users; it does not exist.
 
 ## Consequences
 
-- Two accounts and two tokens exist outside the repository, and a release needs
-  both in the environment. `--publish` refuses when either is missing rather
+- Two accounts exist outside the repository, and a release needs a credential
+  for each in the environment. `--publish` refuses when either is missing rather
   than prompting, because a prompt in CI is a job that hangs.
-  - **Marketplace:** an Azure DevOps organization, a personal access token
-    scoped to *Marketplace → Manage* with *All accessible organizations*, and a
-    publisher whose ID is `praxis-lang` — the manifest's `publisher`, which
-    cannot be changed after the first upload without becoming a different
-    extension.
-  - **Open VSX:** an eclipse.org account with the publisher agreement signed,
-    an access token, and a `praxis-lang` namespace created with `ovsx
-    create-namespace`.
+  - **Open VSX:** an eclipse.org account with the publisher agreement signed, an
+    access token in `OVSX_PAT`, and a `praxis-lang` namespace created with
+    `ovsx create-namespace`.
+  - **Marketplace:** a publisher whose ID is `praxis-lang` — the manifest's
+    `publisher`, which cannot be changed after the first upload without becoming
+    a different extension — and one of the two credentials below.
+
+- **The Marketplace credential that works today expires, and the successor is
+  not a drop-in.** This is the part of the setup most likely to be wrong by the
+  time somebody reads it, so it is dated rather than stated flatly. As of
+  2026-08-26:
+
+  | | Today | After 2026-12-01 |
+  |---|---|---|
+  | Global PAT (*All accessible organizations*, *Marketplace → Manage*) | works, and can still be created — the announced March 2026 block on creating them was withdrawn | **retired** |
+  | Organization-scoped PAT | not accepted by the publishing endpoint; unresolved upstream (microsoft/vsmarketplace#2121) | unknown |
+  | Microsoft Entra ID (`vsce publish --azure-credential`) | works | works |
+
+  The PAT has to be global because the Marketplace is not inside any one Azure
+  DevOps organization, which is exactly the shape of token Azure DevOps is
+  retiring. So `VSCE_PAT` is the path for the first release and not the path for
+  long, and `scripts/publish-vscode.sh` takes `VSCE_AZURE_CREDENTIAL` instead
+  the day that changes — it prints the deadline only while a PAT is in use, so
+  the reminder disappears rather than becoming noise.
+
+  Entra ID is not a swap of one secret for another: it wants an Azure
+  subscription, a user-assigned managed identity added to the publisher as a
+  Contributor, and a federated service connection, and Microsoft documents it
+  for CI rather than for a laptop. `vsce` also has an `--oidc` trusted-publishing
+  mode for GitHub Actions, which would suit this repository better than either —
+  it is not in a released `vsce` yet (3.9.2 does not have it), so it is the thing
+  to check for before building out the Entra path.
 - A Node toolchain is now a *release-time* dependency, alongside ADR-155's
   `python3`. It is still not needed to build or test Praxis.
 - The extension is not bundled: 167 JavaScript files ship because

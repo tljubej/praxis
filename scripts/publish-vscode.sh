@@ -21,17 +21,37 @@
 # of them. `vsce publish` would build its own; this builds once and uploads the
 # file.
 #
-# ## What the tokens are
+# ## What the credentials are
 #
-# `VSCE_PAT` is an Azure DevOps personal access token with the Marketplace
-# *Manage* scope, issued from the account that owns the `praxis-lang` publisher.
-# `OVSX_PAT` is an Open VSX access token from an eclipse.org account that owns
-# the `praxis-lang` namespace. Neither is stored here; both are read from the
-# environment, and `--publish` refuses rather than prompting, because a prompt
-# in CI is a job that hangs for six hours.
+# Open VSX is the simple one: `OVSX_PAT` is an access token from an eclipse.org
+# account that owns the `praxis-lang` namespace.
 #
-# The first-time registry setup — creating the publisher, the namespace, and the
-# tokens — is in ADR-159.
+# The Marketplace has two ways in and **the one that works today has a
+# deadline**.
+#
+#   - `VSCE_PAT` — an Azure DevOps personal access token with the Marketplace
+#     *Manage* scope. It has to be scoped to *All accessible organizations*,
+#     because the Marketplace is not inside any one of them. That is a **global
+#     PAT, and Azure DevOps retires those on 2026-12-01.** Creating one is still
+#     allowed until then — the announced March 2026 block was withdrawn — so
+#     this is the path for now and not the path for long.
+#   - `VSCE_AZURE_CREDENTIAL` — set to anything to authenticate with Microsoft
+#     Entra ID (`vsce publish --azure-credential`) instead. This is what
+#     survives the retirement, and it is not a drop-in: it wants an Azure
+#     subscription, a user-assigned managed identity added to the publisher as a
+#     Contributor, and a federated service connection. Microsoft documents it
+#     for CI and not for a laptop.
+#
+# An organization-scoped PAT is **not** a third option today. Whether the
+# publishing endpoint will take one is unresolved upstream
+# (microsoft/vsmarketplace#2121), so it is not something to plan on.
+#
+# Nothing is stored here; all of it is read from the environment, and
+# `--publish` refuses rather than prompting, because a prompt in CI is a job
+# that hangs for six hours.
+#
+# The first-time registry setup — the publisher, the namespace, and whichever
+# credential — is in ADR-159.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -118,8 +138,23 @@ fi
 check_version
 if [[ "$MODE" == publish ]]; then
     check_clean_tree
-    : "${VSCE_PAT:?set VSCE_PAT to an Azure DevOps token with the Marketplace Manage scope}"
     : "${OVSX_PAT:?set OVSX_PAT to an Open VSX access token for the $PUBLISHER namespace}"
+
+    # Which way into the Marketplace, decided here so the failure is a sentence
+    # rather than a `vsce` usage error forty seconds into a build.
+    if [[ -n "${VSCE_AZURE_CREDENTIAL:-}" ]]; then
+        VSCE_AUTH=(--azure-credential)
+    elif [[ -n "${VSCE_PAT:-}" ]]; then
+        VSCE_AUTH=(--pat "$VSCE_PAT")
+    else
+        echo "error: no Visual Studio Marketplace credential; set one of" >&2
+        echo "  VSCE_PAT               an Azure DevOps PAT, Marketplace > Manage, scoped to" >&2
+        echo "                         'All accessible organizations'. Azure DevOps retires" >&2
+        echo "                         that kind of token on 2026-12-01." >&2
+        echo "  VSCE_AZURE_CREDENTIAL  anything, to use Microsoft Entra ID instead — which is" >&2
+        echo "                         what outlives the PAT. See ADR-159 for what it needs." >&2
+        exit 1
+    fi
 fi
 
 # `npm ci` and not `npm install`: the tree that ships is the one the lockfile
@@ -149,7 +184,12 @@ fi
 # greater than the last.
 # ---------------------------------------------------------------------------
 echo "== publishing $PUBLISHER.$NAME $VERSION to the Visual Studio Marketplace"
-npx --yes @vscode/vsce publish --packagePath "$VSIX" --pat "$VSCE_PAT"
+# The reminder prints only on the path that expires, so it stops appearing the
+# day this moves to Entra ID rather than becoming noise nobody reads.
+if [[ "${VSCE_AUTH[0]}" == "--pat" ]]; then
+    echo "-- using a global PAT; Azure DevOps retires those on 2026-12-01 (ADR-159)"
+fi
+npx --yes @vscode/vsce publish --packagePath "$VSIX" "${VSCE_AUTH[@]}"
 
 echo "== publishing $PUBLISHER.$NAME $VERSION to Open VSX"
 npx --yes ovsx publish "$VSIX" --pat "$OVSX_PAT"
