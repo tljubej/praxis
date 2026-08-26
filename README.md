@@ -152,9 +152,13 @@ praxis lsp                             # the language server, for your editor
 - [**The website**](https://tljubej.github.io/praxis/) is the tour. Every
   terminal on it is real recorded output rather than a transcription; the source
   is [`www/`](www/) and `just site` assembles the published tree.
-- [`editors/vscode/`](editors/vscode/) is the VS Code extension: a launcher for
-  the language server, and a grammar that highlights a `.px` file before the
-  server attaches.
+- [**The VS Code extension**](https://marketplace.visualstudio.com/items?itemName=praxis-lang.praxis)
+  — `code --install-extension praxis-lang.praxis`, or the same package on
+  [Open VSX](https://open-vsx.org/extension/praxis-lang/praxis) for VSCodium,
+  Cursor, Windsurf and `code-server`. It is a launcher for the language server
+  and a grammar that highlights a `.px` file before the server attaches; it
+  ships no compiler, and its minor version is the compiler's. The source is
+  [`editors/vscode/`](editors/vscode/).
 - [`benchmarks/`](benchmarks/) writes eight programs three times each — Praxis,
   Rust, Python — and refuses to time a set whose implementations do not print
   byte-identical output; [`REPORT.md`](benchmarks/REPORT.md) has the numbers and
@@ -168,7 +172,10 @@ praxis lsp                             # the language server, for your editor
   upload. The order is computed from the dependency graph and an interrupted
   run is resumed by running it again;
   [ADR-155](docs/decisions/155-a-release-is-a-resumable-walk-of-a-computed-order.md)
-  is why it works that way.
+  is why it works that way. The extension is its own upload: `just vsix-plan`,
+  `just vsix`, `just publish-vsix`, and
+  [ADR-159](docs/decisions/159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md)
+  for the two registries and the tokens they need.
 
 ## Authorship
 

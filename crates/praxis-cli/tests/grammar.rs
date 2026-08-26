@@ -1,16 +1,37 @@
-//! Drift gates: the TextMate grammar is checked against the compiler's own
-//! closed tables.
+//! Drift gates: the TextMate grammar is checked against the compiler that owns
+//! each of its word lists.
 //!
 //! A grammar's keyword list is a **copy** of the lexer's, and no compiler checks
-//! it. Every keyword added later is a chance for the two to diverge silently:
-//! the failure is a word quietly ceasing to be coloured, which nobody files and
-//! no test would otherwise catch.
+//! it. Every word added later is a chance for the two to diverge silently, and
+//! the divergence fails two ways.
+//!
+//! The quiet one is a word that stops being coloured. Nobody files it, and no
+//! other test catches it.
+//!
+//! The loud one is worse, because it is not loud until much later: an escape the
+//! grammar paints valid that the compiler refuses tells a reader a program
+//! compiles when `praxis check` reports on it. That is not a hypothetical. This
+//! grammar painted every `\xHH` as a valid template escape while
+//! `praxis-input-parser` accepted only `\x20` — §7.2's exact-space — so `\x41`
+//! looked correct in the editor and checked as `I030`. Gate 11 exists because of
+//! it, and gates 9, 10 and 12 because the same argument covers every other list
+//! nothing was sweeping.
 //!
 //! So the grammar is read **at test time** rather than quoted here — the
 //! `design_doc.rs` precedent applied to a second file: a test that quotes a file
-//! can drift from it, a test that reads it cannot. All three source lists
-//! (`SyntaxKind`'s keywords, `AtomicKind::ALL`, `Constructor::ALL`) are
-//! `ALL`-swept closed tables, so each gate is a loop over one of them.
+//! can drift from it, a test that reads it cannot. The same rule applies to
+//! what it is checked *against*. Where there is an `ALL`-swept closed table
+//! (`SyntaxKind`'s keywords, `AtomicKind::ALL`, `Constructor::ALL`,
+//! `SkipPolicy::ALL`) the gate loops over it; where there is not, the gate runs
+//! the compiler's own function — `decode_escape` decodes and `scan_template`
+//! scans — rather than restating what it would have said.
+//!
+//! **One thing here is unfalsifiable, and it is the approximation the fallback
+//! layer is allowed:** which identifiers are types. A capitalized name reads as
+//! a type to a regex, so an enum variant and `Vec()` are painted as types where
+//! the server says `enumMember` and `function`. No gate can close that, because
+//! the grammar is not wrong so much as unable to know; the semantic layer
+//! corrects it, and the disagreement resolves toward the compiler.
 //!
 //! **This adds no Node toolchain to CI.** `just ci` is the whole gate (ADR-002)
 //! and a second toolchain in it is a cost the project does not pay.
@@ -355,4 +376,291 @@ fn the_breakpoint_marker_has_a_rule_of_its_own() {
         .iter()
         .any(|p| p["include"].as_str() == Some("#breakpoint-marker"));
     assert!(included, "the rule is in the repository but never included");
+}
+
+/// **Gate 7.** The extension's version tracks the compiler's minor.
+///
+/// The extension is a launcher for a *particular* toolchain: everything the
+/// editor knows arrives from `praxis lsp`, so an extension a user installs from
+/// the Marketplace has to speak to the compiler `cargo install praxis-cli` gives
+/// them. `0.2.x` of the extension therefore belongs to `0.2.x` of the workspace.
+///
+/// Nothing else notices when they part. The extension is not in the cargo
+/// workspace, `just ci` builds no TypeScript, and the number is one nobody reads
+/// until it is on a registry that never reissues it — which is exactly how this
+/// manifest sat at `0.1.0` through a `0.2.0` release.
+///
+/// **The patch is deliberately free.** An extension-only fix — a wrong message,
+/// a bad default — ships as `0.2.1` without republishing fifteen crates to move
+/// a number nothing in them changed.
+#[test]
+fn the_extensions_version_tracks_the_compilers_minor() {
+    let manifest = manifest();
+    let extension = manifest["version"]
+        .as_str()
+        .expect("the manifest carries a version");
+    let compiler = env!("CARGO_PKG_VERSION");
+
+    let minor = |v: &str| {
+        let mut parts = v.split('.');
+        let major = parts.next().unwrap_or_default().to_string();
+        let minor = parts.next().unwrap_or_default().to_string();
+        (major, minor)
+    };
+
+    assert_eq!(
+        minor(extension),
+        minor(compiler),
+        "the extension is {extension} and the compiler is {compiler}; the extension's \
+         major.minor tracks the compiler's, because it is a launcher for this toolchain \
+         and a user installs the two together. Set `editors/vscode/package.json`'s \
+         version, and its `package-lock.json`'s, to {compiler}. The patch is free — \
+         an extension-only fix may move it alone."
+    );
+}
+
+/// …and the lockfile carries the same number, because `npm` writes it there too
+/// and a `.vsix` is packaged from a tree `npm ci` installed.
+#[test]
+fn the_extensions_lockfile_agrees_with_its_manifest() {
+    let manifest = manifest();
+    let lock: serde_json::Value =
+        serde_json::from_str(&read("package-lock.json")).expect("the lockfile is well-formed JSON");
+
+    assert_eq!(
+        lock["version"], manifest["version"],
+        "`package-lock.json`'s version is stale; `npm install --package-lock-only` in \
+         editors/vscode rewrites it"
+    );
+    assert_eq!(
+        lock["packages"][""]["version"], manifest["version"],
+        "the lockfile's root package version is stale; \
+         `npm install --package-lock-only` in editors/vscode rewrites it"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Gates 9–12: the word lists that are *not* closed tables.
+//
+// Gates 1–3 sweep `SyntaxKind`, `AtomicKind` and `Constructor`, and everything
+// they cover is safe. Four other lists in this grammar are copies of the
+// compiler's that nothing checked — the skip policies, `grid`'s bare flag, and
+// the two escape tables — and the failure they produce is worse than an
+// uncoloured word: an escape the grammar paints valid tells a reader a program
+// compiles when the compiler refuses it. That is not hypothetical. This
+// grammar painted every `\xHH` as a valid template escape while
+// `praxis-input-parser` accepted only `\x20`, so `\x41` looked correct and
+// checked as `I030`.
+//
+// So these gates ask the compiler rather than restating it: the scanner scans,
+// `decode_escape` decodes, and `from_keyword` parses.
+// ---------------------------------------------------------------------------
+
+/// The characters in a `[...]` class of a grammar pattern, with the class's
+/// own backslash escaping undone. `"\\\\[nrt0\\\\\"`{}]"` reads as
+/// `n r t 0 \ " ` { }`.
+fn class_members(pattern: &str) -> Vec<char> {
+    let start = pattern
+        .find('[')
+        .expect("the pattern has a character class")
+        + 1;
+    let end = start
+        + pattern[start..]
+            .find(']')
+            .expect("the character class closes");
+    let mut out = Vec::new();
+    let mut chars = pattern[start..end].chars();
+    while let Some(c) = chars.next() {
+        // Inside a JSON-encoded regex a class member is written `\\` for one
+        // backslash; both layers of escaping are already gone by the time
+        // serde_json has parsed the file, leaving a regex-level `\x`.
+        if c == '\\' {
+            if let Some(escaped) = chars.next() {
+                out.push(escaped);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The escape characters a literal rule offers, read from the sub-rule that
+/// paints `constant.character.escape.praxis` inside it.
+///
+/// Found by scope rather than by position: `strings` also carries an
+/// interpolation rule and an `invalid.illegal.escape` fallback, and an index
+/// into that list is a gate that silently starts reading a different rule the
+/// day one is inserted.
+fn escape_class(grammar: &serde_json::Value, rule: &str) -> Vec<char> {
+    let entry = &grammar["repository"][rule];
+    let nested = entry["patterns"]
+        .as_array()
+        .unwrap_or_else(|| panic!("`{rule}` has nested patterns"));
+    let escape = nested
+        .iter()
+        .find(|p| p["name"].as_str() == Some("constant.character.escape.praxis"))
+        .unwrap_or_else(|| panic!("`{rule}` paints its escapes"));
+    class_members(escape["match"].as_str().expect("the escape rule matches"))
+}
+
+/// **Gate 9.** The text literal's escape table is `decode_escape`'s, plus the
+/// backtick.
+///
+/// `is_valid_escape` in `crates/praxis-parser/src/lex.rs` is
+/// `decode_escape(c).is_some() || c == '`'`, so the domain is swept here rather
+/// than listed. Both directions: an escape the lexer takes must be coloured,
+/// and an escape it refuses must not be — `\x41` painted as valid is a program
+/// a reader believes compiles.
+#[test]
+fn the_text_literals_escape_class_is_the_lexers() {
+    let grammar = grammar();
+    let offered: std::collections::BTreeSet<char> =
+        escape_class(&grammar, "strings").into_iter().collect();
+
+    let accepted: std::collections::BTreeSet<char> = (0u8..128)
+        .map(char::from)
+        .filter(|c| praxis_syntax::literal::decode_escape(*c).is_some() || *c == '`')
+        .collect();
+
+    assert_eq!(
+        offered, accepted,
+        "the grammar's text-literal escape class and the lexer's table disagree; \
+         an escape the grammar paints and the lexer refuses tells a reader a program \
+         compiles when `praxis check` reports T005"
+    );
+}
+
+/// **Gate 10.** The character literal's table is the text literal's plus `'`.
+#[test]
+fn the_char_literals_escape_class_is_the_text_literals_plus_the_quote() {
+    let grammar = grammar();
+    let text: std::collections::BTreeSet<char> =
+        escape_class(&grammar, "strings").into_iter().collect();
+    let chars: std::collections::BTreeSet<char> =
+        escape_class(&grammar, "chars").into_iter().collect();
+
+    let mut expected = text.clone();
+    expected.insert('\'');
+    assert_eq!(
+        chars, expected,
+        "`is_valid_char_escape` is the text literal's set plus `\\'`, and is defined in \
+         terms of it rather than listed again (ADR-141) — the grammar's two classes \
+         must stand in the same relation"
+    );
+}
+
+/// **Gate 11.** Every escape the template rule paints is one `scan_template`
+/// accepts, and every near miss it refuses is one the rule leaves alone.
+///
+/// The scanner is *run*, not quoted. `\x20` is the only hex escape the language
+/// has — §7.2's exact-space — and a two-hex-digit class in the grammar made
+/// `\x41` look like an escape in a program that reports `I030`.
+#[test]
+fn the_template_escapes_are_the_ones_the_scanner_accepts() {
+    let grammar = grammar();
+    let pattern = rule_pattern(&grammar, "template-escape");
+
+    // The grammar's own alternation, as the escape text each branch paints.
+    // `s[*+]` is two escapes and the trailing class is one each.
+    let mut offered: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for alt in alternatives(&pattern) {
+        match alt.as_str() {
+            "s[*+]" => {
+                offered.insert("s*".into());
+                offered.insert("s+".into());
+            }
+            other if other.starts_with('[') => {
+                for c in class_members(other) {
+                    offered.insert(c.to_string());
+                }
+            }
+            other => {
+                offered.insert(other.to_string());
+            }
+        }
+    }
+    assert!(
+        offered.len() >= 5,
+        "the template-escape rule reads as {offered:?}, which is not an alternation this \
+         gate can see"
+    );
+
+    // Whether the scanner takes `\<seq>` as an escape, asked of the scanner.
+    let accepted = |seq: &str| praxis_input_parser::scan_template(&format!("a\\{seq}b")).is_ok();
+
+    for seq in &offered {
+        assert!(
+            accepted(seq),
+            "the grammar paints `\\{seq}` as a valid template escape and `scan_template` \
+             refuses it — a reader is told a program compiles when it reports I030"
+        );
+    }
+
+    // …and the near misses that a wider pattern would wrongly have claimed.
+    // Every `\xHH` other than `\x20`, and the escapes the *text* literal has
+    // that a template does not.
+    for seq in ["x00", "x41", "xff", "x2A", "r", "0", "\"", "{", "}", "s"] {
+        assert!(
+            !accepted(seq),
+            "`scan_template` accepts `\\{seq}`; this gate's expectations are stale"
+        );
+        assert!(
+            !offered.contains(seq),
+            "the grammar offers `\\{seq}` and `scan_template` refuses it"
+        );
+    }
+}
+
+/// **Gate 12.** The parser flags are every `skip:` policy and every
+/// constructor's bare flag, and nothing else.
+///
+/// `SkipPolicy` has no inverse of `from_keyword`, so the sweep runs the other
+/// way: every word the grammar offers must parse as a policy or be a
+/// constructor's `flag_arg`, and the policies those words parse to must cover
+/// `SkipPolicy::ALL`. A policy added to the language and not to the grammar
+/// fails the cover; a word in the grammar that is not one fails the first half.
+#[test]
+fn the_parser_flags_are_the_skip_policies_and_the_constructor_flags() {
+    use praxis_input_parser::{Constructor, SkipPolicy};
+
+    let grammar = grammar();
+    let offered = alternatives(&rule_pattern(&grammar, "parser-flags"));
+    assert!(
+        offered.len() >= 4,
+        "the parser-flags rule reads as {offered:?}, which is not an alternation"
+    );
+
+    let flags: Vec<&'static str> = Constructor::ALL
+        .iter()
+        .filter_map(|c| c.flag_arg())
+        .collect();
+    assert!(!flags.is_empty(), "some constructor takes a bare flag");
+
+    let mut covered: Vec<SkipPolicy> = Vec::new();
+    for word in &offered {
+        match SkipPolicy::from_keyword(word) {
+            Some(policy) => covered.push(policy),
+            None => assert!(
+                flags.contains(&word.as_str()),
+                "the grammar colours `{word}` as a parser flag, and it is neither a \
+                 `skip:` policy nor any constructor's bare flag"
+            ),
+        }
+    }
+
+    for policy in SkipPolicy::ALL {
+        assert!(
+            covered.contains(policy),
+            "`{policy:?}` is a `skip:` policy the grammar's flag pattern does not offer: \
+             {offered:?}"
+        );
+    }
+    for flag in flags {
+        assert!(
+            offered.iter().any(|w| w == flag),
+            "`{flag}` is a constructor's bare flag and the grammar's flag pattern does \
+             not offer it: {offered:?}"
+        );
+    }
 }

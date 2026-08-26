@@ -12,3 +12,7 @@ src/**
 tsconfig.json
 **/*.ts
 *.vsix
+# `README.md`, `CHANGELOG.md` and `LICENSE.md` are the Marketplace's three tabs
+# and ship. `DEVELOPING.md` is for whoever works on the extension and is not
+# something a user installed it to read.
+DEVELOPING.md

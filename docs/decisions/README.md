@@ -191,3 +191,4 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-156: The site is the page with the book under it, deployed by the recipe you preview with](./156-the-site-is-the-page-with-the-book-under-it.md)
 - [ADR-157: A graph helper's name says which question it answers, and a distance and a route are one search](./157-a-graph-helpers-name-says-which-question-it-answers.md)
 - [ADR-158: A direction off the grid is a `None`, and a record the runtime builds is nominal](./158-a-direction-off-the-grid-is-a-none-and-a-runtime-built-record-is-nominal.md)
+- [ADR-159: The extension ships to two registries from one `.vsix`, and its minor is the compiler's](./159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md)

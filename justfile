@@ -116,6 +116,41 @@ publish:
 set-version version:
     ./scripts/set-version.sh {{version}}
 
+# --- The VS Code extension ----------------------------------------------------
+#
+# `editors/vscode` is published to two registries — the Visual Studio
+# Marketplace, which VS Code queries, and Open VSX, which VSCodium, Cursor,
+# Windsurf and `code-server` query — from one `.vsix`, so the same bytes carry
+# the same version number in both. `scripts/publish-vscode.sh` is the whole of
+# the policy and these recipes only name its modes, per ADR-002. See
+# docs/decisions/159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md.
+#
+# The extension's major and minor are the workspace's, and `just ci` gates it.
+# The patch is free, so an extension-only fix does not need a crates.io release.
+#
+# None of this is part of `ci`: it needs a Node toolchain, and keeping one out
+# of the gate is why the extension's drift checks are Rust tests
+# (`crates/praxis-cli/tests/grammar.rs`).
+
+# Show the extension's version and what each registry already has. Reads only.
+vsix-plan:
+    ./scripts/publish-vscode.sh --plan
+
+# This is also how to check the *packaged* extension rather than the one `F5`
+# runs from source: a missing runtime dependency shows up only here. See
+# editors/vscode/DEVELOPING.md.
+#
+# Build editors/vscode/praxis-<version>.vsix. Uploads nothing.
+vsix:
+    ./scripts/publish-vscode.sh
+
+# **Irreversible** — a version can be unpublished but the number is never
+# reissued, and each upload must be strictly greater than the last.
+#
+# Publish to both registries. Needs VSCE_PAT and OVSX_PAT in the environment.
+publish-vsix:
+    ./scripts/publish-vscode.sh --publish
+
 # --- The book -----------------------------------------------------------------
 #
 # `docs/book` is an mdBook. Its examples are not decoration: every code block

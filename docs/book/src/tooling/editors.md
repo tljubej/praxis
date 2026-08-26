@@ -480,16 +480,32 @@ command and the server use; changing it restarts the server, because pointing at
 a different build is a relaunch and not a reconfiguration. `praxis.trace.server`
 turns on JSON-RPC tracing.
 
-To install it, package the directory and load the result:
+Install it from the Extensions view — search for **Praxis** — or from a shell:
 
 ```console
-$ cd editors/vscode
-$ npm install && npm run compile && npx @vscode/vsce package
-$ code --install-extension praxis-0.1.0.vsix
+$ code --install-extension praxis-lang.praxis
 ```
 
-Then point `praxis.binaryPath` at your build, or `cargo install --path
-crates/praxis-cli` to put `praxis` on `PATH`.
+It is on the [Visual Studio
+Marketplace](https://marketplace.visualstudio.com/items?itemName=praxis-lang.praxis)
+and on [Open VSX](https://open-vsx.org/extension/praxis-lang/praxis), which is
+where VSCodium, Cursor, Windsurf and `code-server` look. The two carry the same
+`.vsix`, and the version tracks the compiler's minor: `0.2.x` of the extension
+is for `0.2.x` of the toolchain.
+
+The extension ships no compiler. `cargo install praxis-cli` puts `praxis` on
+`PATH`, which is where it looks by default; otherwise point
+`praxis.binaryPath` at your build.
+
+**It does not run in an untrusted workspace.** `praxis.binaryPath` names a
+program to execute and a folder can carry its own settings, so opening one is
+not consent to run what it names. The grammar still colours the file there,
+because a grammar executes nothing; the server and the two commands wait until
+you trust the folder.
+
+To build it from a checkout instead — which is what you want if you are changing
+it — `just vsix` writes `editors/vscode/praxis-<version>.vsix`, and
+`editors/vscode/DEVELOPING.md` is the rest.
 
 ### The TextMate grammar
 
@@ -513,11 +529,33 @@ Where they are allowed to disagree is which identifiers are parser constructors:
 one, and a regular expression can only approximate the region. The disagreement
 resolves toward the compiler, because semantic tokens win.
 
-A grammar's keyword list is a copy of the lexer's that no compiler checks, and
-the failure mode is invisible — a word quietly stops being coloured and nobody
-files it. So `crates/praxis-cli/tests/grammar.rs` reads these JSON files at test
-time and asserts that every keyword in the lexer's table, every
-`AtomicKind::keyword()` and every `Constructor::keyword()` appears in the
-grammar, and that every custom semantic token type maps to a scope the grammar
-emits. That runs in the ordinary Rust test suite, so checking the extension for
-drift needs no Node toolchain.
+A backtick template is one lexer token wherever it appears, so the grammar
+colours one wherever it appears — which is what keeps `parse(text, `…`)`, §7.1's
+other door into the sublanguage, from being painted as ordinary code. The
+constructor *name* in a `parse` call still reads as an ordinary call, because
+finding it would mean counting commas; that costs nothing, because the parser
+constructor's scope is a sub-scope of the ordinary call's and a theme paints
+them alike.
+
+A grammar's word lists are copies of the compiler's that no compiler checks, and
+they fail two ways. A word quietly stops being coloured, which nobody files. Or
+an escape the grammar paints valid is one the compiler refuses, which tells a
+reader a program compiles when `praxis check` reports on it — this grammar
+painted every `\xHH` as a template escape while the scanner accepted only
+`\x20`, so `\x41` looked correct and checked as `I030`.
+
+So `crates/praxis-cli/tests/grammar.rs` reads these JSON files at test time and
+checks every list in them against whatever owns it: the keywords against the
+lexer's table, the capture types against `AtomicKind`, the constructors against
+`Constructor`, the flags against `SkipPolicy` and `Constructor::flag_arg`, the
+literal escapes against `decode_escape`, and the template escapes against
+`scan_template` — which is *run* rather than quoted. It also checks that every
+custom semantic token type maps to a scope the grammar emits. All of it runs in
+the ordinary Rust test suite, so checking the extension for drift needs no Node
+toolchain.
+
+One thing no test can check, and it is the approximation this layer is allowed:
+which identifiers are types. A capitalized name reads as a type to a regex, so
+an enum variant and a `Vec()` are painted as types where the server says
+`enumMember` and `function`. That is the disagreement resolving toward the
+compiler, as above.

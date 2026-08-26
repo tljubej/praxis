@@ -37,8 +37,19 @@ on your `PATH`, because the VS Code extension looks for it there by default.
 The crate is `praxis-cli` and the binary is `praxis`; the bare name `praxis` on
 crates.io belongs to an unrelated project.
 
-Everything below is for building from a checkout instead, which is what you
-want if you are working on the compiler itself.
+If you use VS Code, install the extension too:
+
+```console
+$ code --install-extension praxis-lang.praxis
+```
+
+It ships no compiler — it launches the one you just installed.
+[The VS Code extension](#the-vs-code-extension) at the end of this page has the
+settings; [Editor support](../tooling/editors.md) has everything the server
+serves, and how to point a client that is not VS Code at it.
+
+Everything between here and there is for building from a checkout instead,
+which is what you want if you are working on the compiler itself.
 
 ## Building the compiler
 
@@ -52,7 +63,7 @@ That produces `target/release/praxis`. Confirm it works:
 
 ```console
 $ ./target/release/praxis --version
-praxis 0.1.0
+praxis 0.2.0
 ```
 
 `cargo build -p praxis-cli` without `--release` writes `target/debug/praxis`
@@ -128,33 +139,44 @@ unsafe behaviour in generated code.
 
 ## The VS Code extension
 
-The extension lives in `editors/vscode`. It is thin on purpose: it registers the
-`.px` extension, launches `praxis lsp`, contributes three commands and a
-TextMate grammar for highlighting before the server attaches. There is no
-parsing and no type logic in it. Everything the editor knows about your program
-arrives from the compiler over the protocol, so the two cannot disagree about
-what a file means.
+The extension is thin on purpose: it registers the `.px` extension, launches
+`praxis lsp`, contributes three commands and a TextMate grammar for highlighting
+before the server attaches. There is no parsing and no type logic in it.
+Everything the editor knows about your program arrives from the compiler over
+the protocol, so the two cannot disagree about what a file means.
 
-Build it, then package it:
-
-```console
-$ cd editors/vscode
-$ npm install
-$ npm run compile
-$ npx @vscode/vsce package
-```
-
-That writes `praxis-0.1.0.vsix` in the same directory. Install it from the
-Extensions view's `…` menu → **Install from VSIX…**, or from a shell:
+Install it from the Extensions view — search for **Praxis** — or from a shell:
 
 ```console
-$ code --install-extension editors/vscode/praxis-0.1.0.vsix
+$ code --install-extension praxis-lang.praxis
 ```
 
-The `.vsix` is gitignored, and reinstalling the same version replaces the
-previous one.
+It is on the [Visual Studio
+Marketplace](https://marketplace.visualstudio.com/items?itemName=praxis-lang.praxis)
+and on [Open VSX](https://open-vsx.org/extension/praxis-lang/praxis), which is
+where VSCodium, Cursor, Windsurf and `code-server` look. The extension's version
+tracks the compiler's minor: `0.2.x` of the extension is for `0.2.x` of the
+toolchain.
 
-Then point the extension at your binary. The setting is `praxis.binaryPath`; it
+It ships no compiler. `cargo install praxis-cli` above is what it launches.
+
+### Building it from the checkout instead
+
+If you are changing the extension rather than using it, package the directory
+and load the result:
+
+```console
+$ just vsix
+$ code --install-extension editors/vscode/praxis-0.2.0.vsix
+```
+
+Install it from the Extensions view's `…` menu → **Install from VSIX…** if you
+prefer. The `.vsix` is gitignored, and reinstalling the same version replaces
+the previous one. `editors/vscode/DEVELOPING.md` is the rest of it.
+
+### Pointing it at your binary
+
+The setting is `praxis.binaryPath`; it
 defaults to the bare name `praxis`, resolved on `PATH`. If you did not run
 `cargo install`, set it to an absolute path to `target/release/praxis`. That one
 path is used for the language server *and* for the run and check commands, so

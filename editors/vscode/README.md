@@ -1,138 +1,90 @@
-# The Praxis VS Code extension
+# Praxis for VS Code
 
-Thin by design: it registers `.px`, launches `praxis lsp`, exposes three
-commands, and ships a TextMate grammar. **No parsing and no type logic in
-TypeScript** — everything the editor knows about a Praxis program comes from the
-compiler over the protocol, so the two cannot disagree.
+[Praxis](https://tljubej.github.io/praxis/) is a small compiled language for
+input-shaped puzzles: it reads the file, gives you the shape you asked for, and
+JIT-compiles the program that walks it. This extension is the editor half.
 
-## What it contributes
+Everything the editor knows about your program arrives from the compiler over
+LSP. There is **no parsing and no type logic in the extension**, so the editor
+and `praxis check` cannot disagree about what a file means.
 
-| Thing | Where |
+## It needs the `praxis` binary
+
+The extension is a launcher, not a toolchain. Install the compiler first:
+
+```console
+$ cargo install praxis-cli
+```
+
+That puts `praxis` in `~/.cargo/bin`, which is where the extension looks by
+default. If it is somewhere else, set `praxis.binaryPath` to an absolute path.
+Without a binary you still get syntax highlighting; everything below it is the
+server, and the server is `praxis lsp`.
+
+Full instructions, including building from a checkout, are in
+[Installing Praxis](https://tljubej.github.io/praxis/book/getting-started/install.html).
+
+## What you get
+
+Open a `.px` file and the language server attaches.
+
+| | |
 |---|---|
-| The `praxis` language and `.px` extension | `package.json` |
-| Comments, brackets, autoclosing, indentation | `language-configuration.json` |
-| Fallback syntax highlighting | `syntaxes/praxis.tmLanguage.json` |
-| Semantic-token → TextMate scope mapping | `package.json`'s `semanticTokenScopes` |
-| `Praxis: Run File` / `Check File` / `Restart Language Server` | `src/extension.ts` |
-| The argv every command builds | `src/argv.ts` |
+| **Diagnostics** | Every error `praxis check` prints, after a 150 ms pause in typing. There are no warnings — an underline is never advisory. |
+| **Hover** | The inferred type; a method's signature and what it does; a parser constructor's signature and the type it synthesizes. |
+| **Completion** | Methods and fields after `.`, enum variants in a pattern, parser atomics and constructors inside a `read`, names in scope elsewhere. |
+| **Signature help** | The callee's signature and which parameter the cursor is in. |
+| **Inlay hints** | The type of every binding the source does not annotate — and accepting one writes the annotation into the file. |
+| **Navigation** | Go to definition, find references, document and workspace symbols. All by *symbol*, so two shadowed bindings never answer for each other. |
+| **Rename** | A rename that would change what another name refers to is refused, with a sentence naming the collision. |
+| **Quick fixes** | The machine-applicable half of a diagnostic: a misspelled constructor, name or method, and the arms a `match` is missing. |
+| **Highlighting** | A TextMate grammar paints the file instantly; semantic tokens refine it once analysis has run. |
 
-`praxis.binaryPath` (default `praxis`) points at the local binary; every command
-and the language server invoke that one path. `praxis.trace.server` turns on
-JSON-RPC tracing.
+Two things worth knowing up front. **Inlay hints are on** — turn them off with
+`editor.inlayHints.enabled`, which is the editor's setting and the only one.
+And **Praxis has no formatter**: the server does not advertise formatting, so
+`Format Document` leaves your editor doing whatever it would do by itself.
 
-## What arrives without the extension contributing anything
+The full capability list, and what each one answers, is in
+[Editor support](https://tljubej.github.io/praxis/book/tooling/editors.html).
 
-Diagnostics, hover, completion, signature help, go-to-definition, document
-symbols, semantic tokens, find references, rename, workspace symbols, inlay
-hints and quick fixes. All of them are server capabilities: the extension
-registers nothing for them, which is what "thin by design" means in practice.
+## Commands
 
-Two things worth knowing as a user:
-
-- **Inlay hints are on.** An unannotated binding or parameter shows the type the
-  compiler inferred — `fn foo(a: Int, b: Int)` — and `?T` where inference has
-  not pinned one. Accepting a hint (double-click, or *Accept Inlay Hint*) writes
-  the annotation into the file where that is legal. `editor.inlayHints.enabled`
-  turns them off; the server has no setting of its own.
-- **Praxis has no formatter.** The server does not advertise formatting, so
-  VS Code keeps whatever it would do by itself on `Format Document`.
-
-## The two highlighting layers, and why they agree
-
-Highlighting arrives twice: the TextMate grammar paints a `.px` file instantly —
-before the server attaches, while it is restarting, and in any renderer that
-does not speak LSP — and the server's semantic tokens refine it once analysis
-has run.
-
-They must not *fight*. If the grammar scoped a parser constructor as a plain
-function and the semantic layer scoped it as something a theme colours
-differently, the token would change colour as the server connected. So both
-layers emit the **same TextMate scopes**: the grammar directly, and the semantic
-tokens through `contributes.semanticTokenScopes`.
-
-| Construct | Scope |
+| Command | What it runs |
 |---|---|
-| Parser constructor (`lines`, `grid`, …) | `entity.name.function.parser.praxis` |
-| Template literal text | `string.quoted.other.template.praxis` |
-| Capture name (`n` in `{n:int}`) | `variable.other.capture.praxis` |
-| Capture type (`int` in `{n:int}`) | `support.type.capture.praxis` |
+| `Praxis: Run File` | `praxis run <file>`, with `--input input.txt` appended when that file sits beside the source |
+| `Praxis: Check File` | `praxis check <file>` |
+| `Praxis: Restart Language Server` | Stops and relaunches the server process |
 
-The one place the layers are *allowed* to disagree is which identifiers are
-parser constructors: `lines` is a constructor inside a parser expression and an
-ordinary name outside one, and a regex grammar approximates the region. The
-disagreement resolves toward the compiler, because semantic tokens win.
+The first two save the buffer first — `praxis` reads the file from disk — and
+run in an integrated terminal rather than an output channel, because the crash
+debugger is interactive and a write-only pane cannot answer a prompt.
 
-## The drift gates are Rust tests
+## Settings
 
-A grammar's keyword list is a copy of the lexer's that no compiler checks, and
-the failure is invisible — a word quietly stops being coloured, and nobody files
-it. So `crates/praxis-cli/tests/grammar.rs` **reads these files at test time**
-and checks four things in `just ci`:
+| Setting | Default | |
+|---|---|---|
+| `praxis.binaryPath` | `praxis` | The one path the server *and* both commands use. A bare name resolves on `PATH`. Changing it restarts the server: pointing at a different build is a relaunch, not a reconfiguration. |
+| `praxis.trace.server` | `off` | Trace the JSON-RPC traffic between VS Code and `praxis lsp`. |
 
-1. every keyword in `SyntaxKind`'s table is in the grammar's keyword pattern;
-2. every `AtomicKind::keyword()` is in the capture-type pattern;
-3. every `Constructor::keyword()` is in the constructor pattern;
-4. every custom semantic token type in the server's legend has a
-   `semanticTokenScopes` entry, and that entry's scope is one the grammar emits.
+If the server cannot start you get a message naming the command it tried and the
+setting to change. It is nearly always a `praxis.binaryPath` pointing at nothing.
 
-This adds **no Node toolchain to CI** — `just ci` is the whole gate.
+## Workspace trust
 
-## Building it
+`praxis.binaryPath` names a program to execute, and a folder you open can carry
+its own settings. So the extension **does not run in an untrusted workspace** —
+opening a folder is not consent to run what it names. Highlighting still works
+there, because a grammar executes nothing; the server and the two commands wait
+until you trust the folder.
 
-```bash
-npm install
-npm run compile
-npm test
-```
+## Reporting something
 
-`npm test` runs `src/argv.test.ts` under `node --test`. It is not part of
-`just ci`, for the reason above; the drift it would catch that matters — a
-subcommand the CLI no longer has — is caught by the Rust gate instead.
+Issues and questions: <https://github.com/tljubej/praxis/issues>. The
+extension's source is [`editors/vscode/`](https://github.com/tljubej/praxis/tree/main/editors/vscode),
+and [DEVELOPING.md](https://github.com/tljubej/praxis/blob/main/editors/vscode/DEVELOPING.md)
+is how to build, package and release it.
 
-## Sideloading it
+## License
 
-`F5` runs the extension from *source*, which is not the same thing a user
-installs — and the difference has already hidden one bug (see the `.vscodeignore`
-comment). So the packaged form is worth checking too:
-
-```bash
-npm install && npm run compile && npx @vscode/vsce package
-```
-
-That writes `praxis-0.1.0.vsix`. Install it from the Extensions view's `…` menu
-→ **Install from VSIX…**, or with the CLI:
-
-```bash
-code --install-extension editors/vscode/praxis-0.1.0.vsix
-```
-
-Then set `praxis.binaryPath` to an absolute path to the built binary, or put
-`praxis` on `PATH` with `cargo install --path crates/praxis-cli`. The `.vsix` is
-gitignored; reinstalling the same version replaces the previous one.
-
-## The manual check
-
-The last mile genuinely needs a host, so it is written down rather than
-automated. Steps 1–8 run from source (`F5`); **step 9 is the packaged form**,
-because the two differ:
-
-1. `cargo build --release` (or `cargo build`), and set `praxis.binaryPath` to
-   `target/debug/praxis` in the extension development host's settings.
-2. `F5` in this directory to launch the Extension Development Host.
-3. Open `tests/aoc-corpus/day02_grid_of_char.px`.
-4. Expect: the file is coloured before anything connects; `grid` and `char`
-   inside the `read` are coloured as a parser constructor and a capture type;
-   hovering `read`'s body shows `Grid[Char]`; hovering `grid` itself shows its
-   signature and what it does; typing `map.` offers the grid methods; every
-   unannotated binding carries an inferred-type hint.
-5. Put the caret on a binding: `Shift+F12` lists its references, and `F2`
-   renames it — try renaming it to `out` and expect a refusal that names the
-   collision rather than a silent no-op.
-6. Run `Praxis: Check File` — the integrated terminal shows
-   `<binaryPath> check <file>` and its exit status.
-7. Run `Praxis: Run File` — the same terminal runs the program, with
-   `--input input.txt` appended when that file sits beside the source.
-8. Run `Praxis: Restart Language Server` and confirm diagnostics come back.
-9. Package and install per "Sideloading it" above, reload, and confirm the
-   extension **activates** — a missing runtime dependency shows up only here,
-   as "Cannot find module" in the Extension Host log, and never under `F5`.
+MIT OR Apache-2.0, at your option.

@@ -3,10 +3,11 @@
   "name": "Praxis",
   "scopeName": "source.praxis",
   "fileTypes": ["px"],
-  "comment": "Fallback highlighting for .px files: it works before the language server attaches, while it is restarting, and in any non-LSP renderer. It emits the SAME TextMate scopes the server's semantic tokens are mapped onto in package.json's semanticTokenScopes, so a file does not change colour when the server connects. Four Rust tests in crates/praxis-cli/tests/grammar.rs read this file and check its keyword, atomic and constructor patterns against the compiler's own closed tables — a grammar's word lists are copies that no compiler checks, and the failure (a word quietly stops being coloured) is one nobody files.",
+  "comment": "Fallback highlighting for .px files: it works before the language server attaches, while it is restarting, and in any non-LSP renderer. It emits the SAME TextMate scopes the server's semantic tokens are mapped onto in package.json's semanticTokenScopes, so a file does not change colour when the server connects. Rust tests in crates/praxis-cli/tests/grammar.rs read this file and check every word list in it against the compiler that owns it: the keyword, atomic and constructor patterns against `SyntaxKind`, `AtomicKind` and `Constructor`; the flag pattern against `SkipPolicy` and `Constructor::flag_arg`; the two literal escape classes against `decode_escape`; and the template escapes against `scan_template` itself. A grammar's word lists are copies no compiler sees, and they fail two ways — a word quietly stops being coloured, which nobody files, or an escape the compiler refuses is painted valid, which tells a reader a program compiles when `praxis check` reports on it.\n\nWhat is NOT checkable, and is the approximation this layer is allowed: which identifiers are types. A capitalized name reads as a type here, so an enum variant and `Vec()` are painted as types where the server says `enumMember` and `function`. A regex cannot tell them apart, and the semantic layer corrects it.",
   "patterns": [
     { "include": "#comments" },
     { "include": "#read-region" },
+    { "include": "#parser-template" },
     { "include": "#keywords" },
     { "include": "#breakpoint-marker" },
     { "include": "#update-operator" },
@@ -52,8 +53,8 @@
     },
 
     "update-operator": {
-      "comment": "`min=` / `max=` are contextual operators built from an identifier plus `=` (UPDATE_OP), not keywords — the lexer cannot claim `min` without taking it from every program that names the prelude helper. The lookahead is what keeps a plain `min(a, b)` an ordinary call.",
-      "match": "\\b(min|max)(?=\\s*=[^=])",
+      "comment": "`min=` / `max=` are contextual operators built from an identifier plus `=` (UPDATE_OP), not keywords — the lexer cannot claim `min` without taking it from every program that names the prelude helper. The lookahead is what keeps a plain `min(a, b)` an ordinary call. **The `=` is adjacent**, exactly as `+=`'s is: the parser admits UPDATE_OP only where the identifier is immediately followed by `=`, so `var max = 10` is an ordinary binding of an ordinary name. Tolerating whitespace here painted every assignment to a variable called `min` or `max` as a keyword — and both are prelude helpers, so both are names a program shadows on purpose.",
+      "match": "\\b(min|max)(?==[^=])",
       "captures": {
         "1": { "name": "keyword.operator.update.praxis" }
       }
@@ -169,12 +170,12 @@
     },
 
     "read-region": {
-      "comment": "The parser-expression sublanguage is entered at `read` (and at `parse`'s second argument, which a regex grammar cannot find without counting commas — inside a `parse` call the semantic layer supplies the parser classes on its own). The region ends at the end of the line or at a delimiter it did not open; a constructor's own parenthesis opens a sub-rule, so a parser expression broken across lines stays inside it. Constructors are contextual (`lines` is an ordinary identifier outside a parser expression) and this is the approximation the fallback layer is allowed: the semantic layer corrects it, and the disagreement resolves toward the compiler.",
+      "comment": "The parser-expression sublanguage is entered at `read`. §7.1's other door is `parse`'s second argument, and a regex grammar cannot find *that* without counting commas — but it does not have to, because the thing on the other side of it is a backtick template, and a backtick template is one lexer token wherever it appears. `#parser-template` is therefore included at the top level too, which is what stops a template in a `parse` call from being painted as code and a `\"` inside one from opening a text literal that runs to the end of the line. The constructor *name* in a `parse` call still reads as an ordinary call; `entity.name.function.parser.praxis` is a sub-scope of `entity.name.function`, so a theme paints them alike and nothing changes colour when the server corrects it.\n\nThe region ends at a delimiter it did not open, at the end of the line, **or at the position just past the parser expression's own closing `)` or backtick** — a constructor's parenthesis opens a sub-rule, so that position is reached only once the whole call has been consumed, and a call broken across lines stays inside it until then. Without that third alternative the region ran to the end of the line, and `read lines(int).filter(|word| word > 0)` painted the closure's parameter as a capture type, `Point { x: … }` as a parser argument, and every `name:` after a `read` as a keyword argument.\n\nConstructors are contextual (`lines` is an ordinary identifier outside a parser expression) and that remains the approximation the fallback layer is allowed: the semantic layer corrects it, and the disagreement resolves toward the compiler.",
       "begin": "\\b(read)\\b",
       "beginCaptures": {
         "1": { "name": "keyword.control.praxis" }
       },
-      "end": "(?=[\\n;,)\\]}])",
+      "end": "(?=[\\n;,)\\]}])|(?<=[)`])",
       "patterns": [{ "include": "#parser-expression" }]
     },
 
@@ -244,9 +245,9 @@
     },
 
     "template-escape": {
-      "comment": "The whitespace policies and the two character escapes.",
+      "comment": "The whitespace policies and the two character escapes. **`\\x20` and no other hex escape**: `escape` in crates/praxis-input-parser/src/scan.rs compares the four characters `\\x20` and reports every other `\\xHH` as I030, so a two-hex-digit class paints `\\x41` valid in a program the compiler refuses. That is the mistake the text literal's rule already declines to make with `\\x41` and `\\u{41}`. One language, one escape table.",
       "name": "constant.character.escape.praxis",
-      "match": "\\\\(s[*+]|x[0-9A-Fa-f]{2}|[nt`\\\\])"
+      "match": "\\\\(s[*+]|x20|[nt`\\\\])"
     },
 
     "template-capture": {

@@ -1,0 +1,100 @@
+# ADR-159: The extension ships to two registries from one `.vsix`, and its minor is the compiler's
+
+**Date:** 2026-08-26 · **Status:** accepted
+
+## Context
+
+`editors/vscode` has been buildable since Milestone 11 and installable only by
+packaging it yourself. Publishing it changes three things about it that were
+free while it was a directory in a checkout.
+
+**Its README becomes a product page.** The file that ships inside a `.vsix` is
+what the Marketplace renders, and the one there was written for whoever works on
+the extension: how the drift gates work, what `F5` does not cover, which step of
+the manual check needs a packaged build. None of that is what someone who just
+installed it opens it to read, and the thing they do need — *this is a launcher,
+install the compiler first* — was in neither.
+
+**Its version becomes permanent.** A registry never reissues a number and the
+Marketplace requires each upload to be strictly greater than the last. Nothing
+in the tree noticed that this manifest sat at `0.1.0` through the whole `0.2.0`
+release: the extension is not in the cargo workspace, `just ci` builds no
+TypeScript, and the number is read by nobody until it is somewhere it cannot be
+corrected.
+
+**Its settings become somebody else's.** `praxis.binaryPath` names a program to
+execute, and a `window`-scoped setting can come from the folder you opened. In a
+checkout that is your own repository. On a registry it is any repository anyone
+clones, and opening a folder is not consent to run what its `.vscode/settings.json`
+names.
+
+There is also a second registry. The Visual Studio Marketplace is what VS Code
+queries, it is the only one Microsoft runs, and its terms do not let other
+editors use it — so VSCodium, Cursor, Windsurf and the `code-server` family
+query [Open VSX](https://open-vsx.org) instead. An extension published only to
+the Marketplace is not merely lower-ranked for those users; it does not exist.
+
+## Decision
+
+- **`scripts/publish-vscode.sh` is the release**, with three modes — `--plan`,
+  package, and `--publish` — and the `justfile` only names them, per ADR-002.
+- **Both registries, one `.vsix`.** The script builds the package once and
+  uploads that file to the Marketplace and to Open VSX, rather than letting each
+  tool build its own. The same version number then means the same bytes.
+- **The extension's major and minor are the workspace's**, and gate 7 of
+  `crates/praxis-cli/tests/grammar.rs` enforces it in `just ci`. **The patch is
+  free.**
+- **The manifest declares what it cannot do.**
+  `capabilities.untrustedWorkspaces` is `false`, `capabilities.virtualWorkspaces`
+  is `false`, `extensionKind` is `["workspace"]`, and `praxis.binaryPath` is
+  `machine-overridable`.
+- **`README.md` is the user's document and ships; `DEVELOPING.md` is the
+  contributor's and is in `.vscodeignore`.** `CHANGELOG.md` and `LICENSE.md`
+  ship, because they are the Marketplace's other two tabs.
+- The registry-side accounts are set up by hand, once, and are not automated.
+  There is no publish workflow in `.github/`.
+
+## Reason
+
+- One `.vsix` for both registries removes the only way two registries can
+  disagree about a version. Two builds of the same commit are two artifacts, and
+  the difference between them is exactly the kind nobody looks for.
+- The version rule follows from what the extension *is*. It contributes no
+  language knowledge of its own; everything the editor shows arrives from
+  `praxis lsp` in the binary the user installed. Pinning the minor says which
+  binary that is. Leaving the patch free means a wrong error message in
+  `extension.ts` does not cost fifteen crates a version they did not change.
+- The gate is a Rust test for the same reason the grammar gates are (ADR-002):
+  it reads `package.json` at test time, and it adds no Node toolchain to `ci`.
+- Declining untrusted workspaces is the smallest correct answer. `"limited"`
+  would mean auditing which of the extension's paths reach the binary and
+  keeping that audit true; `false` costs a user nothing but the server in a
+  folder they have not trusted, and highlighting — which executes nothing —
+  still works there.
+- Publishing is manual for ADR-155's reason. A tag push is easy to do by
+  accident and a version number is never handed back.
+
+## Consequences
+
+- Two accounts and two tokens exist outside the repository, and a release needs
+  both in the environment. `--publish` refuses when either is missing rather
+  than prompting, because a prompt in CI is a job that hangs.
+  - **Marketplace:** an Azure DevOps organization, a personal access token
+    scoped to *Marketplace → Manage* with *All accessible organizations*, and a
+    publisher whose ID is `praxis-lang` — the manifest's `publisher`, which
+    cannot be changed after the first upload without becoming a different
+    extension.
+  - **Open VSX:** an eclipse.org account with the publisher agreement signed,
+    an access token, and a `praxis-lang` namespace created with `ovsx
+    create-namespace`.
+- A Node toolchain is now a *release-time* dependency, alongside ADR-155's
+  `python3`. It is still not needed to build or test Praxis.
+- The extension is not bundled: 167 JavaScript files ship because
+  `vscode-languageclient` is a runtime dependency and `.vsix` carries
+  `node_modules`. `vsce` warns about it. At 307 KB and one activation event the
+  warning is not worth an esbuild step, and the `.vscodeignore` comment says
+  what changes if that stops being true.
+- `LICENSE.md` in `editors/vscode` links the root license texts rather than
+  copying them. It exists because `vsce` warns when there is no license file and
+  the Marketplace shows a *License* tab; it carries no terms of its own, so
+  there is nothing in it to drift.
