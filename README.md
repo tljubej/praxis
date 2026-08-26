@@ -152,9 +152,9 @@ praxis lsp                             # the language server, for your editor
 - [**The website**](https://tljubej.github.io/praxis/) is the tour. Every
   terminal on it is real recorded output rather than a transcription; the source
   is [`www/`](www/) and `just site` assembles the published tree.
-- [**The VS Code extension**](https://marketplace.visualstudio.com/items?itemName=praxis-lang.praxis)
-  — `code --install-extension praxis-lang.praxis`, or the same package on
-  [Open VSX](https://open-vsx.org/extension/praxis-lang/praxis) for VSCodium,
+- [**The VS Code extension**](https://marketplace.visualstudio.com/items?itemName=tljubej.praxis)
+  — `code --install-extension tljubej.praxis`, or the same package on
+  [Open VSX](https://open-vsx.org/extension/tljubej/praxis) for VSCodium,
   Cursor, Windsurf and `code-server`. It is a launcher for the language server
   and a grammar that highlights a `.px` file before the server attaches; it
   ships no compiler, and its minor version is the compiler's. The source is

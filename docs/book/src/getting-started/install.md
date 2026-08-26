@@ -40,7 +40,7 @@ crates.io belongs to an unrelated project.
 If you use VS Code, install the extension too:
 
 ```console
-$ code --install-extension praxis-lang.praxis
+$ code --install-extension tljubej.praxis
 ```
 
 It ships no compiler — it launches the one you just installed.
@@ -148,12 +148,12 @@ the protocol, so the two cannot disagree about what a file means.
 Install it from the Extensions view — search for **Praxis** — or from a shell:
 
 ```console
-$ code --install-extension praxis-lang.praxis
+$ code --install-extension tljubej.praxis
 ```
 
 It is on the [Visual Studio
-Marketplace](https://marketplace.visualstudio.com/items?itemName=praxis-lang.praxis)
-and on [Open VSX](https://open-vsx.org/extension/praxis-lang/praxis), which is
+Marketplace](https://marketplace.visualstudio.com/items?itemName=tljubej.praxis)
+and on [Open VSX](https://open-vsx.org/extension/tljubej/praxis), which is
 where VSCodium, Cursor, Windsurf and `code-server` look. The extension's version
 tracks the compiler's minor: `0.2.x` of the extension is for `0.2.x` of the
 toolchain.

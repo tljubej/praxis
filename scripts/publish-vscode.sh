@@ -24,7 +24,7 @@
 # ## What the credentials are
 #
 # Open VSX is the simple one: `OVSX_PAT` is an access token from an eclipse.org
-# account that owns the `praxis-lang` namespace.
+# account that owns the `tljubej` namespace.
 #
 # The Marketplace has two ways in and **the one that works today has a
 # deadline**.

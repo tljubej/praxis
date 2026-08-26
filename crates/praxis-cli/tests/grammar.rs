@@ -664,3 +664,91 @@ fn the_parser_flags_are_the_skip_policies_and_the_constructor_flags() {
         );
     }
 }
+
+/// **Gate 13.** Every extension id the documentation advertises is this
+/// manifest's.
+///
+/// `publisher.name` is the extension's permanent identity: the Marketplace
+/// rejects an upload whose publisher does not exist, and a reader who runs
+/// `code --install-extension <wrong id>` gets a refusal that looks like the
+/// extension not existing. The two are written in different places — the
+/// manifest, and half a dozen sentences and URLs across the book and the
+/// READMEs — and nothing connected them, so this manifest said `praxis-lang`
+/// while the account that owns the publisher is `tljubej`, and every install
+/// line in the book named a publisher there was none of.
+///
+/// The id is read from the manifest and the prose is searched for the three
+/// shapes it appears in, rather than the id being spelled here: a gate that
+/// quotes the answer drifts with it.
+#[test]
+fn the_docs_advertise_the_extension_id_the_manifest_carries() {
+    let manifest = manifest();
+    let publisher = manifest["publisher"].as_str().expect("a publisher");
+    let name = manifest["name"].as_str().expect("a name");
+    let id = format!("{publisher}.{name}");
+
+    let root = common::workspace_root();
+    let mut files = vec![
+        root.join("README.md"),
+        root.join("editors/vscode/README.md"),
+        root.join("editors/vscode/DEVELOPING.md"),
+    ];
+    let book = root.join("docs/book/src");
+    let mut stack = vec![book];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the book's source is readable") {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("md") {
+                files.push(path);
+            }
+        }
+    }
+
+    // The three shapes an id is written in, and how much of what follows the
+    // marker is the id.
+    let checks: [(&str, String); 3] = [
+        ("itemName=", id.clone()),
+        ("open-vsx.org/extension/", format!("{publisher}/{name}")),
+        ("--install-extension ", id.clone()),
+    ];
+
+    let mut seen = 0usize;
+    for path in &files {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        for (marker, expected) in &checks {
+            for (offset, _) in text.match_indices(marker) {
+                let rest = &text[offset + marker.len()..];
+                let argument: String = rest
+                    .chars()
+                    .take_while(|c| !c.is_whitespace() && *c != ')' && *c != '`')
+                    .collect();
+                // `--install-extension` also takes a path to a local `.vsix`,
+                // which is a file and not an id.
+                if marker == &"--install-extension "
+                    && (argument.contains('/') || argument.ends_with(".vsix"))
+                {
+                    continue;
+                }
+                seen += 1;
+                assert_eq!(
+                    &argument,
+                    expected,
+                    "{} advertises `{marker}{argument}`, and the manifest's identity is \
+                     `{id}` — a reader who runs that gets a refusal that reads like the \
+                     extension not existing",
+                    path.display()
+                );
+            }
+        }
+    }
+
+    assert!(
+        seen >= 6,
+        "the gate found only {seen} advertised ids, which means it is not finding them; \
+         the book and the READMEs each name the extension more than once"
+    );
+}

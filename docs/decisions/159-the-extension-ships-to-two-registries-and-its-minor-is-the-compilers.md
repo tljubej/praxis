@@ -86,10 +86,16 @@ the Marketplace is not merely lower-ranked for those users; it does not exist.
   - **Open VSX:** <https://open-vsx.org> → *Publish* → *Publish Extension*, and
     drop the file.
 
-  The publisher ID must be `praxis-lang`, matching the manifest's `publisher`;
-  it cannot be changed after the first upload without becoming a different
-  extension. On Open VSX the matching namespace is claimed with
-  `ovsx create-namespace`, which is what makes the listing a verified one rather
+  **The publisher ID is `tljubej`, and it is not a free choice.** It is the
+  manifest's `publisher`, and the two must be equal or the upload is rejected;
+  together with `name` it is the extension's permanent identity
+  (`tljubej.praxis`), which cannot be changed after the first upload without
+  becoming a different extension that nobody's installs carry over to. A
+  project-shaped id like `praxis-lang` would read better and was what this
+  manifest first said, but the account that owns the publisher is a person's,
+  and matching what the registry actually holds beats matching what the name
+  ought to be. The same string is the Open VSX namespace, claimed with
+  `ovsx create-namespace` — that is what makes the listing a verified one rather
   than an extension sitting in a namespace nobody owns.
 
 - **`--publish` is for the day this is automated, and is not the way in.** It
