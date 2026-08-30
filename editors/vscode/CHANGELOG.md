@@ -1,8 +1,18 @@
 # Changelog
 
-The extension's version tracks the compiler's minor: `0.2.x` of this extension
-is for `0.2.x` of the `praxis` toolchain. Install the compiler with
+The extension's version tracks the compiler's minor: `0.3.x` of this extension
+is for `0.3.x` of the `praxis` toolchain. Install the compiler with
 `cargo install praxis-cli`.
+
+## 0.3.0 — 2026-08-30
+
+Nothing in the extension itself changed. The number moved because the
+compiler's minor did, and this is a launcher for a particular toolchain:
+`0.3.x` here speaks to the `0.3.x` binary `cargo install praxis-cli` now gives
+you (ADR-159). What is new in `0.3.0` — `min=`/`max=` over every ordered value
+type and every place, `:bp COND` guards, and `:bp` on a line of its own — is
+served by that binary, so highlighting and the language server pick it up with
+no change on this side.
 
 ## 0.2.0 — 2026-08-26
 

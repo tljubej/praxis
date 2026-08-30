@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-ast"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "praxis-parser",
  "praxis-source",
@@ -1361,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-codegen-cranelift"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "bumpalo",
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-debugger"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "praxis-ast",
@@ -1427,7 +1427,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-hir"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "praxis-ast",
@@ -1443,7 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-input-parser"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bumpalo",
  "praxis-source",
@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-lsp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-mir"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "praxis-ast",
  "praxis-hir",
@@ -1489,7 +1489,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-parser"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "praxis-source",
@@ -1501,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-repr"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "praxis-runtime",
  "praxis-stdlib",
@@ -1510,7 +1510,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-runtime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "praxis-input-parser",
  "praxis-source",
@@ -1520,21 +1520,21 @@ dependencies = [
 
 [[package]]
 name = "praxis-source"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
 ]
 
 [[package]]
 name = "praxis-stdlib"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "praxis-source",
 ]
 
 [[package]]
 name = "praxis-syntax"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "praxis-source",
  "rowan",
@@ -1543,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-test-support"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "praxis-source",
@@ -1553,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "praxis-typeck"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "insta",
  "praxis-source",
