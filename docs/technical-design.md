@@ -1773,6 +1773,16 @@ The marker is syntax, not a callable. It is decided by position and adjacency �
 
 Reaching a marker stops the program **after** the marked statement has run, so the values it produced are visible. A marker on a block's trailing expression stops after that expression is evaluated and before the block yields it; the block's value is unchanged.
 
+A marker with no statement in front of it to mark **is** a statement, and the stop is at the line it stands on — before the statement below it. That is what puts a marker on a blank line, at the head of a block, or under a declaration. The one position where it reads otherwise is under a block's trailing expression, where source order puts the stop after the tail: the marker rides the block exactly as a trailing one does, and the block's value is again unchanged. A marker never changes what a program computes, in any position it can be written in.
+
+A marker may carry a **condition**, and stops only when the condition is true:
+
+```text
+var next = graph[current] :bp next == goal
+```
+
+The condition is an ordinary expression of the program, compiled at the point the marker stands and evaluated in the scope it stands in, and it must be `Bool`. It cannot be anything else: the debugger cannot evaluate it, because a stop's frames are live and §9.5's evaluator requires a program whose frames have unwound. It is admitted only when it begins on the marker's own line, which is §4.11's rule for `break` and `return` at a third position — a newline ends a statement, so the statement written under a marked one is never a guard. A guarded marker costs the condition plus a branch; the stop itself is the same single call.
+
 A stop is not a fault. The frame chain is deep-copied out of the live debug stacks the same way §9.3 copies it on a fault, and handed to a host handler that receives the copy and **no runtime context**. Withholding the context is what makes the copy sound without registering it as a root set: a handler that cannot reach the heap cannot allocate, cannot collect, and therefore cannot invalidate the references it is holding.
 
 The handler answers one of two things:

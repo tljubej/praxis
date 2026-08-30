@@ -240,7 +240,7 @@ fn walk_block(b: &TypedBlock) -> Result<(), String> {
             // (DBG-05), not the program's. Rejected as the mutation of the
             // *session* it is, and the message says so rather than talking about
             // purity, because the expression really is pure.
-            TypedStmt::Breakpoint { .. } => {
+            TypedStmt::Breakpoint(_) => {
                 return Err(
                     "a `:bp` marker stops a running program — `p` evaluates an expression \
                      against a snapshot, so there is nothing here to stop"
@@ -249,7 +249,7 @@ fn walk_block(b: &TypedBlock) -> Result<(), String> {
             }
         }
     }
-    if b.tail_bp.is_some() {
+    if !b.tail_bps.is_empty() {
         return Err(
             "a `:bp` marker stops a running program — `p` evaluates an expression against \
              a snapshot, so there is nothing here to stop"
@@ -473,7 +473,7 @@ mod tests {
                     span: (0, 0),
                 },
                 ty,
-                tail_bp: None,
+                tail_bps: Vec::new(),
             }),
             ty,
             span: (0, 0),

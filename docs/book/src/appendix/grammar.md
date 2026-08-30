@@ -181,6 +181,8 @@ operator loop**:
 1. Between statements, and between the members of a `struct`/`enum` body and the
    arms of a `match` (where it is interchangeable with a comma).
 2. After `break` and `return`: a value follows only if it is on the same line.
+   The `:bp` marker's condition is this same rule at a third position — `:bp`
+   with the next line's statement under it is a marker with no condition.
 3. In front of a `(` or a `[`, and in front of the `(` of a would-be method
    call. A line-leading bracket **begins** an expression instead of continuing
    the one above it, so a tuple pattern on the line after a match arm body is
@@ -305,6 +307,7 @@ statement    := var_stmt
               | enum_item
               | assign_stmt
               | expr_stmt
+              | breakpoint                          -- on a line of its own
               -- separated by ";" | NEWLINE | end of block
 
 var_stmt     := "var" binder (":" type)? "=" expr breakpoint?
@@ -318,7 +321,9 @@ update_op    := ("min" | "max") "="                 -- adjacent, no space
 
 expr_stmt    := expr breakpoint?
 
-breakpoint   := ":" "bp"                            -- adjacent, no space
+breakpoint   := ":" "bp" expr?                      -- adjacent, no space;
+                                                    -- the condition begins on
+                                                    -- the marker's own line
 
 fn_item      := "fn" Ident ("(" param_list? ")")? ("->" type)? block
 param_list   := param ("," param)* ","?
@@ -345,7 +350,13 @@ The `:bp` [breakpoint marker](../debugger/breakpoints.md) is settled the same
 way, for the same reason: `bp` is an ordinary identifier, so the `:` and the name
 must be adjacent, and `: bp` is not a marker. There is one position in the
 grammar where a `:` can follow a finished statement, which is why the marker
-needs no keyword of its own.
+needs no keyword of its own — and where a statement *begins*, a `:` begins
+nothing at all, which is what admits a marker on a line of its own.
+
+Its condition is settled by the newline rule below: `:bp COND` takes an
+expression that starts on the marker's own line, exactly as `return` and `break`
+do, so the statement written under a marked one is a statement and never the
+marker's guard.
 
 A block's value is its trailing expression:
 

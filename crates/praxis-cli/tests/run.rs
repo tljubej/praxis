@@ -1954,6 +1954,45 @@ fn a_breakpoint_off_a_terminal_prints_and_keeps_running() {
     assert!(!stderr.contains("Praxis"), "no prompt was opened: {stderr}");
 }
 
+/// `:bp COND` stops only on the passes its condition admits, and a marker on a
+/// line of its own stops before the line under it — the two halves of §9.8 the
+/// fixture above cannot show, through the real binary.
+///
+/// Six markers are reached and three stop, which is the property: a guard the
+/// program evaluates is what decides, so the ones it declines cost the test and
+/// print nothing at all.
+#[test]
+fn a_guarded_breakpoint_stops_only_on_the_passes_it_admits() {
+    let (code, stdout, stderr) = run_fixture("breakpoint_guarded.px");
+    assert_eq!(code, 0, "a stop is not a failure\nstderr: {stderr}");
+    assert_eq!(stdout.trim(), "20", "the loop ran every pass regardless");
+    assert_eq!(
+        stderr.matches("stop: breakpoint").count(),
+        3,
+        "three of the six markers reached admitted a stop: {stderr}"
+    );
+    // The standalone marker's stop is the first, and it is *before* the line
+    // under it has run: `n` is 7 and the total is still what the previous pass
+    // left.
+    let first = stderr
+        .split("stop: breakpoint")
+        .nth(1)
+        .expect("a first stop");
+    assert!(
+        first.contains(":bp n == 7"),
+        "the marked line is the standalone marker's: {first}"
+    );
+    assert!(
+        first.contains("total: Int = 4") && first.contains("n: Int = 7"),
+        "the guard named the pass and the stop is before the add: {first}"
+    );
+    // …and the guard rode along with the line, so the caret covers it.
+    assert!(
+        stderr.contains("total > 10"),
+        "the trailing marker's guard is quoted too: {stderr}"
+    );
+}
+
 /// `--debug=never` makes every marker inert without touching the source.
 #[test]
 fn debug_never_makes_a_breakpoint_inert() {

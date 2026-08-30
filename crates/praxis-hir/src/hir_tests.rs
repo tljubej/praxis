@@ -271,9 +271,10 @@ fn a_breakpoint_marker_lowers_to_a_stop_after_its_statement() {
 
     // The span is the marker's own, so the debugger points at `:bp` and not at
     // the whole statement.
-    let TypedStmt::Breakpoint { span } = entry.body.stmts[1] else {
+    let TypedStmt::Breakpoint(bp) = &entry.body.stmts[1] else {
         panic!("statement 1 is the stop");
     };
+    let span = bp.span;
     assert_eq!(&"var a = 1 :bp"[span.0 as usize..span.1 as usize], ":bp");
 
     // A file's top-level statements have a synthesized `Unit` tail, so a marker
@@ -281,7 +282,7 @@ fn a_breakpoint_marker_lowers_to_a_stop_after_its_statement() {
     let (_, module) = test_util::analyze_and_lower("out(1) :bp");
     let entry = test_util::entry_fn(&module);
     assert!(
-        entry.body.tail_bp.is_none(),
+        entry.body.tail_bps.is_empty(),
         "the entry tail is synthesized"
     );
     assert!(matches!(
@@ -295,7 +296,7 @@ fn a_breakpoint_marker_lowers_to_a_stop_after_its_statement() {
     let (_, module) =
         test_util::analyze_and_lower("fn f() -> Int {\n  var m = 1\n  m + 1 :bp\n}\nout(f())");
     let f = test_util::fn_named(&module, "f");
-    assert!(f.body.tail_bp.is_some(), "the marker rides the block");
+    assert_eq!(f.body.tail_bps.len(), 1, "the marker rides the block");
     assert!(
         matches!(f.body.tail, TypedExpr::Bin { .. }),
         "the tail is `m + 1`"
@@ -311,7 +312,7 @@ fn a_breakpoint_marker_lowers_to_a_stop_after_its_statement() {
     // An unmarked program has neither.
     let (_, module) = test_util::analyze_and_lower("var a = 1\nout(a)");
     let entry = test_util::entry_fn(&module);
-    assert!(entry.body.tail_bp.is_none());
+    assert!(entry.body.tail_bps.is_empty());
     assert!(
         !entry
             .body
@@ -336,7 +337,7 @@ fn a_demoted_tails_marker_is_demoted_with_it() {
         test_util::analyze_and_lower("fn f() {\n  out(1) :bp\n  var a = 2\n  out(a)\n}\nf()");
     let f = test_util::fn_named(&module, "f");
     assert!(
-        f.body.tail_bp.is_none(),
+        f.body.tail_bps.is_empty(),
         "the marker did not stay on the block"
     );
     let kinds: Vec<&str> = f
@@ -354,5 +355,197 @@ fn a_demoted_tails_marker_is_demoted_with_it() {
         kinds,
         ["expr", "bp", "var"],
         "the stop stayed immediately after `out(1)`"
+    );
+}
+
+/// A `:bp` on a line of its own stops **where it stands**, which is the half of
+/// §9.8 a trailing marker cannot spell: before a statement rather than after
+/// one, including before the first statement in a block.
+#[test]
+fn a_standalone_marker_stops_where_it_stands() {
+    use crate::TypedStmt;
+
+    let kinds = |src: &str| -> Vec<&'static str> {
+        let (_, module) = test_util::analyze_and_lower(src);
+        let f = test_util::fn_named(&module, "f");
+        f.body
+            .stmts
+            .iter()
+            .map(|s| match s {
+                TypedStmt::Var { .. } => "var",
+                TypedStmt::Breakpoint(_) => "bp",
+                TypedStmt::Expr(_) => "expr",
+                _ => "other",
+            })
+            .collect()
+    };
+
+    // At the head of a block the stop is first, so the frame it shows is the one
+    // *before* the block's first statement ran.
+    assert_eq!(
+        kinds("fn f() {\n  :bp\n  var a = 1\n  out(a)\n}\nf()"),
+        ["bp", "var"],
+        "the stop is before the `var`; `out(a)` is the tail"
+    );
+    // …and between two statements it is between them.
+    assert_eq!(
+        kinds("fn f() {\n  var a = 1\n  :bp\n  var b = 2\n  out(a + b)\n}\nf()"),
+        ["var", "bp", "var"],
+    );
+
+    // At the top level it is a statement of the entry point, in the order it was
+    // written.
+    let (_, module) = test_util::analyze_and_lower(
+        ":bp
+var a = 1
+out(a)",
+    );
+    let entry = test_util::entry_fn(&module);
+    assert!(
+        matches!(entry.body.stmts.first(), Some(TypedStmt::Breakpoint(_))),
+        "the file's first statement is the stop"
+    );
+}
+
+/// A standalone marker under a block's trailing expression stops **after** the
+/// tail — source order says so — and rides the block for the reason a trailing
+/// marker on the tail does: the tail is the block's value, and a stop must not
+/// turn it into `Unit`.
+///
+/// This is the case a marker on a blank line creates that a trailing one cannot,
+/// and it is the one where "a marker never changes what a block computes" would
+/// otherwise stop being true.
+#[test]
+fn a_standalone_marker_after_a_tail_rides_the_tail() {
+    use crate::{TypedExpr, TypedStmt};
+
+    let (_, module) = test_util::analyze_and_lower(
+        "fn f() -> Int {
+  var m = 1
+  m + 1
+  :bp
+}
+out(f())",
+    );
+    let f = test_util::fn_named(&module, "f");
+    assert_eq!(f.body.tail_bps.len(), 1, "the stop rides the block");
+    assert!(
+        matches!(f.body.tail, TypedExpr::Bin { .. }),
+        "the tail is still `m + 1`"
+    );
+    assert!(
+        !f.body
+            .stmts
+            .iter()
+            .any(|s| matches!(s, TypedStmt::Breakpoint(_))),
+        "the tail was not demoted to make room for the stop"
+    );
+
+    // Both markers name the one point after the tail, and both are kept: a list
+    // rather than an `Option` is what keeps the second from being dropped.
+    let (_, module) = test_util::analyze_and_lower(
+        "fn f() -> Int {
+  var m = 1
+  m + 1 :bp
+  :bp
+}
+out(f())",
+    );
+    let f = test_util::fn_named(&module, "f");
+    assert_eq!(f.body.tail_bps.len(), 2, "two markers, two stops");
+
+    // A tail that turns out not to be one takes every marker down with it, the
+    // standalone one included.
+    let (_, module) = test_util::analyze_and_lower(
+        "fn f() {
+  out(1)
+  :bp
+  var a = 2
+  out(a)
+}
+f()",
+    );
+    let f = test_util::fn_named(&module, "f");
+    assert!(f.body.tail_bps.is_empty(), "the marker was demoted with it");
+    let kinds: Vec<&str> = f
+        .body
+        .stmts
+        .iter()
+        .map(|s| match s {
+            TypedStmt::Expr(_) => "expr",
+            TypedStmt::Var { .. } => "var",
+            TypedStmt::Breakpoint(_) => "bp",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        ["expr", "bp", "var"],
+        "the stop stayed immediately after `out(1)`"
+    );
+}
+
+/// `:bp COND` carries its condition as the program's own expression, in both of
+/// the marker's positions — and the condition is `Bool`, which is the only thing
+/// there is to type about a stop.
+#[test]
+fn a_conditional_marker_carries_its_condition() {
+    use crate::{TypedExpr, TypedStmt};
+
+    // A trailing marker's condition names what the statement just bound, which
+    // is the whole reason the stop is *after* the statement.
+    let (_, module) = test_util::analyze_and_lower(
+        "var a = 1 :bp a > 0
+out(a)",
+    );
+    let entry = test_util::entry_fn(&module);
+    let TypedStmt::Breakpoint(bp) = &entry.body.stmts[1] else {
+        panic!("statement 1 is the stop");
+    };
+    assert!(
+        matches!(bp.cond, Some(TypedExpr::Bin { .. })),
+        "the guard is the `a > 0` the source wrote"
+    );
+
+    // A standalone marker's is the same expression in the same scope.
+    let (_, module) = test_util::analyze_and_lower(
+        "var a = 1
+:bp a > 0
+out(a)",
+    );
+    let entry = test_util::entry_fn(&module);
+    assert!(
+        matches!(
+            &entry.body.stmts[1],
+            TypedStmt::Breakpoint(bp) if bp.cond.is_some()
+        ),
+        "a standalone marker takes a guard too"
+    );
+
+    // An unconditional marker has none — a stop that always stops is the absence
+    // of a condition and not a `true` synthesized for it.
+    let (_, module) = test_util::analyze_and_lower(
+        "var a = 1 :bp
+out(a)",
+    );
+    let entry = test_util::entry_fn(&module);
+    assert!(matches!(
+        &entry.body.stmts[1],
+        TypedStmt::Breakpoint(bp) if bp.cond.is_none()
+    ));
+
+    // A condition that is not `Bool` is a `Y001` at the condition, exactly as an
+    // `if`'s is. There is no truthiness to fall back on.
+    let (analysis, _) = test_util::analyze_and_lower(
+        "var a = 1 :bp a
+out(a)",
+    );
+    assert!(
+        analysis
+            .diagnostics
+            .iter()
+            .any(|d| d.message().contains("expected Bool")),
+        "a non-Bool guard reports: {:?}",
+        analysis.diagnostics
     );
 }

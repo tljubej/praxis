@@ -446,6 +446,12 @@ impl Resolver {
     // --- pass 2: top-level statements --------------------------------------
 
     fn resolve_top_stmt(&mut self, scope: ScopeId, node: &praxis_syntax::SyntaxNode) {
+        // A `:bp` standing where a statement does (§9.8) is a stop and nothing
+        // else; only its condition has names in it.
+        if let Some(marker) = praxis_ast::Breakpoint::cast(node.clone()) {
+            self.resolve_breakpoint(scope, &marker);
+            return;
+        }
         if let Some(var_) = VarStmt::cast(node.clone()) {
             self.resolve_var(scope, &var_);
         } else if let Some(fn_) = FnItem::cast(node.clone()) {
@@ -467,6 +473,20 @@ impl Resolver {
             && let Some(e) = expr.expr()
         {
             self.resolve_expr(scope, &e);
+        }
+        // The trailing marker's condition resolves **after** the statement it
+        // marks, in the same scope, which is the order the stop happens in:
+        // `var d = dist(p) :bp d > 100` names the binding the `var` just made.
+        if let Some(marker) = praxis_ast::breakpoint_marker(node) {
+            self.resolve_breakpoint(scope, &marker);
+        }
+    }
+
+    /// A `:bp` marker's condition, in the scope the marker stands in. The marker
+    /// itself binds nothing and reads nothing, so this is the whole of it.
+    fn resolve_breakpoint(&mut self, scope: ScopeId, marker: &praxis_ast::Breakpoint) {
+        if let Some(cond) = marker.cond() {
+            self.resolve_expr(scope, &cond);
         }
     }
 

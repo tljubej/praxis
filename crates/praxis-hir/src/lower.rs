@@ -120,20 +120,47 @@ pub struct TypedBlock {
     pub tail: TypedExpr,
     /// The block's value type (the tail's type, or Unit).
     pub ty: Type,
-    /// The span of a `:bp` marker on the **trailing expression** (§9.8), if it
-    /// carries one.
+    /// The `:bp` markers that stop **after the trailing expression** (§9.8), in
+    /// source order.
     ///
     /// A field here rather than a [`TypedStmt::Breakpoint`] after the tail,
     /// because there is no "after the tail" in a block: the tail *is* the
     /// block's value, and demoting it to a statement so a marker could follow it
     /// would throw that value away. The stop still happens where the marker says
     /// — the tail is evaluated, then the program stops, then the block yields
-    /// what the tail produced.
+    /// what the tail produced. **A marker never changes what a block computes**,
+    /// and this field is what makes that true of every position a marker can be
+    /// written in.
+    ///
+    /// A list rather than one, because two markers can name this one point: the
+    /// tail's own trailing marker and a standalone `:bp` on the line below it
+    /// are both "after the tail", and dropping either would be a stop the source
+    /// asked for and did not get.
     ///
     /// A file's top-level statements never reach this: their entry point's tail
     /// is a synthesized `Unit` literal, so a `:bp` on the last line of a file is
     /// a [`TypedStmt::Breakpoint`] like every other one.
-    pub tail_bp: Option<(u32, u32)>,
+    pub tail_bps: Vec<TypedBreakpoint>,
+}
+
+/// One `:bp` marker's stop (§9.8): where it is, and what gates it.
+///
+/// The same shape wherever a marker can stand — after a statement, on a line of
+/// its own, or after a block's tail — so the three positions differ in *where
+/// the stop happens* and in nothing else.
+#[derive(Clone, Debug)]
+pub struct TypedBreakpoint {
+    /// The marker's own source span `[start, end)`, which is the line the
+    /// debugger says the program stopped on.
+    pub span: (u32, u32),
+    /// `:bp COND` — the `Bool` guard, or `None` for a marker that always stops.
+    ///
+    /// **The program's own expression, compiled into the program**, evaluated at
+    /// the point of the stop and in the scope the marker stands in. It cannot be
+    /// anything else: a condition the *debugger* evaluated would have to run
+    /// code over frames the program is still in the middle of, which is the
+    /// same thing that rules `p EXPR` out at a stop (ADR-150 decision 6).
+    pub cond: Option<TypedExpr>,
 }
 
 /// A statement. Every variant carries its source `span` `[start, end)` (byte
@@ -198,7 +225,7 @@ pub enum TypedStmt {
     },
     /// A bare expression evaluated for effect.
     Expr(TypedExpr),
-    /// A `:bp` marker's stop (§9.8), carrying the marker's own span.
+    /// A `:bp` marker's stop (§9.8).
     ///
     /// **Its own statement, placed after the one it marks**, rather than a flag
     /// on each of the five variants above. That is what makes "the program stops
@@ -208,7 +235,12 @@ pub enum TypedStmt {
     /// before or after the binding is stored, and the answer that makes the
     /// marker useful (after, so `locals` shows the value it just bound) is the
     /// one an ordering already states.
-    Breakpoint { span: (u32, u32) },
+    ///
+    /// A marker written on a line of its own is the same statement, and being
+    /// one is what lets it stand where no statement precedes it — the top of a
+    /// block, or a blank line between two others. The ordering says where the
+    /// stop is in that case too, and it says it without a second rule.
+    Breakpoint(TypedBreakpoint),
 }
 
 /// The assignment operators.
@@ -959,13 +991,21 @@ pub fn lower(
         if EnumItem::cast(node.clone()).is_some() {
             // No codegen for the declaration itself.
         }
+        // A `:bp` on a line of its own is a stop in the entry point, standing
+        // where it was written. The file's tail is synthesized, so there is no
+        // pending-tail question here for it to answer.
+        if let Some(marker) = praxis_ast::Breakpoint::cast(node.clone()) {
+            let bp = l.lower_breakpoint(&marker);
+            entry_stmts.push(TypedStmt::Breakpoint(bp));
+            continue;
+        }
         // A top-level `var`/`expr`/`assign` **executes**: it goes into the entry
         // point, in the order it is written.
         if is_top_level_stmt(&node) {
-            let bp = l.breakpoint_span(&node);
+            let bp = l.trailing_breakpoint(&node);
             if let Some(stmt) = l.lower_stmt(&node) {
                 entry_stmts.push(stmt);
-                Lowerer::push_breakpoint(&mut entry_stmts, bp);
+                entry_stmts.extend(bp.map(TypedStmt::Breakpoint));
             }
         }
     }
@@ -999,7 +1039,7 @@ pub fn lower(
                 // The tail is synthesized, so no marker can be on it — a `:bp`
                 // on the file's last line marks that *statement*, which is
                 // already in `entry_stmts`.
-                tail_bp: None,
+                tail_bps: Vec::new(),
             },
             fn_type,
             span,
@@ -1289,13 +1329,28 @@ impl<'a> Lowerer<'a> {
     fn lower_block(&mut self, block: &BlockExpr) -> Option<TypedBlock> {
         let mut stmts = Vec::new();
         let mut tail: Option<TypedExpr> = None;
-        // The `:bp` marker on whatever `tail` currently holds. It travels with
-        // the pending tail rather than being read again later, because a demoted
-        // tail becomes an ordinary statement and its marker has to be demoted
-        // with it — the marker belongs to the statement, not to the position.
-        let mut tail_bp: Option<(u32, u32)> = None;
+        // The `:bp` markers that stop after whatever `tail` currently holds.
+        // They travel with the pending tail rather than being read again later,
+        // because a demoted tail becomes an ordinary statement and its markers
+        // have to be demoted with it — a marker belongs to the statement, not to
+        // the position.
+        let mut tail_bps: Vec<TypedBreakpoint> = Vec::new();
         for child in block.stmts() {
-            let bp = self.breakpoint_span(&child);
+            // A `:bp` on a line of its own marks the point it stands at. With a
+            // tail pending, that point is *after* the tail — source order says
+            // so — which is the one `tail_bps` names, and going through it is
+            // what keeps the marker from demoting the tail and turning the
+            // block's value into Unit.
+            if let Some(marker) = praxis_ast::Breakpoint::cast(child.clone()) {
+                let bp = self.lower_breakpoint(&marker);
+                if tail.is_some() {
+                    tail_bps.push(bp);
+                } else {
+                    stmts.push(TypedStmt::Breakpoint(bp));
+                }
+                continue;
+            }
+            let bp = self.trailing_breakpoint(&child);
             // A trailing ExprStmt is the block's value. But earlier ExprStmts
             // are effect statements — only the *last* one is the tail. So when a
             // new ExprStmt appears, the previously-recorded tail becomes an
@@ -1305,10 +1360,10 @@ impl<'a> Lowerer<'a> {
             {
                 if let Some(prev) = tail.take() {
                     stmts.push(TypedStmt::Expr(prev));
-                    Self::push_breakpoint(&mut stmts, tail_bp.take());
+                    Self::push_breakpoints(&mut stmts, &mut tail_bps);
                 }
                 tail = Some(self.lower_expr(&e));
-                tail_bp = bp;
+                tail_bps.extend(bp);
                 continue;
             }
             // A non-ExprStmt (var/assign) after a pending tail demotes the
@@ -1317,11 +1372,11 @@ impl<'a> Lowerer<'a> {
             // order: `{ v.push(i); i = i + 1 }` must push *before* incrementing.
             if let Some(prev) = tail.take() {
                 stmts.push(TypedStmt::Expr(prev));
-                Self::push_breakpoint(&mut stmts, tail_bp.take());
+                Self::push_breakpoints(&mut stmts, &mut tail_bps);
             }
             if let Some(s) = self.lower_stmt(&child) {
                 stmts.push(s);
-                Self::push_breakpoint(&mut stmts, bp);
+                stmts.extend(bp.map(TypedStmt::Breakpoint));
             }
         }
         // A block whose last child is a statement has no value of its own, so
@@ -1340,29 +1395,41 @@ impl<'a> Lowerer<'a> {
         // right outcome for a slot no program text asked for.
         // A synthesized tail is not a statement the user wrote, so a marker that
         // was pending against a *real* tail cannot survive into it — but there
-        // is no such case: `tail_bp` is only ever `Some` while `tail` is, and
-        // both are taken together above.
-        let tail_bp = tail.as_ref().and(tail_bp);
+        // is no such case: `tail_bps` is only ever non-empty while `tail` is,
+        // and both are taken together above.
+        if tail.is_none() {
+            tail_bps.clear();
+        }
         let tail = tail.unwrap_or_else(|| self.error_expr());
         let ty = expr_ty(&tail);
         Some(TypedBlock {
             stmts,
             tail,
             ty,
-            tail_bp,
+            tail_bps,
         })
     }
 
-    /// The span of the `:bp` marker on statement node `stmt`, if it has one.
-    fn breakpoint_span(&self, stmt: &SyntaxNode) -> Option<(u32, u32)> {
-        praxis_ast::breakpoint_marker(stmt).map(|m| self.node_span(m.syntax()))
+    /// The `:bp` marker statement node `stmt` **ends with**, lowered, if it has
+    /// one. A marker standing on its own is not this — it is a statement, and
+    /// [`lower_block`](Self::lower_block) reads it as one.
+    fn trailing_breakpoint(&mut self, stmt: &SyntaxNode) -> Option<TypedBreakpoint> {
+        let marker = praxis_ast::breakpoint_marker(stmt)?;
+        Some(self.lower_breakpoint(&marker))
     }
 
-    /// Append the stop a `:bp` marker asks for, after the statement it marks.
-    fn push_breakpoint(stmts: &mut Vec<TypedStmt>, span: Option<(u32, u32)>) {
-        if let Some(span) = span {
-            stmts.push(TypedStmt::Breakpoint { span });
+    /// One `:bp` marker: its span, and its condition if it has one.
+    fn lower_breakpoint(&mut self, marker: &praxis_ast::Breakpoint) -> TypedBreakpoint {
+        TypedBreakpoint {
+            span: self.node_span(marker.syntax()),
+            cond: marker.cond().map(|c| self.lower_expr(&c)),
         }
+    }
+
+    /// Append the stops a demoted tail's markers asked for, after the statement
+    /// it has become.
+    fn push_breakpoints(stmts: &mut Vec<TypedStmt>, bps: &mut Vec<TypedBreakpoint>) {
+        stmts.extend(bps.drain(..).map(TypedStmt::Breakpoint));
     }
 
     fn lower_stmt(&mut self, node: &SyntaxNode) -> Option<TypedStmt> {
@@ -1613,7 +1680,7 @@ impl<'a> Lowerer<'a> {
                     stmts: Vec::new(),
                     tail,
                     ty,
-                    tail_bp: None,
+                    tail_bps: Vec::new(),
                 }
             }
             None => self.unit_block(span),
@@ -1791,7 +1858,7 @@ impl<'a> Lowerer<'a> {
                 ty,
                 // The wrapper is the compiler's; the marker, if the body had
                 // one, stayed on the block this now wraps.
-                tail_bp: None,
+                tail_bps: Vec::new(),
             };
         }
         block
@@ -2126,7 +2193,7 @@ impl<'a> Lowerer<'a> {
                     stmts: Vec::new(),
                     tail: inner,
                     ty,
-                    tail_bp: None,
+                    tail_bps: Vec::new(),
                 })
             }
         }
@@ -2577,7 +2644,7 @@ impl<'a> Lowerer<'a> {
                 span,
             },
             ty: self.unit,
-            tail_bp: None,
+            tail_bps: Vec::new(),
         }
     }
 
@@ -2947,9 +3014,10 @@ pub fn stmt_exprs(s: &TypedStmt) -> impl Iterator<Item = &TypedExpr> {
             out.push(value);
         }
         TypedStmt::Expr(e) => out.push(e),
-        // A stop is a program *point*, not a computation: nothing is evaluated
-        // there, so there is no sub-expression for a walk to reach.
-        TypedStmt::Breakpoint { .. } => {}
+        // A stop is a program *point*, not a computation — except for the one
+        // expression a conditional marker does evaluate there, which is the
+        // program's own code and has to be walked like any other.
+        TypedStmt::Breakpoint(bp) => out.extend(bp.cond.as_ref()),
     }
     out.into_iter()
 }
@@ -2978,11 +3046,29 @@ pub fn stmt_exprs_mut(s: &mut TypedStmt) -> impl Iterator<Item = &mut TypedExpr>
             out.push(value);
         }
         TypedStmt::Expr(e) => out.push(e),
-        // A stop is a program *point*, not a computation: nothing is evaluated
-        // there, so there is no sub-expression for a walk to reach.
-        TypedStmt::Breakpoint { .. } => {}
+        // A stop is a program *point*, not a computation — except for the one
+        // expression a conditional marker does evaluate there, which is the
+        // program's own code and has to be walked like any other.
+        TypedStmt::Breakpoint(bp) => out.extend(bp.cond.as_mut()),
     }
     out.into_iter()
+}
+
+/// Every expression a block's **tail markers** evaluate — the conditions on the
+/// `:bp` markers in [`TypedBlock::tail_bps`], in source order.
+///
+/// [`stmt_exprs`]'s reason at the one position that is not a statement: a block
+/// walk that reads `stmts` and `tail` and stops there would silently skip the
+/// code a conditional marker on the tail runs, and every such walk (call
+/// retargeting, type specialization, closure collection, the debugger's purity
+/// gate) would have to remember the field by hand.
+pub fn tail_breakpoint_exprs(b: &TypedBlock) -> impl Iterator<Item = &TypedExpr> {
+    b.tail_bps.iter().filter_map(|bp| bp.cond.as_ref())
+}
+
+/// [`tail_breakpoint_exprs`], mutably.
+pub fn tail_breakpoint_exprs_mut(b: &mut TypedBlock) -> impl Iterator<Item = &mut TypedExpr> {
+    b.tail_bps.iter_mut().filter_map(|bp| bp.cond.as_mut())
 }
 
 /// The source span `[start, end)` (byte offsets) carried by a typed statement.
@@ -2992,8 +3078,8 @@ pub fn stmt_span(s: &TypedStmt) -> (u32, u32) {
         TypedStmt::Var { span, .. }
         | TypedStmt::Assign { span, .. }
         | TypedStmt::IndexAssign { span, .. }
-        | TypedStmt::FieldAssign { span, .. }
-        | TypedStmt::Breakpoint { span } => *span,
+        | TypedStmt::FieldAssign { span, .. } => *span,
+        TypedStmt::Breakpoint(bp) => bp.span,
         TypedStmt::Expr(e) => expr_span(e),
     }
 }

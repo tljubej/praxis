@@ -193,6 +193,12 @@ fn collect_closures_block(block: &TypedBlock, out: &mut Vec<LiftedClosure>) {
         collect_closures_stmt(stmt, out);
     }
     collect_closures_expr(&block.tail, out);
+    // A `:bp COND` on the tail can hold a closure literal like any expression —
+    // `:bp xs.any(|x| x > 3)` — and one this walk missed would be a synthetic
+    // function nothing ever emitted.
+    for e in praxis_hir::tail_breakpoint_exprs(block) {
+        collect_closures_expr(e, out);
+    }
 }
 
 fn collect_closures_stmt(stmt: &TypedStmt, out: &mut Vec<LiftedClosure>) {
@@ -254,6 +260,9 @@ fn collect_fn_values_block(block: &TypedBlock, out: &mut Vec<FnValueAdapter>) {
         }
     }
     collect_fn_values_expr(&block.tail, out);
+    for e in praxis_hir::tail_breakpoint_exprs(block) {
+        collect_fn_values_expr(e, out);
+    }
 }
 
 fn collect_fn_values_expr(e: &TypedExpr, out: &mut Vec<FnValueAdapter>) {
@@ -811,10 +820,43 @@ fn lower_block_body(b: &mut Builder<'_>, block: &praxis_hir::TypedBlock) -> Loca
     // statement list follows, applied to the one position that is not a
     // statement. `value` is already computed, so the block's value is unchanged
     // by the stop.
-    if let Some(span) = block.tail_bp {
-        b.push(Inst::Breakpoint { span });
+    for bp in &block.tail_bps {
+        lower_breakpoint(b, bp);
     }
     value
+}
+
+/// A `:bp` marker's stop (§9.8): the call, and the branch a condition puts in
+/// front of it.
+///
+/// An unconditional marker is one bare call and nothing else — [`Inst::Breakpoint`]
+/// says why it needs nothing around it. `:bp COND` is that call under an `if`,
+/// and it is lowered here rather than desugared in HIR because the condition is
+/// evaluated *at the stop*: the same block the marked statement finished in, so
+/// the frame the condition reads is the frame the handler would be given.
+///
+/// The condition is the program's own code, so whatever it needs — a fault check
+/// after an arithmetic operator, a root spill around a call — comes from
+/// lowering that code and not from the marker. What the marker itself costs does
+/// not change: the stop is still one call, on the one path that reaches it.
+fn lower_breakpoint(b: &mut Builder<'_>, bp: &praxis_hir::TypedBreakpoint) {
+    let Some(cond) = &bp.cond else {
+        b.push(Inst::Breakpoint { span: bp.span });
+        return;
+    };
+    let cond_gc = lower_expr_gc(b, cond);
+    let cond_scalar = lower_extract_scalar(b, cond_gc, ScalarKind::Bool);
+    let stop = b.func.new_block();
+    let join = b.func.new_block();
+    b.branch(cond_scalar, stop, join);
+
+    b.cur = stop;
+    b.push(Inst::Breakpoint { span: bp.span });
+    b.jump(join);
+
+    // The program continues from the join however the condition went, which is
+    // what makes a false condition cost the test and nothing else.
+    b.cur = join;
 }
 
 /// How the debugger should classify a parameter's slot: a binding the
@@ -1050,7 +1092,7 @@ fn lower_stmt(b: &mut Builder<'_>, stmt: &TypedStmt) {
         // branches: `if c { … } :bp` lowers its arms into their own blocks and
         // leaves the cursor on the join, so the stop is reached however the `if`
         // went, and exactly once.
-        TypedStmt::Breakpoint { span } => b.push(Inst::Breakpoint { span: *span }),
+        TypedStmt::Breakpoint(bp) => lower_breakpoint(b, bp),
     }
 }
 
@@ -5598,6 +5640,98 @@ mod tests {
             .filter(|i| matches!(i, Inst::Breakpoint { .. }))
             .count();
         assert_eq!(total, 1, "the stop is on the join, not in each arm");
+    }
+
+    /// `:bp COND` is the same bare call with a **branch in front of it**, so a
+    /// pass the condition rejects costs the test and nothing else.
+    ///
+    /// The stop is still one instruction and still carries no slot set — the
+    /// condition is the program's own code, and whatever *it* needs comes from
+    /// lowering it and not from the marker. What the branch buys is the block
+    /// the call sits alone in, which is the block a false condition skips.
+    #[test]
+    fn a_conditional_breakpoint_is_the_bare_call_under_a_branch() {
+        let lowered = lower_src_to_mir(
+            "var a = 1 :bp a > 0
+out(a)",
+        );
+        let entry = lowered.entry();
+
+        // Still one stop, and still carrying neither slot set.
+        let stops: Vec<(usize, usize)> = entry
+            .blocks
+            .iter()
+            .enumerate()
+            .flat_map(|(bi, b)| {
+                b.insts
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, i)| matches!(i, Inst::Breakpoint { .. }))
+                    .map(move |(ii, _)| (bi, ii))
+            })
+            .collect();
+        assert_eq!(stops.len(), 1, "one marker, one instruction");
+        let (block, idx) = stops[0];
+        let (roots, debug) = crate::annot::slot_sets(&entry.blocks[block].insts[idx]);
+        assert!(
+            roots.is_none(),
+            "a guarded stop is not a GC safepoint either"
+        );
+        assert!(debug.is_none());
+
+        // The block holding it is a branch's `then` target, and the branch's two
+        // arms differ — which is the whole of "only when the condition holds".
+        let arms: Vec<(BlockId, BlockId)> = entry
+            .blocks
+            .iter()
+            .filter_map(|b| match b.term {
+                Terminator::Branch {
+                    then_block,
+                    else_block,
+                    ..
+                } => Some((then_block, else_block)),
+                _ => None,
+            })
+            .collect();
+        let guard = arms
+            .iter()
+            .find(|(then_block, _)| then_block.0 as usize == block)
+            .expect("the stop's block is a branch target");
+        assert_ne!(guard.0, guard.1, "the false arm skips the stop");
+
+        // Both arms arrive at the same place: a marker changes what the program
+        // *shows*, never where it goes.
+        assert!(
+            matches!(
+                entry.blocks[block].term,
+                Terminator::Jump { target } if target == guard.1
+            ),
+            "the stop falls through to the arm that skipped it"
+        );
+
+        // An unconditional marker keeps the shape it had: no branch is added for
+        // a stop that always stops.
+        let plain = lower_src_to_mir(
+            "var a = 1 :bp
+out(a)",
+        );
+        let branches = |f: &Function| {
+            f.blocks
+                .iter()
+                .filter(|b| matches!(b.term, Terminator::Branch { .. }))
+                .count()
+        };
+        assert_eq!(
+            branches(plain.entry()),
+            branches(
+                lower_src_to_mir(
+                    "var a = 1
+out(a)"
+                )
+                .entry()
+            ),
+            "an unconditional marker adds no branch"
+        );
     }
 
     /// A `for` binding's slot and the item it holds carry the iterator's element

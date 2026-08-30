@@ -244,6 +244,10 @@ fn rewrite_block(block: &mut TypedBlock, pass: &mut MonoPass<'_>) {
         rewrite_stmt(stmt, pass);
     }
     rewrite_expr(&mut block.tail, pass);
+    // A `:bp COND` on the tail runs the program's own code, calls included.
+    for e in crate::lower::tail_breakpoint_exprs_mut(block) {
+        rewrite_expr(e, pass);
+    }
 }
 
 fn rewrite_stmt(stmt: &mut TypedStmt, pass: &mut MonoPass<'_>) {
@@ -338,6 +342,11 @@ fn resolve_block(db: &mut TypeDb, binders: &[VarId], args: &[Type], block: &mut 
         resolve_stmt(db, binders, args, stmt);
     }
     resolve_expr(db, binders, args, &mut block.tail);
+    // A `:bp COND` on the tail is an expression in this function's body like any
+    // other, so its types specialize with the clone's.
+    for e in crate::lower::tail_breakpoint_exprs_mut(block) {
+        resolve_expr(db, binders, args, e);
+    }
     block.ty = specialize_type(db, binders, args, block.ty);
 }
 
@@ -351,7 +360,7 @@ fn resolve_stmt(db: &mut TypeDb, binders: &[VarId], args: &[Type], stmt: &mut Ty
         TypedStmt::Assign { .. }
         | TypedStmt::IndexAssign { .. }
         | TypedStmt::FieldAssign { .. }
-        | TypedStmt::Breakpoint { .. }
+        | TypedStmt::Breakpoint(_)
         | TypedStmt::Expr(_) => {}
     }
     // …and the sub-expressions, from `stmt_exprs_mut`'s list rather than by hand.

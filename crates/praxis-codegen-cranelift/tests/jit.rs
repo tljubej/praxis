@@ -10935,3 +10935,118 @@ fn main() -> Int {
         seen[0].locals
     );
 }
+
+/// §9.8: `:bp COND` stops **only on the passes its condition admits**, and the
+/// program's value is the same either way.
+///
+/// The condition is the program's own code, compiled where the marker stands, so
+/// this is the end-to-end statement the MIR shape cannot make: the guard reads
+/// the loop variable a generated store wrote, on the pass it wrote it.
+#[test]
+fn a_conditional_marker_stops_only_when_its_condition_holds() {
+    let src = "\
+fn main() -> Int {
+  var total = 0
+  for n in [4, 7, 9] {
+    total = total + n :bp n == 7
+  }
+  total
+}
+";
+    let _ = stops::take();
+    praxis_runtime::install_breakpoint_handler(keep_going);
+    let (rt, result) = run_main(src);
+    praxis_runtime::clear_breakpoint_handler();
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 20, "the loop ran every pass");
+
+    let seen = stops::take();
+    assert_eq!(seen.len(), 1, "three passes, one stop");
+    assert_eq!(seen[0].hits, 1, "the count is of stops, not of passes");
+    assert!(
+        seen[0].locals.contains(&"n = 7".to_string()),
+        "the pass that stopped is the one the guard named: {:?}",
+        seen[0].locals
+    );
+    // …and the state is that pass's, so the guard did not shift the stop.
+    assert!(
+        seen[0].locals.contains(&"total = 11".to_string()),
+        "{:?}",
+        seen[0].locals
+    );
+
+    // A guard no pass satisfies is a marker that never fires, and the program is
+    // unchanged by it.
+    praxis_runtime::install_breakpoint_handler(keep_going);
+    let (rt, result) = run_main(&src.replace(":bp n == 7", ":bp n > 100"));
+    praxis_runtime::clear_breakpoint_handler();
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 20);
+    assert!(stops::take().is_empty(), "no pass satisfied the guard");
+}
+
+/// A marker on a **line of its own** stops before the statement under it — the
+/// half of §9.8 a trailing marker cannot spell — and one under a block's tail
+/// still leaves the block's value alone.
+#[test]
+fn a_marker_on_its_own_line_stops_where_it_stands() {
+    let src = "\
+fn grow(seed: Int) -> Int {
+  :bp
+  var doubled = seed * 2
+  doubled + 1
+}
+fn main() -> Int {
+  grow(20)
+}
+";
+    let _ = stops::take();
+    praxis_runtime::install_breakpoint_handler(keep_going);
+    let (rt, result) = run_main(src);
+    praxis_runtime::clear_breakpoint_handler();
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 41, "the program ran to its own answer");
+
+    let seen = stops::take();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(
+        &src[seen[0].span.0 as usize..seen[0].span.1 as usize],
+        ":bp",
+        "the span is the marker's own line"
+    );
+    assert_eq!(seen[0].frames, ["grow", "main"]);
+    assert!(
+        seen[0].locals.contains(&"seed = 20".to_string()),
+        "the parameter is bound: {:?}",
+        seen[0].locals
+    );
+    // The stop is *before* the `var`, which is what standing on the line above
+    // it means — so the binding's slot is there and has nothing in it yet. That
+    // is the observable difference from the trailing marker on the same `var`,
+    // which shows `doubled = 40`.
+    assert!(
+        seen[0].locals.contains(&"doubled = <none>".to_string()),
+        "the marked line had not run: {:?}",
+        seen[0].locals
+    );
+
+    // Under a tail, the stop is after the tail and the block still yields it.
+    let src = "\
+fn twice(n: Int) -> Int {
+  var m = n
+  m + m
+  :bp
+}
+fn main() -> Int {
+  twice(21)
+}
+";
+    praxis_runtime::install_breakpoint_handler(keep_going);
+    let (rt, result) = run_main(src);
+    praxis_runtime::clear_breakpoint_handler();
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 42, "the tail is still the block's value");
+    let seen = stops::take();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].frames, ["twice", "main"]);
+}

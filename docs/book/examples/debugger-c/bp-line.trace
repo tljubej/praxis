@@ -1,0 +1,19 @@
+stop: breakpoint
+grow:
+  <debug>:4:5
+  4 |     :bp
+    |     ^^^
+
+Backtrace:
+#0   grow
+#1   <entry>
+
+  locals:
+    seed: Int = 20
+    doubled: Int = <uninit>
+  temps:
+    <tmp#2: Int> @ "2" = <uninit>
+    <tmp#3: Int> @ "seed * 2" = <uninit>
+    <tmp#5: Int> @ "1" = <uninit>
+    <tmp#6: Int> @ "doubled + 1" = <uninit>
+41

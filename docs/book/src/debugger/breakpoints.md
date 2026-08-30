@@ -4,10 +4,12 @@ Everything else in this chapter starts with a program that has already gone
 wrong. A breakpoint starts with one that has not: you mark a statement, and when
 the program reaches it, it stops and shows you the frame.
 
-The mark is `:bp`, written after a statement:
+The mark is `:bp`, written after a statement — or on a line of its own, and with
+a condition when only some of the times it is reached are interesting:
 
 ```praxis
 var doubled = seed * 2 :bp
+var doubled = seed * 2 :bp doubled > 100
 ```
 
 It is syntax, not a function. There is nothing to import, nothing to call, and
@@ -54,25 +56,158 @@ Backtrace:
 41
 ```
 
-`doubled: Int = 40` is there because the stop is after the `var`. To see the
-state *before* a statement, mark the one above it.
+`doubled: Int = 40` is there because the stop is after the `var`.
 
 The rule holds for every statement form, including a block's trailing
 expression: `m + 1 :bp` stops once `m + 1` has been computed, and the block still
 yields it. What a marker never does is change what the program computes.
 
+## A marker on a line of its own
+
+A `:bp` with no statement in front of it is a marker on *that line*, and the
+program stops there — before the line under it has run. That is how you see the
+state a trailing marker cannot show, and it is what lets you put a breakpoint on
+a blank line, at the top of a block, or under a `fn` you just wrote.
+
+```praxis
+// A marker on a line of its own stops *at* that line — before the statement
+// under it has run, which is the state a trailing marker cannot show.
+fn grow(seed: Int) -> Int {
+    :bp
+    var doubled = seed * 2
+    doubled + 1
+}
+
+out(grow(20))
+```
+
+```console
+$ praxis run bp-line.px
+stop: breakpoint
+grow:
+  <debug>:4:5
+  4 |     :bp
+    |     ^^^
+
+Backtrace:
+#0   grow
+#1   <entry>
+
+  locals:
+    seed: Int = 20
+    doubled: Int = <uninit>
+  temps:
+    <tmp#2: Int> @ "2" = <uninit>
+    <tmp#3: Int> @ "seed * 2" = <uninit>
+    <tmp#5: Int> @ "1" = <uninit>
+    <tmp#6: Int> @ "doubled + 1" = <uninit>
+41
+```
+
+`doubled: Int = <uninit>` is the difference: the parameter is bound, the line
+below has not run, and that is exactly the frame the marker's position asks for.
+Mark the statement above instead and you get the other one.
+
+The one place it reads differently is under a block's **trailing expression**,
+where the stop is after the tail — source order says so, and the block still
+yields what the tail produced. A marker never changes a block's value, in any
+position it can be written in.
+
+## Stopping only when it matters
+
+A marker in a loop that runs a thousand times stops a thousand times, and the
+pass you care about is one of them. Write the condition after the marker and it
+stops only on the passes that satisfy it:
+
+```praxis
+// `:bp COND` stops only on the pass its condition admits — the one you asked
+// about, and not the ones you did not.
+fn tally(xs: Vec[Int]) -> Int {
+    var total = 0
+    for n in xs {
+        total = total + n :bp n < 0
+    }
+    total
+}
+
+out(tally([4, -7, 9]))
+```
+
+```console
+$ praxis run bp-guard.px
+stop: breakpoint
+tally:
+  <debug>:6:27
+  6 |         total = total + n :bp n < 0
+    |                           ^^^^^^^^^
+
+Backtrace:
+#0   tally
+#1   <entry>
+
+  locals:
+    xs: Vec[Int] = [4, -7, 9]
+    total: Int = -3
+    n: Int = -7
+  temps:
+    <tmp#2: Int> @ "0" = 0
+    <tmp#4: Int> = 1
+    <tmp#5: Int> = 3
+    <tmp#6: Int> = -7
+    <tmp#8: Int> @ "total + n" = -3
+    <tmp#9: Int> @ "0" = 0
+    <tmp#10: Bool> @ "n < 0" = true
+    <tmp#11: Unit> = Unit
+    <tmp#12: Unit> @ "for n in xs { total = total + n :bp n < 0 }" = <uninit>
+  …(1 more)
+6
+```
+
+Three passes, one stop. The condition is **an ordinary Praxis expression**, in
+the scope the marker stands in and evaluated at the moment the stop would
+happen — so it sees exactly what the frame would have shown you. `n < 0` above
+reads the loop variable; a condition on a trailing marker reads what the
+statement it marks just bound, because that statement has already run:
+
+```praxis
+var doubled = seed * 2 :bp doubled > 100
+```
+
+The condition must be `Bool`. There is no truthiness in Praxis, so `:bp n` is
+`expected Bool, found Int` and not a stop on every nonzero pass — the same rule
+an `if` follows, and the same message.
+
+A guard goes on either kind of marker, including one on a line of its own:
+
+```praxis
+for row in grid {
+    :bp row.len() == 0
+    process(row)
+}
+```
+
+There is one thing to know about writing them: the condition is *your program's
+code*, compiled where the marker stands. It runs on every pass, whether or not it
+admits a stop. That is what makes it able to see the frame at all — a condition
+the debugger evaluated would have to run code over frames the program is still in
+the middle of, which is the same thing that rules [`p EXPR` out at a
+stop](#what-a-stop-cannot-do). The practical consequence is the one you would
+expect: keep a guard cheap and keep it free of side effects, because a guard that
+pushes to a list is a program that behaves differently with the marker in it.
+
 ## Where you can write it
 
-Anywhere a statement ends: after a `var`, after an assignment, after a bare
-expression, after a block. The `:` and the `bp` must be adjacent — `: bp` with a
-space is not a marker, the same rule [`min=`](../language/collections.md) lives
-under.
+Anywhere a statement ends — after a `var`, after an assignment, after a bare
+expression, after a block — and anywhere a statement can begin. The `:` and the
+`bp` must be adjacent: `: bp` with a space is not a marker, the same rule
+[`min=`](../language/collections.md) lives under.
 
 ```praxis
 var xs = [1, 2, 3] :bp        // after a binding
 xs.push(4) :bp                // after a call statement
 total = total + n :bp         // after an assignment
 counts[key] += 1 :bp          // after a store through a place
+:bp                           // on a line of its own
 ```
 
 A marker is not an expression, so it does not go inside one: `f(x :bp)` does not
@@ -176,7 +311,14 @@ nothing and cannot fault, so the compiler emits no root spill before it and no
 fault check after — a marked statement is the unmarked statement plus a `call`.
 A program with no marker in it emits nothing at all.
 
-That is worth knowing because it means you can leave a marker in a loop that runs
-a million times and, under `--debug never`, pay only the call. What you should
-not do is leave one in and commit it: a marker in a program somebody else runs
-stops *their* program.
+`:bp COND` is that same call with a branch in front of it, so a pass the
+condition declines costs the test and nothing else — plus whatever the condition
+itself is, which is your code and priced like it. `n < 0` is a comparison;
+`xs.contains(target)` is a scan of `xs` on every pass.
+
+That is worth knowing because it means you can leave a bare marker in a loop that
+runs a million times and, under `--debug never`, pay only the call. A guard is
+the exception: `--debug never` disarms the *stop*, not the condition in front of
+it, so the expression still runs a million times. What you should not do in
+either case is leave one in and commit it: a marker in a program somebody else
+runs stops *their* program.

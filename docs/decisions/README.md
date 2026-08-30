@@ -192,3 +192,4 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-157: A graph helper's name says which question it answers, and a distance and a route are one search](./157-a-graph-helpers-name-says-which-question-it-answers.md)
 - [ADR-158: A direction off the grid is a `None`, and a record the runtime builds is nominal](./158-a-direction-off-the-grid-is-a-none-and-a-runtime-built-record-is-nominal.md)
 - [ADR-159: The extension ships to two registries from one `.vsix`, and its minor is the compiler's](./159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md)
+- [ADR-160: A marker stands where a statement does, and a guard is the program's own code](./160-a-marker-stands-where-a-statement-does-and-a-guard-is-the-programs-own-code.md)

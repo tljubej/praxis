@@ -391,13 +391,16 @@ impl<'t> Parser<'t> {
         self.at(SyntaxKind::L_BRACK) && !self.newline_before()
     }
 
-    /// True iff a value follows `break`/`return` on the same line.
+    /// True iff a value follows `break`/`return` — or a condition follows a
+    /// `:bp` marker — on the same line.
     ///
     /// Two questions, both of which must say yes: the next token has to be able
     /// to begin an expression at all (a `;`, `}`, `)`, `,`, `else` or `in`
     /// cannot), and it has to be on *this* line — `return\n1` is a value-less
     /// return followed by a separate statement, which is the second half of
-    /// D8's rule.
+    /// D8's rule. `:bp` is the third position asking it, and asking it is what
+    /// keeps `a = 1 :bp` followed by `out(a)` from reading as one marked
+    /// statement whose condition is the call.
     fn starts_expr(&mut self) -> bool {
         if self.newline_before() {
             return false;
@@ -518,13 +521,22 @@ impl<'t> Parser<'t> {
         })
     }
 
-    /// Consume a trailing `:bp` marker into a [`SyntaxKind::BREAKPOINT`] node,
-    /// if one is here. Answers whether it consumed anything.
+    /// Consume a `:bp` marker into a [`SyntaxKind::BREAKPOINT`] node, with its
+    /// condition if it has one. Answers whether it consumed anything.
     ///
     /// Called from each statement parser just before it closes its own node, so
     /// the marker is a *child of the statement it marks* rather than a sibling
     /// of it. That is what lets HIR lowering ask a statement node whether it
     /// carries one without re-deriving the association from source positions.
+    /// [`parse_stmt`](Self::parse_stmt) calls it at the *head* of a statement
+    /// too, where the same node stands on its own.
+    ///
+    /// **`:bp COND` is a conditional stop**, and the condition is an ordinary
+    /// expression that has to begin on the marker's own line —
+    /// [`starts_expr`](Self::starts_expr)'s rule, which is `break`/`return`'s.
+    /// A newline is what ends a statement (D8), so `a = 1 :bp` followed by
+    /// `out(a)` on the next line is a marker and a statement and not a marker
+    /// whose condition is a call.
     fn eat_breakpoint_marker(&mut self) -> bool {
         if !self.at_breakpoint_marker() {
             return false;
@@ -536,6 +548,13 @@ impl<'t> Parser<'t> {
         self.start_node(SyntaxKind::BREAKPOINT);
         self.bump_meaningful(); // `:`
         self.bump_meaningful(); // `bp`
+        // The condition rides *inside* the marker for the reason the marker
+        // rides inside its statement: one node answers "is there a stop here,
+        // and what gates it?", so no consumer has to pair a marker with an
+        // expression sitting beside it.
+        if self.starts_expr() {
+            self.parse_expr();
+        }
         self.finish_node();
         true
     }
@@ -719,6 +738,18 @@ impl<'t> Parser<'t> {
 
     /// Parse one statement. Returns `false` if recovery was needed.
     fn parse_stmt(&mut self) -> bool {
+        // A marker with no statement in front of it to mark is a statement of
+        // its own, and the stop is *at* the line it stands on. That is what
+        // makes `:bp` writable on a blank line, at the top of a block, and
+        // after an `fn`/`struct`/`enum` item — the three places where the
+        // trailing-marker sweep each statement parser ends with cannot reach.
+        //
+        // Asked before the dispatch below, so a `:` at a statement's head never
+        // reaches the expression parser (which has nothing to make of one).
+        if self.at_breakpoint_marker() {
+            self.eat_breakpoint_marker();
+            return true;
+        }
         match self.peek() {
             SyntaxKind::KW_VAR => self.parse_var(),
             SyntaxKind::KW_FN => self.parse_fn_item(),
@@ -4060,6 +4091,159 @@ mod tests {
             !outer.children().any(|c| c.kind() == SyntaxKind::BREAKPOINT),
             "the inner statement's marker is not the outer statement's"
         );
+    }
+
+    /// A marker with **no statement in front of it** is a statement of its own,
+    /// which is what puts a breakpoint on a blank line.
+    ///
+    /// The trailing sweep each statement parser ends with skips trivia, so a
+    /// `:bp` written under a statement is already that statement's — and the
+    /// stop is at the same point either way. What it cannot reach is a marker
+    /// with nothing above it to attach to: the top of a block, the top of a
+    /// file, and the line after an `fn`/`struct`/`enum`, all of which used to be
+    /// `P001 expected an expression`.
+    #[test]
+    fn a_marker_with_nothing_to_mark_is_a_statement_of_its_own() {
+        // The three positions the trailing sweep cannot reach, plus a marker
+        // alone in a block, which is both of them at once.
+        for (src, parent) in [
+            (
+                ":bp
+out(1)",
+                SyntaxKind::SOURCE_FILE,
+            ),
+            (
+                "fn f() {
+  :bp
+  out(1)
+}",
+                SyntaxKind::BLOCK_EXPR,
+            ),
+            (
+                "fn f() {
+  :bp
+}",
+                SyntaxKind::BLOCK_EXPR,
+            ),
+            (
+                "fn f() {
+  out(1)
+}
+:bp
+f()",
+                SyntaxKind::SOURCE_FILE,
+            ),
+            (
+                "struct P { x: Int }
+:bp
+out(1)",
+                SyntaxKind::SOURCE_FILE,
+            ),
+            (
+                "out(1);
+:bp
+out(2)",
+                SyntaxKind::SOURCE_FILE,
+            ),
+        ] {
+            let out = parse_text(src);
+            assert!(out.diagnostics.is_empty(), "{src}: {:?}", out.diagnostics);
+            let marker = out
+                .tree
+                .descendants()
+                .find(|n| n.kind() == SyntaxKind::BREAKPOINT)
+                .unwrap_or_else(|| panic!("{src}: a marker"));
+            assert_eq!(
+                marker.parent().map(|p| p.kind()),
+                Some(parent),
+                "{src}: the marker stands where a statement does"
+            );
+        }
+
+        // A `{` whose first token is the marker's `:` is still a block: the
+        // record-literal reading needs a *name* before the colon, and `:bp` has
+        // none. `{ x:bp }` (a marked statement) is the neighbouring case, and
+        // the gate above pins it.
+        let out = parse_text(
+            "var a = { :bp
+1 }",
+        );
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let kinds = construct_names(&out.tree);
+        assert!(kinds.contains(&SyntaxKind::BLOCK_EXPR), "{kinds:?}");
+        assert!(!kinds.contains(&SyntaxKind::RECORD_LIT_EXPR), "{kinds:?}");
+    }
+
+    /// `:bp COND` is a conditional stop, and the condition is an expression on
+    /// the marker's own line — [`Parser::starts_expr`]'s rule, which is
+    /// `break`/`return`'s (D8, ADR-049).
+    ///
+    /// The line is what makes the marker unambiguous without a bracket around
+    /// the condition: a newline ends a statement, so the statement under a
+    /// marked one is a statement and never the marker's guard.
+    #[test]
+    fn a_markers_condition_is_an_expression_on_the_markers_own_line() {
+        // The condition rides *inside* the marker, in both of the marker's
+        // positions, so one node answers "is there a stop, and what gates it?".
+        for src in [
+            "var a = 1 :bp a > 0",
+            "fn f() {
+  :bp 1 > 0
+  out(1)
+}",
+        ] {
+            let out = parse_text(src);
+            assert!(out.diagnostics.is_empty(), "{src}: {:?}", out.diagnostics);
+            let marker = out
+                .tree
+                .descendants()
+                .find(|n| n.kind() == SyntaxKind::BREAKPOINT)
+                .unwrap_or_else(|| panic!("{src}: a marker"));
+            assert!(
+                marker.children().any(|c| c.kind() == SyntaxKind::BIN_EXPR),
+                "{src}: the condition is the marker's child"
+            );
+        }
+
+        // A newline ends the marker: what follows is the next statement, not a
+        // guard. `out(a)` under a marked `var` is two children of the file, and
+        // the marker holds nothing.
+        let out = parse_text(
+            "var a = 1 :bp
+out(a)",
+        );
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        let marker = out
+            .tree
+            .descendants()
+            .find(|n| n.kind() == SyntaxKind::BREAKPOINT)
+            .expect("a marker");
+        assert_eq!(
+            marker.children().count(),
+            0,
+            "a marker whose line ended has no condition"
+        );
+        assert_eq!(
+            out.tree
+                .children()
+                .filter(|n| n.kind() == SyntaxKind::EXPR_STMT)
+                .count(),
+            1,
+            "`out(a)` is a statement of its own"
+        );
+
+        // A token that begins no expression ends the marker just as a line
+        // break does, so `;` and `}` close it rather than being consumed.
+        for src in [
+            "var a = 1 :bp;
+out(a)",
+            "fn f() {
+  var a = 1 :bp
+}",
+        ] {
+            let out = parse_text(src);
+            assert!(out.diagnostics.is_empty(), "{src}: {:?}", out.diagnostics);
+        }
     }
 
     /// **A declaration's members are separated by a comma or a line break** —

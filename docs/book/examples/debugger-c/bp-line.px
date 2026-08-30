@@ -1,0 +1,9 @@
+// A marker on a line of its own stops *at* that line — before the statement
+// under it has run, which is the state a trailing marker cannot show.
+fn grow(seed: Int) -> Int {
+    :bp
+    var doubled = seed * 2
+    doubled + 1
+}
+
+out(grow(20))

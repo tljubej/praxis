@@ -1198,6 +1198,13 @@ impl Inferer {
     /// types were registered by the declaration pass, before any expression was
     /// inferred.
     fn infer_top_stmt(&mut self, node: &praxis_syntax::SyntaxNode) {
+        // A `:bp` standing where a statement does (§9.8). It has no type of its
+        // own — a stop is a program point — so its condition is all there is to
+        // infer.
+        if let Some(marker) = praxis_ast::Breakpoint::cast(node.clone()) {
+            self.infer_breakpoint(&marker);
+            return;
+        }
         if let Some(var_) = VarStmt::cast(node.clone()) {
             self.infer_var(&var_);
         } else if let Some(fn_) = FnItem::cast(node.clone()) {
@@ -1210,6 +1217,29 @@ impl Inferer {
             && let Some(e) = expr.expr()
         {
             self.infer_expr(&e);
+        }
+        self.infer_trailing_breakpoint(node);
+    }
+
+    /// The `:bp` marker a statement ends with, if it has one. Inferred **after**
+    /// the statement, which is the order the stop happens in and therefore the
+    /// order the condition sees the frame in.
+    fn infer_trailing_breakpoint(&mut self, node: &praxis_syntax::SyntaxNode) {
+        if let Some(marker) = praxis_ast::breakpoint_marker(node) {
+            self.infer_breakpoint(&marker);
+        }
+    }
+
+    /// A `:bp` marker (§9.8): nothing to type, except that `:bp COND` stops only
+    /// when `COND` is true, so the condition is `Bool` — `infer_if`'s rule, at a
+    /// third position and for the same reason. There is no truthiness in this
+    /// language, so this is the whole of it.
+    fn infer_breakpoint(&mut self, marker: &praxis_ast::Breakpoint) {
+        if let Some(cond) = marker.cond() {
+            let ct = self.infer_expr(&cond);
+            let bool = self.db.bool();
+            // Point at the condition, not at the marker.
+            self.unify_at(bool, ct, cond.syntax().text_range());
         }
     }
 
@@ -3145,10 +3175,20 @@ impl Inferer {
         let unit = self.db.unit();
         let mut pending: Option<(Type, TextRange)> = None;
         for child in block.stmts() {
+            // A standalone `:bp` is a stop, not a value, and it leaves `pending`
+            // alone: `lower_block` does not let a marker demote the tail (that
+            // is what `TypedBlock::tail_bps` exists for), so neither may this —
+            // inference and execution have to agree about the result type, and
+            // a marker is the one statement that never changes it.
+            if let Some(marker) = praxis_ast::Breakpoint::cast(child.clone()) {
+                self.infer_breakpoint(&marker);
+                continue;
+            }
             if let Some(expr_stmt) = ExprStmt::cast(child.clone())
                 && let Some(e) = expr_stmt.expr()
             {
                 let ty = self.infer_expr(&e);
+                self.infer_trailing_breakpoint(&child);
                 pending = Some((ty, e.syntax().text_range()));
                 continue;
             }

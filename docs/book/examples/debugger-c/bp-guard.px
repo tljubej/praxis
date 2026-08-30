@@ -1,0 +1,11 @@
+// `:bp COND` stops only on the pass its condition admits — the one you asked
+// about, and not the ones you did not.
+fn tally(xs: Vec[Int]) -> Int {
+    var total = 0
+    for n in xs {
+        total = total + n :bp n < 0
+    }
+    total
+}
+
+out(tally([4, -7, 9]))

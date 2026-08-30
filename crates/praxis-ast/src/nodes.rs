@@ -276,16 +276,30 @@ impl ExprStmt {
 }
 
 ast_node! {
-    /// The `:bp` marker a statement may end with (§9.8) — the syntax that puts a
-    /// breakpoint in a program.
+    /// The `:bp` marker (§9.8) — the syntax that puts a breakpoint in a program.
     ///
-    /// It has no accessors, because it has nothing to say beyond *where it is*:
-    /// the two tokens are fixed, and a consumer wants
-    /// [`AstNode::span`](crate::AstNode::span) and nothing else.
+    /// It stands in **two positions and means one thing**: at the end of a
+    /// statement it marks that statement, and at the head of one it marks the
+    /// line it stands on, which is how a marker goes on a blank line. Both are
+    /// this node, so a consumer that knows what a marker means knows it in both
+    /// places; which position it is in is answered by where the node sits —
+    /// [`breakpoint_marker`] finds the first and a plain
+    /// [`cast`](crate::AstNode::cast) over a statement finds the second.
     Breakpoint, BREAKPOINT
 }
+impl Breakpoint {
+    /// The `:bp COND` guard, or `None` for a marker that always stops.
+    ///
+    /// The condition is **the program's own expression**, evaluated in the scope
+    /// the marker stands in and at the point it stands at, and the stop happens
+    /// only when it is `Bool` true. It is inside this node rather than beside it
+    /// so that a marker is one thing to find and one thing to lower.
+    pub fn cond(&self) -> Option<Expr> {
+        self.syntax.children().find_map(Expr::cast_from_child)
+    }
+}
 
-/// The `:bp` marker on `stmt`, if the statement carries one.
+/// The **trailing** `:bp` marker on `stmt`, if the statement carries one.
 ///
 /// One function rather than an accessor per statement wrapper: the marker is
 /// admitted at the end of *every* statement form ([`VarStmt`], [`AssignStmt`],

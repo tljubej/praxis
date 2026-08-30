@@ -551,9 +551,9 @@ footer a { color: var(--ink-2); }
   <div class="rule"><span class="rule-label">crash</span><i class="rule-line"></i><span class="rule-note">recorded from a real terminal</span></div>
 
   <h2>One screen, whether you asked to stop or the program did.</h2>
-  <p class="lead" style="max-width:74ch">Write <code>:bp</code> at the end of a statement and the
-  program pauses after it runs; index out of bounds, division by zero or a parse mismatch and it stops
-  on its own. Either way it is the same full-screen debugger over the same snapshot: every frame, the
+  <p class="lead" style="max-width:74ch">Write <code>:bp</code> on a line — after a statement, or on
+  one of its own — and the program pauses there; index out of bounds, division by zero or a parse
+  mismatch and it stops on its own. Either way it is the same full-screen debugger over the same snapshot: every frame, the
   selected frame's source with the line it is on marked — and at a fault the subexpression that failed
   — and its locals <em>and the compiler's temporaries</em>, each labelled with the expression that
   produced it. The last temp with a real value is the last thing that worked.</p>
@@ -586,9 +586,11 @@ footer a { color: var(--ink-2); }
     </div>
     <div class="feat">
       <span class="tag">:bp — stop anywhere</span>
-      <p>Two tokens at the end of a statement, in the source rather than in a command. The program
-      pauses <em>after</em> that statement runs, the banner counts the hits, and <code>c</code> puts it
-      back — until the run ends, or ends badly.</p>
+      <p>Two tokens in the source rather than a command. After a statement the program pauses
+      <em>once that statement has run</em>; on a line of its own it pauses before the line below.
+      <code>:bp rise &lt; 0</code> pauses only on the passes the condition admits — an ordinary
+      expression, read in the frame you are about to be shown. The banner counts the hits, and
+      <code>c</code> puts the program back — until the run ends, or ends badly.</p>
     </div>
     <div class="feat">
       <span class="tag">input / parser</span>

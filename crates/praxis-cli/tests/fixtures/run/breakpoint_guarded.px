@@ -1,0 +1,16 @@
+// A guarded marker, and a marker on a line of its own (§9.8).
+//
+// Three passes, three stops out of six markers reached. The standalone marker
+// admits only the pass where `n` is 7, and it stops *before* that pass has added
+// anything — `total` is still 4. The trailing one admits the two passes that
+// leave the total past 10.
+fn tally(xs: Vec[Int]) -> Int {
+    var total = 0
+    for n in xs {
+        :bp n == 7
+        total = total + n :bp total > 10
+    }
+    total
+}
+
+out(tally([4, 7, 9]))
