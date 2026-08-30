@@ -159,6 +159,8 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::CounterValues => praxis_counter_values as *const (),
         RuntimeSymbol::DequeGet => praxis_deque_get as *const (),
         RuntimeSymbol::DequeSet => praxis_deque_set as *const (),
+        RuntimeSymbol::DequeUpdateMax => praxis_deque_update_max as *const (),
+        RuntimeSymbol::DequeUpdateMin => praxis_deque_update_min as *const (),
         RuntimeSymbol::DequeIsEmpty => praxis_deque_is_empty as *const (),
         RuntimeSymbol::DequeLen => praxis_deque_len as *const (),
         RuntimeSymbol::DequeNew => praxis_deque_new as *const (),
@@ -216,6 +218,8 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::GridRow => praxis_grid_row as *const (),
         RuntimeSymbol::GridSet => praxis_grid_set as *const (),
         RuntimeSymbol::GridTranspose => praxis_grid_transpose as *const (),
+        RuntimeSymbol::GridUpdateMax => praxis_grid_update_max as *const (),
+        RuntimeSymbol::GridUpdateMin => praxis_grid_update_min as *const (),
         RuntimeSymbol::GridWidth => praxis_grid_width as *const (),
         RuntimeSymbol::IntAbs => praxis_int_abs as *const (),
         RuntimeSymbol::IntAdd => praxis_int_add as *const (),
@@ -307,6 +311,8 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::TupleGet => praxis_tuple_get as *const (),
         RuntimeSymbol::TupleSet => praxis_tuple_set as *const (),
         RuntimeSymbol::ValueCmp => praxis_value_cmp as *const (),
+        RuntimeSymbol::ValueKeepMax => praxis_value_keep_max as *const (),
+        RuntimeSymbol::ValueKeepMin => praxis_value_keep_min as *const (),
         RuntimeSymbol::ValueToText => praxis_value_to_text as *const (),
         RuntimeSymbol::VarCellGet => praxis_var_cell_get as *const (),
         RuntimeSymbol::VarCellSet => praxis_var_cell_set as *const (),
@@ -325,6 +331,8 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::VecSortedByKey => praxis_vec_sorted_by_key as *const (),
         RuntimeSymbol::VecToText => praxis_vec_to_text as *const (),
         RuntimeSymbol::VecUnique => praxis_vec_unique as *const (),
+        RuntimeSymbol::VecUpdateMax => praxis_vec_update_max as *const (),
+        RuntimeSymbol::VecUpdateMin => praxis_vec_update_min as *const (),
         RuntimeSymbol::VecWindows => praxis_vec_windows as *const (),
         RuntimeSymbol::WriteStdout => praxis_write_stdout as *const (),
     };
@@ -2848,6 +2856,63 @@ pub unsafe extern "C" fn praxis_value_cmp(ctx: *mut RuntimeContext, a: GcRef, b:
     })
 }
 
+/// `x min= candidate` on a name or a record field (ADR-161): the one of the two
+/// to keep, answered rather than computed.
+///
+/// # Why this is a wrapper and the collections' updates are not
+///
+/// A `Map`, a `Vec`, a `Deque` and a `Grid` each own the storage their update
+/// writes to, so the wrapper does the whole read-compare-write and answers Unit.
+/// A `var` and a record field are storage the *compiler* owns — a MIR slot and a
+/// field index — so there is nothing for a runtime wrapper to write. What is
+/// left is the part the runtime is needed for at all: the ordering, which is the
+/// value's own (ADR-045). MIR takes it from here and does the store it was
+/// already doing for `+=`.
+///
+/// A tie answers `current`, which is every other updating store's rule and is
+/// what makes `x min= v` idempotent.
+///
+/// # Safety
+/// `ctx` must be live and wired; `current` and `candidate` must be valid
+/// `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_value_keep_min(
+    ctx: *mut RuntimeContext,
+    current: GcRef,
+    candidate: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_value_keep_min", ctx, {
+        // SAFETY: both are valid `GcRef`s, so each payload matches the
+        // descriptor in its own header.
+        if unsafe { update_cmp(candidate, current) } == std::cmp::Ordering::Less {
+            candidate
+        } else {
+            current
+        }
+    })
+}
+
+/// `x max= candidate` — the dual of [`praxis_value_keep_min`], including its tie
+/// rule.
+///
+/// # Safety
+/// As [`praxis_value_keep_min`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_value_keep_max(
+    ctx: *mut RuntimeContext,
+    current: GcRef,
+    candidate: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_value_keep_max", ctx, {
+        // SAFETY: as `praxis_value_keep_min`.
+        if unsafe { update_cmp(candidate, current) } == std::cmp::Ordering::Greater {
+            candidate
+        } else {
+            current
+        }
+    })
+}
+
 /// Allocate a closure value (§4.10) with `fn_ptr` as its entry point and
 /// `n_captures` environment slots initialized to Unit. Captures are filled via
 /// [`praxis_closure_set_capture`] after allocation. Returns the closure `GcRef`.
@@ -3151,6 +3216,86 @@ pub unsafe extern "C" fn praxis_vec_set(
         // No allocation: the slot takes a `GcRef` the caller already holds.
         p.items[idx] = value;
         unsafe { unit_sentinel(ctx) }
+    })
+}
+
+/// `v[i] min= candidate` and `v[i] max= candidate` (ADR-161): keep whichever of
+/// the two the operator asks for, at an index that must already exist.
+///
+/// # An indexed receiver has no absent entry, so it has no first value to accept
+///
+/// §6.2's "an absent entry accepts the first value" is the `Map` clause and it
+/// has no analogue here: a `Vec` index is in range or it is out of range, and
+/// out of range is the `IndexOutOfBounds` [`praxis_vec_set`] already raises. So
+/// the row exists for the *comparison* rather than for the insert — `v[i] min= x`
+/// is `v[i] = min(v[i], x)` with the place evaluated once and the ordering taken
+/// from the element's own descriptor.
+///
+/// `keep` is the ordering the candidate must have against the incumbent for the
+/// store to happen: `Less` is `min=` and `Greater` is `max=`. A tie keeps the
+/// incumbent, as [`praxis_map_update_min`]'s does and for its reason.
+///
+/// # Safety
+/// `ctx` must be live and wired; `vec` must be a valid `Vec` `GcRef`, `index` a
+/// valid `Int`, and `value` of the vector's element type.
+unsafe fn vec_update(
+    ctx: *mut RuntimeContext,
+    vec: GcRef,
+    index: GcRef,
+    value: GcRef,
+    keep: std::cmp::Ordering,
+) -> GcRef {
+    // SAFETY: the caller guarantees `vec` is a valid Vec.
+    let scope = unsafe { NativeScope::new(ctx) };
+    let p = unsafe { vec_payload_mut(scope.root(vec)) };
+    // SAFETY: the caller guarantees `index` is a valid Int.
+    let idx = unsafe { int_payload(index) };
+    // SAFETY: `abi_guard!` established that `ctx` is live and wired.
+    let Some(idx) = (unsafe { checked_index(ctx, idx, p.items.len()) }) else {
+        return unsafe { unit_sentinel(ctx) };
+    };
+    // Before the comparison, exactly as the plain store does it: a candidate of
+    // the wrong type is rejected whether or not it would have won.
+    if !unsafe { adopt_or_reject(ctx, &mut p.element_descriptor, value) } {
+        return unsafe { unit_sentinel(ctx) };
+    }
+    // SAFETY: both are elements of this vector, so each payload matches the
+    // descriptor in its own header.
+    if unsafe { update_cmp(value, p.items[idx]) } == keep {
+        p.items[idx] = value;
+    }
+    unsafe { unit_sentinel(ctx) }
+}
+
+/// `v[i] min= candidate` — keep the smaller of the two. See [`vec_update`].
+///
+/// # Safety
+/// As [`vec_update`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_vec_update_min(
+    ctx: *mut RuntimeContext,
+    vec: GcRef,
+    index: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_vec_update_min", ctx, {
+        unsafe { vec_update(ctx, vec, index, value, std::cmp::Ordering::Less) }
+    })
+}
+
+/// `v[i] max= candidate` — keep the larger of the two. See [`vec_update`].
+///
+/// # Safety
+/// As [`vec_update`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_vec_update_max(
+    ctx: *mut RuntimeContext,
+    vec: GcRef,
+    index: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_vec_update_max", ctx, {
+        unsafe { vec_update(ctx, vec, index, value, std::cmp::Ordering::Greater) }
     })
 }
 
@@ -3951,6 +4096,68 @@ pub unsafe extern "C" fn praxis_deque_set(
     })
 }
 
+/// `d[i] min= candidate` and `d[i] max= candidate` — [`vec_update`] over a
+/// `Deque`, indexing 0-based from the front as [`praxis_deque_set`] does.
+///
+/// # Safety
+/// `ctx` must be live and wired; `deque` must be a valid `Deque` `GcRef`,
+/// `index` a valid `Int`, and `value` of the deque's element type.
+unsafe fn deque_update(
+    ctx: *mut RuntimeContext,
+    deque: GcRef,
+    index: GcRef,
+    value: GcRef,
+    keep: std::cmp::Ordering,
+) -> GcRef {
+    // SAFETY: as `praxis_deque_set`, whose body this is with a comparison in
+    // front of the store.
+    let scope = unsafe { NativeScope::new(ctx) };
+    let p = unsafe { deque_payload_mut(scope.root(deque)) };
+    let idx = unsafe { int_payload(index) };
+    let Some(idx) = (unsafe { checked_index(ctx, idx, p.items.len()) }) else {
+        return unsafe { unit_sentinel(ctx) };
+    };
+    if !unsafe { adopt_or_reject(ctx, &mut p.element_descriptor, value) } {
+        return unsafe { unit_sentinel(ctx) };
+    }
+    if unsafe { update_cmp(value, p.items[idx]) } == keep {
+        p.items[idx] = value;
+    }
+    unsafe { unit_sentinel(ctx) }
+}
+
+/// `d[i] min= candidate` — keep the smaller of the two. See [`deque_update`].
+///
+/// # Safety
+/// As [`deque_update`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_deque_update_min(
+    ctx: *mut RuntimeContext,
+    deque: GcRef,
+    index: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_deque_update_min", ctx, {
+        unsafe { deque_update(ctx, deque, index, value, std::cmp::Ordering::Less) }
+    })
+}
+
+/// `d[i] max= candidate` — keep the larger of the two. See [`deque_update`].
+///
+/// # Safety
+/// As [`deque_update`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_deque_update_max(
+    ctx: *mut RuntimeContext,
+    deque: GcRef,
+    index: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_deque_update_max", ctx, {
+        unsafe { deque_update(ctx, deque, index, value, std::cmp::Ordering::Greater) }
+    })
+}
+
 /// True iff `deque` has no elements, as a boxed `Bool` (§6.1).
 ///
 /// # Safety
@@ -4226,13 +4433,56 @@ pub unsafe extern "C" fn praxis_map_is_empty(ctx: *mut RuntimeContext, map: GcRe
     })
 }
 
-/// `distance[key] min= candidate` (§6.2): keep the smaller value, or insert if
-/// absent (an absent entry accepts the first value). The value must support
-/// ordering (Int); returns Unit.
+/// Order a candidate against the value already stored, for `min=` and `max=`.
+///
+/// Through the descriptor each value carries (ADR-045) — the same `compare`
+/// callback `sorted`, a heap and `<` order through, which is what makes
+/// `d[k] min= v` keep the value `[cur, v].sorted()` puts first. Reading the two
+/// payloads as `i64`s instead is what this replaced, and it is wrong for three
+/// of the four orderable types a program can write: it compares a `Text` by its
+/// *address*, puts `-2.0` after `-1.0`, and reads four bytes past a `Char`.
+///
+/// **`Equal` is the answer to both degenerate cases**, and for
+/// [`HeapEntry::cmp`](crate::heaps::HeapEntry)'s reason. Descriptors that differ
+/// cannot happen — a `Map[K, V]`'s values are all one type — and a `V` with no
+/// order at all is refused at `praxis check` by the row's `Ord` bound, so each
+/// is a miscompile rather than a program. An updating store that compares
+/// `Equal` keeps the entry it has, which is a consistent semantics one step from
+/// the bug; dispatching a callback on a foreign payload is not.
 ///
 /// # Safety
-/// `ctx` must be live and wired; `map`, `key`, `value` must be valid `GcRef`s
-/// and `value` must be an `Int`.
+/// Both must be valid `GcRef`s, so each payload matches the descriptor in its
+/// own header.
+unsafe fn update_cmp(candidate: GcRef, current: GcRef) -> std::cmp::Ordering {
+    let desc = candidate.descriptor();
+    if !std::ptr::eq(desc, current.descriptor()) {
+        return std::cmp::Ordering::Equal;
+    }
+    let Some(compare) = desc.compare else {
+        return std::cmp::Ordering::Equal;
+    };
+    // SAFETY: both values carry `desc` (checked above), so both payloads are
+    // values of its type.
+    unsafe {
+        compare(
+            candidate.payload::<u8>() as *const u8,
+            current.payload::<u8>() as *const u8,
+        )
+    }
+}
+
+/// `distance[key] min= candidate` (§6.2): keep the smaller value, or insert if
+/// absent (an absent entry accepts the first value). The value is of any
+/// orderable type (§5.4 `SupportsOrd`), ordered by [`update_cmp`]; returns Unit.
+///
+/// **A tie keeps the entry that is there**, which is what the `<` this replaced
+/// did and is now observable rather than academic: `+0.0` and `-0.0` compare
+/// equal and print differently, so a tie that replaced would let `d[k] min= v`
+/// answer by how many times it had been written.
+///
+/// # Safety
+/// `ctx` must be live and wired; `map`, `key`, `value` must be valid `GcRef`s,
+/// and `value` must be of the map's value type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn praxis_map_update_min(
     ctx: *mut RuntimeContext,
@@ -4244,11 +4494,11 @@ pub unsafe extern "C" fn praxis_map_update_min(
         unsafe { maybe_collect(ctx) };
         let scope = unsafe { NativeScope::new(ctx) };
         let p = unsafe { map_payload_mut(scope.root(map)) };
-        let cand = unsafe { int_payload(value) };
         match p.entries.get_mut(&DynamicKey::new(key)) {
             Some(existing) => {
-                let cur = unsafe { int_payload(*existing) };
-                if cand < cur {
+                // SAFETY: both are values this map holds, so each payload
+                // matches the descriptor in its own header.
+                if unsafe { update_cmp(value, *existing) } == std::cmp::Ordering::Less {
                     *existing = value;
                 }
             }
@@ -4261,10 +4511,11 @@ pub unsafe extern "C" fn praxis_map_update_min(
 }
 
 /// `best[key] max= score` (§6.2): keep the larger value, or insert if absent.
+/// The dual of [`praxis_map_update_min`], including its tie rule.
 ///
 /// # Safety
-/// `ctx` must be live and wired; `map`, `key`, `value` must be valid `GcRef`s
-/// and `value` must be an `Int`.
+/// `ctx` must be live and wired; `map`, `key`, `value` must be valid `GcRef`s,
+/// and `value` must be of the map's value type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn praxis_map_update_max(
     ctx: *mut RuntimeContext,
@@ -4276,11 +4527,10 @@ pub unsafe extern "C" fn praxis_map_update_max(
         unsafe { maybe_collect(ctx) };
         let scope = unsafe { NativeScope::new(ctx) };
         let p = unsafe { map_payload_mut(scope.root(map)) };
-        let cand = unsafe { int_payload(value) };
         match p.entries.get_mut(&DynamicKey::new(key)) {
             Some(existing) => {
-                let cur = unsafe { int_payload(*existing) };
-                if cand > cur {
+                // SAFETY: as `praxis_map_update_min`.
+                if unsafe { update_cmp(value, *existing) } == std::cmp::Ordering::Greater {
                     *existing = value;
                 }
             }
@@ -5369,6 +5619,76 @@ pub unsafe extern "C" fn praxis_grid_set(
         }
         p.items[idx] = value;
         unsafe { unit_sentinel(ctx) }
+    })
+}
+
+/// `g[x, y] min= candidate` and `g[x, y] max= candidate` — [`vec_update`] over a
+/// `Grid`, bounds-checked at the cell as [`praxis_grid_set`] is.
+///
+/// This is the shape the operator was wanted for most: a `Grid[Int]` of best
+/// costs relaxed cell by cell, where the grid is already sized and every cell
+/// already holds its `fill`.
+///
+/// # Safety
+/// `ctx` must be live and wired; `grid` must be a valid `Grid` `GcRef`, `x` and
+/// `y` valid `Int`s, and `value` of the grid's cell type.
+unsafe fn grid_update(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    x: GcRef,
+    y: GcRef,
+    value: GcRef,
+    keep: std::cmp::Ordering,
+) -> GcRef {
+    // SAFETY: as `praxis_grid_set`, whose body this is with a comparison in
+    // front of the store.
+    let scope = unsafe { NativeScope::new(ctx) };
+    let p = unsafe { grid_payload_mut(scope.root(grid)) };
+    let (xi, yi) = (unsafe { int_payload(x) }, unsafe { int_payload(y) });
+    let height = grid_height(p.items.len(), p.width);
+    let Some(idx) = (unsafe { checked_cell(ctx, xi, yi, p.width, height) }) else {
+        return unsafe { unit_sentinel(ctx) };
+    };
+    if !unsafe { adopt_or_reject(ctx, &mut p.element_descriptor, value) } {
+        return unsafe { unit_sentinel(ctx) };
+    }
+    if unsafe { update_cmp(value, p.items[idx]) } == keep {
+        p.items[idx] = value;
+    }
+    unsafe { unit_sentinel(ctx) }
+}
+
+/// `g[x, y] min= candidate` — keep the smaller of the two. See [`grid_update`].
+///
+/// # Safety
+/// As [`grid_update`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_grid_update_min(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    x: GcRef,
+    y: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_grid_update_min", ctx, {
+        unsafe { grid_update(ctx, grid, x, y, value, std::cmp::Ordering::Less) }
+    })
+}
+
+/// `g[x, y] max= candidate` — keep the larger of the two. See [`grid_update`].
+///
+/// # Safety
+/// As [`grid_update`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_grid_update_max(
+    ctx: *mut RuntimeContext,
+    grid: GcRef,
+    x: GcRef,
+    y: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_grid_update_max", ctx, {
+        unsafe { grid_update(ctx, grid, x, y, value, std::cmp::Ordering::Greater) }
     })
 }
 
@@ -10507,6 +10827,147 @@ mod tests {
         assert_eq!(after_set, 5, "a set replaces rather than adds");
         assert_eq!(len, 1, "and does not add a second entry for the same key");
         assert_eq!(rt.fault(), FaultKind::None);
+    }
+
+    /// `min=` and `max=` order by the value's **own type** (ADR-045), which is
+    /// the half no type test can see.
+    ///
+    /// Every case here is one the `int_payload` comparison this replaced answers
+    /// *differently*, so this is a regression test rather than a demonstration —
+    /// three of the four orderable types a program can write come out wrong when
+    /// both payloads are read as `i64`s:
+    ///
+    /// * A `Text` payload is a pointer, so an `i64` compare orders two strings
+    ///   by the addresses the allocator happened to hand out.
+    /// * A negative `Float`'s bits *ascend* as the number descends, so `-2.0`
+    ///   reads as the larger value.
+    /// * A `Char` payload is four bytes wide, so an `i64` read takes four bytes
+    ///   that are not the character's.
+    #[test]
+    fn an_updating_store_orders_by_the_values_own_type() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        // SAFETY: `ctx` is live and wired, and every ref below is freshly
+        // allocated through the wrappers.
+        let (text, float, ch, first) = unsafe {
+            let key = text_ref(ctx, "k");
+
+            // `Text`: lexicographic, whichever order the candidates arrive in.
+            let texts = praxis_map_new(ctx, &crate::text::TEXT as *const _);
+            praxis_map_update_min(ctx, texts, key, text_ref(ctx, "pear"));
+            praxis_map_update_min(ctx, texts, key, text_ref(ctx, "apple"));
+            praxis_map_update_min(ctx, texts, key, text_ref(ctx, "quince"));
+            let text = praxis_map_index(ctx, texts, key).as_text().to_string();
+
+            // `Float`: numeric, and the pair is chosen on the negative side of
+            // zero where the bit order runs backwards.
+            let floats = praxis_map_new(ctx, &crate::scalars::FLOAT as *const _);
+            let minus_one = praxis_alloc_float(ctx, (-1.0f64).to_bits() as i64);
+            let minus_two = praxis_alloc_float(ctx, (-2.0f64).to_bits() as i64);
+            praxis_map_update_min(ctx, floats, key, minus_one);
+            praxis_map_update_min(ctx, floats, key, minus_two);
+            let float = praxis_map_index(ctx, floats, key).as_float();
+
+            // `Char`: by scalar value, out of a payload narrower than a word.
+            let chars = praxis_map_new(ctx, &crate::scalars::CHAR as *const _);
+            praxis_map_update_max(ctx, chars, key, praxis_alloc_char(ctx, 'b' as i64));
+            praxis_map_update_max(ctx, chars, key, praxis_alloc_char(ctx, 'z' as i64));
+            let ch = praxis_map_index(ctx, chars, key).as_char();
+
+            // …and an absent entry still accepts the first value it is handed,
+            // which is the rule no comparison is reached for.
+            let fresh = praxis_map_new(ctx, &crate::text::TEXT as *const _);
+            praxis_map_update_max(ctx, fresh, key, text_ref(ctx, "only"));
+            let first = praxis_map_index(ctx, fresh, key).as_text().to_string();
+
+            (text, float, ch, first)
+        };
+        assert_eq!(rt.fault(), FaultKind::None);
+        unsafe { drop_ctx(ctx) };
+
+        assert_eq!(
+            text, "apple",
+            "a Text orders lexicographically, not by address"
+        );
+        assert_eq!(
+            float, -2.0,
+            "-2.0 is the smaller number, and the larger of the two bit patterns"
+        );
+        assert_eq!(ch, 'z');
+        assert_eq!(first, "only", "an absent entry accepts the first value");
+    }
+
+    /// The indexed receivers' updating stores (ADR-161): they order by the
+    /// element's own type as the `Map` one does, and they part company with it
+    /// on the index — there is no absent entry to accept a first value, so an
+    /// index that is not there is the plain store's `IndexOutOfBounds`.
+    ///
+    /// Three properties no type test can see, and one of them is what separates
+    /// this row from the `Map` row: **nothing is inserted**. A `Vec` that grew
+    /// by one here would be `push` wearing the operator's spelling.
+    #[test]
+    fn an_indexed_updating_store_replaces_in_range_and_faults_outside_it() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        // SAFETY: `ctx` is live and wired; every ref below is freshly allocated
+        // through the wrappers.
+        let (kept, tied, cell, front, len_after) = unsafe {
+            // A `Vec[Text]`, so the ordering is the one an `i64` compare cannot
+            // do, and the loser leaves the element alone.
+            let v = praxis_vec_new(ctx, &crate::text::TEXT as *const _);
+            praxis_vec_push(ctx, v, text_ref(ctx, "pear"));
+            praxis_vec_push(ctx, v, text_ref(ctx, "fig"));
+            let zero = praxis_alloc_int(ctx, 0);
+            praxis_vec_update_min(ctx, v, zero, text_ref(ctx, "apple"));
+            praxis_vec_update_min(ctx, v, zero, text_ref(ctx, "quince"));
+            let kept = praxis_vec_get(ctx, v, zero).as_text().to_string();
+
+            // A tie keeps the incumbent, which is only visible through identity:
+            // the two are equal `Text`s in different objects.
+            let one = praxis_alloc_int(ctx, 1);
+            let incumbent = praxis_vec_get(ctx, v, one);
+            praxis_vec_update_min(ctx, v, one, text_ref(ctx, "fig"));
+            let tied = praxis_vec_get(ctx, v, one) == incumbent;
+
+            // A `Grid[Int]`: the relaxation shape, bounds-checked at the cell.
+            let g = praxis_grid_new(ctx, &crate::scalars::INT as *const _, 2, 2);
+            praxis_grid_set(ctx, g, zero, zero, praxis_alloc_int(ctx, 99));
+            praxis_grid_update_min(ctx, g, zero, zero, praxis_alloc_int(ctx, 7));
+            praxis_grid_update_min(ctx, g, zero, zero, praxis_alloc_int(ctx, 40));
+            let cell = praxis_grid_get(ctx, g, zero, zero).as_int();
+
+            // A `Deque`, indexed 0-based from the front as its plain store is.
+            let d = praxis_deque_new(ctx, &crate::scalars::INT as *const _);
+            praxis_deque_push_back(ctx, d, praxis_alloc_int(ctx, 3));
+            praxis_deque_push_front(ctx, d, praxis_alloc_int(ctx, 8));
+            praxis_deque_update_max(ctx, d, zero, praxis_alloc_int(ctx, 20));
+            let front = praxis_deque_get(ctx, d, zero).as_int();
+
+            assert_eq!(rt.fault(), FaultKind::None, "nothing so far faults");
+
+            // …and an index the vector does not hold is the plain store's
+            // refusal, not a `Map`-style insert.
+            let past_end = praxis_alloc_int(ctx, 2);
+            praxis_vec_update_min(ctx, v, past_end, text_ref(ctx, "aardvark"));
+            let len_after = praxis_vec_len(ctx, v).as_int();
+
+            (kept, tied, cell, front, len_after)
+        };
+        assert_eq!(
+            rt.fault(),
+            FaultKind::IndexOutOfBounds,
+            "an index that is not there faults; it does not grow the vector"
+        );
+        unsafe { drop_ctx(ctx) };
+
+        assert_eq!(kept, "apple", "a Text element orders lexicographically");
+        assert!(tied, "a tie keeps the element that is there");
+        assert_eq!(cell, 7, "the grid cell relaxed and then held");
+        assert_eq!(front, 20);
+        assert_eq!(
+            len_after, 2,
+            "`min=` never appends — `push` is that spelling"
+        );
     }
 
     /// `Map.get` is statically value-typed, so an absent key cannot answer the

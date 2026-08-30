@@ -66,9 +66,11 @@ out(nodes[0])
 ```
 
 `nodes[0].x += 1` evaluates `nodes[0]` once, reads the field and writes it back.
-`min=` and `max=` are not among the spellings a field accepts: those are map
-updates, and what they mean — "an absent entry accepts the first value" — is
-about an entry that might not be there. A field always is.
+`min=` and `max=` are among the spellings a field accepts, and they mean on a
+field what they mean everywhere: keep the better of the two. A field is always
+present, so the "an absent entry accepts the first value" half — which is the
+`Map` half — has nothing to apply to; what is left is the comparison, and the
+field's type has to have one.
 
 ## Equality, hashing and nesting come for free
 

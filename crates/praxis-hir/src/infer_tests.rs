@@ -6149,14 +6149,25 @@ fn a_store_through_a_field_writes_the_slot_the_read_would_have_read() {
         "{struct_p}fn f() {{ var p = P {{ x: 1, y: \"a\" }}\n p.x = 2 }}"
     )));
 
-    // `min=`/`max=` are §6.2's map updates, and their semantics is about an entry
-    // that may be absent. A field is always present, so it is `Y016` (an operator
-    // this type does not have) rather than a silent accept.
-    assert!(has_type_error(&format!(
+    // **A field updates like the place it is** (ADR-161). §6.2's "an absent
+    // entry accepts the first value" is the `Map` clause and a field has nothing
+    // for it to apply to — a field is always present — so what is left of the
+    // operator is the comparison, and a comparison a field's type has.
+    assert!(!has_type_error(&format!(
         "{struct_p}fn f(p: P) {{ p.x min= 3 }}"
     )));
-    assert!(has_type_error(&format!(
+    assert!(!has_type_error(&format!(
         "{struct_p}fn f(p: P) {{ p.x max= 3 }}"
+    )));
+    // …and it is the *field's* type that has to have one, which is `Y006` and
+    // not a second wording for the same fact.
+    assert!(has_type_error(
+        "struct Q { flag: Bool }\nfn f(q: Q) { q.flag max= true }"
+    ));
+    // A `Text` field orders too — the rule is `SupportsOrd`, not the numeric set
+    // the arithmetic compounds need.
+    assert!(!has_type_error(&format!(
+        "{struct_p}fn f(p: P) {{ p.y min= \"a\" }}"
     )));
 
     // A **tuple element** is not a place: `p.0 = 1` has no store form, and the
@@ -6784,41 +6795,106 @@ fn a_record_or_tuple_match_is_exhaustive_without_a_catch_all() {
 }
 
 /// `min=` and `max=` are catalog rows of their own, on a `Map` whose value type
-/// is bound to `Int`.
+/// must be **orderable**.
 ///
 /// §6.2 writes `distance[key] min= candidate` and says "an absent entry accepts
 /// the first value" — a semantics no read-modify-write over the subscript rows
 /// can express, because a subscript read of an absent key *faults* (§4.7). So
 /// they are rows, not desugarings, and the type rule is the row's.
 #[test]
-fn an_updating_store_is_a_row_on_a_map_of_ints() {
-    // The value is an `Int` because the wrapper compares through `int_payload`,
-    // and the bound **pins** it rather than merely permitting it: an
-    // unannotated `Map()` becomes a `Map[?K, Int]` at the first `min=`.
+fn an_updating_store_is_a_row_on_a_map_of_orderable_values() {
+    // The value type is inferred from the candidate, and an unannotated `Map()`
+    // is pinned by it: `V` is the row's parameter, so the first `min=` says what
+    // the map holds exactly as an `insert` would.
     assert!(is_clean_with_lower(
         "var d = Map()\nd[\"a\"] min= 5\nd[\"a\"] min= 3\nout(d[\"a\"])\n"
     ));
     assert_eq!(
         expr_type("{ var d = Map()\n d[\"a\"] min= 5\n d }"),
         "Map[Text, Int]",
-        "the row's bound pins the value type"
+        "the candidate pins the value type"
     );
 
-    // A value that is not an `Int` is the ordinary mismatch.
-    let diags = analyze_and_lower_diags("var d = Map()\nd[\"a\"] = \"v\"\nd[\"a\"] min= \"w\"\n");
+    // **Every orderable value type, not `Int` alone.** The wrappers order
+    // through the value's descriptor `compare` (ADR-045), which is the callback
+    // `sorted` and a heap use, so the rule is `SupportsOrd` and nothing narrower.
+    for (src, ty) in [
+        (
+            "var d = Map()\n d[\"a\"] min= \"pear\"\n d",
+            "Map[Text, Text]",
+        ),
+        ("var d = Map()\n d[\"a\"] max= 1.5\n d", "Map[Text, Float]"),
+        ("var d = Map()\n d[1] min= \'z\'\n d", "Map[Int, Char]"),
+    ] {
+        assert_eq!(expr_type(&format!("{{ {src} }}")), ty);
+    }
+    assert!(is_clean_with_lower(
+        "var first = Map[Text, Text]()\n\
+         first[\"fruit\"] min= \"pear\"\nfirst[\"fruit\"] min= \"apple\"\n\
+         out(first[\"fruit\"])\n"
+    ));
+
+    // A value type with **no** order is `Y006` — the same refusal a heap element
+    // and a `sorted` get, because it is the same missing callback. `Bool` is in
+    // the list on purpose: it is a scalar, so a rule written as "any scalar"
+    // rather than as `SupportsOrd` would let it through.
+    for value in ["[1, 2]", "true", "(1, 2)", "|x| x + 1"] {
+        let diags = analyze_and_lower_diags(&format!("var d = Map()\nd[\"a\"] min= {value}\n"));
+        assert!(
+            diags.iter().any(|d| d.code().to_string() == "Y006"),
+            "expected Y006 for `{value}`, got {diags:?}"
+        );
+    }
+
+    // A candidate that disagrees with the value type the map already has is the
+    // ordinary mismatch, whatever that type is — the widening is about which
+    // types the row admits, not about letting one map hold two.
+    for src in [
+        "var d = Map()\nd[\"a\"] = \"v\"\nd[\"a\"] min= 3\n",
+        "var d = Map()\nd[\"a\"] = 1\nd[\"a\"] min= \"w\"\n",
+    ] {
+        let diags = analyze_and_lower_diags(src);
+        assert!(
+            diags.iter().any(|d| d.code().to_string() == "Y001"),
+            "expected Y001 for {src}, got {diags:?}"
+        );
+    }
+
+    // **Every receiver with a place to update has one** (ADR-161), at its own
+    // arity, and the indexed three update a place that is already there rather
+    // than inserting one.
+    for src in [
+        "var v = [10, 20, 30]\nv[1] min= 5\nout(v)\n",
+        "var v = [10, 20, 30]\nv[1] max= 50\nout(v)\n",
+        "var d = Deque()\nd.push_back(\"pear\")\nd[0] min= \"apple\"\nout(d[0])\n",
+        "var g = Grid(3, 2, 99)\ng[0, 0] min= 4\nout(g[0, 0])\n",
+        "var g = Grid(3, 2, \"z\")\ng[1, 1] max= \"m\"\nout(g[1, 1])\n",
+    ] {
+        assert!(is_clean_with_lower(src), "expected clean: {src}");
+    }
+
+    // …and an unorderable element is `Y006` on those receivers too, from the
+    // same bound. A `Vec` of `Vec`s is a perfectly good `Vec` until something
+    // orders it.
+    let diags = analyze_and_lower_diags("var v = Vec()\nv.push([1])\nv[0] min= [3]\n");
     assert!(
-        diags.iter().any(|d| d.code().to_string() == "Y001"),
-        "expected Y001, got {diags:?}"
+        diags.iter().any(|d| d.code().to_string() == "Y006"),
+        "expected Y006, got {diags:?}"
     );
 
     // A receiver with no updating store is `Y020`, and the message names the
     // operator — a `Counter` *can* be assigned through one index, so "cannot be
     // assigned through 1 index" would be false about the very receiver this is
-    // most likely to be written for.
+    // most likely to be written for. `Counter` is the one refusal that is a
+    // *decision* rather than a shape: its absent keys read as zero, so "keep the
+    // smaller" would have to say what that zero means and §6.2 does not.
     for (src, op) in [
         ("var c = Counter()\nc[\"k\"] min= 1\n", "min="),
-        ("var g = Grid()\ng[0, 0] max= 1\n", "max="),
-        ("var v = Vec()\nv.push(1)\nv[0] min= 1\n", "min="),
+        ("var t = \"abc\"\nt[0] max= 3\n", "max="),
+        ("var s = Set()\ns.insert(1)\ns[0] min= 1\n", "min="),
+        // The wrong *arity* on a receiver that does update: a grid is written
+        // `g[x, y]`, so one index resolves no row at either name.
+        ("var g = Grid(2, 2, 0)\ng[0] min= 1\n", "min="),
     ] {
         let diags = analyze_and_lower_diags(src);
         let y020 = diags
@@ -6832,13 +6908,42 @@ fn an_updating_store_is_a_row_on_a_map_of_ints() {
         );
     }
 
-    // A target that is not a place at all is `Y021`, as it is for every other
-    // assignment operator.
-    let diags = analyze_and_lower_diags("var x = 1\nx min= 2\n");
+    // **A name is a place too** (ADR-161), which `Y021`'s own message has always
+    // said — "a name, a field, or an index". It is the simplest of the three:
+    // nothing absent, no index that might not be there, so all that is left of
+    // the operator is the comparison.
+    assert!(is_clean_with_lower("var x = 1\nx min= 2\nout(x)\n"));
+    assert_eq!(
+        expr_type("{ var w = \"pear\"\n w min= \"apple\"\n w }"),
+        "Text"
+    );
+    for src in [
+        "var b = true\nb max= false\n",
+        "var v = [1, 2]\nv max= [3]\n",
+    ] {
+        let diags = analyze_and_lower_diags(src);
+        assert!(
+            diags.iter().any(|d| d.code().to_string() == "Y006"),
+            "expected Y006 for {src}, got {diags:?}"
+        );
+    }
+
+    // A target that is not a place at all is still `Y021`, as it is for every
+    // other assignment operator.
+    let diags = analyze_and_lower_diags("fn g() -> Int { 1 }\ng() min= 2\n");
     assert!(
         diags.iter().any(|d| d.code().to_string() == "Y021"),
         "expected Y021, got {diags:?}"
     );
+
+    // **A name written only by `min=` is still a name something writes.** The
+    // flag that says so is `Symbol::reassigned`, and it is set by the resolver
+    // rather than derived later — a closure capturing this binding must take it
+    // by *cell*, or the update inside the closure writes a copy nothing can
+    // read. This is the shape that catches it.
+    assert!(is_clean_with_lower(
+        "var best = 0\nvar bump = |n| { best max= n }\nbump(3)\nbump(9)\nout(best)\n"
+    ));
 
     // The receiver may be an unannotated parameter: the row defers through
     // `HasMethod` exactly as a method call does, and the call site answers it —

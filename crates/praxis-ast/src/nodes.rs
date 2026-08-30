@@ -660,12 +660,16 @@ pub enum PlaceAssignOp {
 }
 
 impl PlaceAssignOp {
-    /// Whether this operator reads the place before writing it — true for the
-    /// five arithmetic compounds and **false** for `min=`/`max=`, whose whole
-    /// point is that they do not: a subscript read of an absent key faults
-    /// (§4.7), and §6.2 says an absent entry accepts the first value.
+    /// Whether this operator is one of the five **arithmetic** compounds, which
+    /// is what makes its value have to be a number.
+    ///
+    /// `min=` and `max=` are not, and that is the whole distinction: they order
+    /// their two operands rather than combining them, so a `Text` place accepts
+    /// one and no `Float` place accepts `%=`. This predicate is not about
+    /// whether the place is *read* — [`PlaceAssignOp::is_update`] has the note
+    /// on that, and the answer depends on the target.
     #[must_use]
-    pub fn reads_before_writing(self) -> bool {
+    pub fn is_arithmetic_compound(self) -> bool {
         matches!(
             self,
             PlaceAssignOp::Add
@@ -674,6 +678,20 @@ impl PlaceAssignOp {
                 | PlaceAssignOp::Div
                 | PlaceAssignOp::Rem
         )
+    }
+
+    /// Whether this is one of the two **updating** operators, `min=` or `max=`
+    /// (§6.2, ADR-161).
+    ///
+    /// Whether one reads its place before writing it is the *target's* answer,
+    /// not the operator's. Over a collection it does not: the updating store row
+    /// owns the whole read-compare-write, which is what lets a `Map` accept the
+    /// first value at a key a read would have faulted on (§4.7). Over a name or
+    /// a record field it does, because there is no row — the storage is the
+    /// compiler's own and MIR does the same read-modify-write `+=` does.
+    #[must_use]
+    pub fn is_update(self) -> bool {
+        matches!(self, PlaceAssignOp::Min | PlaceAssignOp::Max)
     }
 }
 

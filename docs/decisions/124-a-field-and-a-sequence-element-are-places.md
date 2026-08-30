@@ -80,6 +80,14 @@ Three things follow from carrying the receiver and the slot rather than a row:
   shape of that — an operator a type does not have — where `Y020` would be about
   a subscript nobody wrote.
 
+  > **Superseded ([ADR-161](./161-an-updating-store-orders-by-the-values-own-type.md),
+  > 2026-08-30).** A field accepts both now. The premise above is sound and the
+  > conclusion drawn from it was too narrow: "an absent entry accepts the first
+  > value" really does have nothing to apply to on a field — but that clause is
+  > the `Map` half of the operator, not the whole of it, and the *other* half is
+  > a comparison a field's type has. What a field's update needs is `SupportsOrd`
+  > and the `Y006` that enforces it. `Y016` no longer fires for these.
+
 The numeric rule is `infer_assign`'s rather than `infer_place_assign`'s: the
 requirement rides on the **target's** type, with the one exception ADR-085 gave a
 binding — `+=` on a `Text` field is concatenation and needs no number.

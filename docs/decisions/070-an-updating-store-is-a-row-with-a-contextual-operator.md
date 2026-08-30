@@ -76,6 +76,14 @@ is the update wrapper. MIR needed **no change at all**: it already emits
 
 ## Decision 4: the receiver is `Map[K, V]` with `V` bound to `Int`
 
+> **Superseded in part ([ADR-161](./161-an-updating-store-orders-by-the-values-own-type.md),
+> 2026-08-30).** The `Int` is gone: the wrappers order through the value's own
+> descriptor now, so the bound is `SupportsOrd` and a `Map[Text, Text]` updates.
+> The reason it *was* `Int` — what the wrapper read — is the sentence below, and
+> it is the sentence that changed. The rest of this decision stands: the bound is
+> still on the row rather than in the argument, and `Map` is still the only
+> receiver.
+
 The wrappers compare through `int_payload`, so a `Map[Text, Text]` would read its
 values as `i64`s. The row states that as a **bound** (`TypePattern::is_scalar`)
 rather than as a literal `Int` argument, for TY-31's reason: a bound *pins* an
@@ -85,6 +93,13 @@ followed by `d[k] min= 1` gives `d` a `Map[?K, Int]` rather than reporting.
 `Map` only. `Counter`, `Grid`, `Vec` and the rest have no updating store, because
 those are the two wrappers that exist — and a `Counter`'s `min=` would have to
 answer what an absent key's zero means, which §6.2 does not.
+
+> **Superseded in part ([ADR-161](./161-an-updating-store-orders-by-the-values-own-type.md),
+> 2026-08-30).** A `Vec`, a `Deque`, a `Grid`, a record field and a bare name all
+> update now; the wrappers they needed were written. The two halves of the
+> sentence above did not age the same way. "Those are the two wrappers that
+> exist" was never a reason, and it is the half that went. The `Counter` clause
+> was a reason, it still holds, and `Counter` is still refused.
 
 That receiver-shaped miss gets **its own message** under `Y020`: "values of type
 `Counter[?T]` cannot be updated with `min=`". The plain-store wording would be

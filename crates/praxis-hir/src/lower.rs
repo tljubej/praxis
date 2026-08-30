@@ -258,6 +258,18 @@ pub enum AssignOp {
     DivAssign,
     /// `%=`.
     RemAssign,
+    /// `x min= v` and `p.best min= v` — read the place, keep the smaller of the
+    /// two, write it back (ADR-161).
+    ///
+    /// **Only a name and a field reach MIR as these.** An indexed place carries
+    /// [`AssignOp::Assign`] and a `set` symbol that is the *updating* store row's
+    /// wrapper, because there the whole read-compare-write is the wrapper's and
+    /// a `Map`'s must not read at all. A name and a field have no row to call —
+    /// their storage is a MIR slot and a field index, which the compiler owns —
+    /// so the read-modify-write is the lowering, exactly as it is for `+=`.
+    MinAssign,
+    /// `x max= v` and `p.best max= v`. See [`AssignOp::MinAssign`].
+    MaxAssign,
 }
 
 /// A typed expression. Every variant carries its inferred `ty`.
@@ -1518,15 +1530,26 @@ impl<'a> Lowerer<'a> {
     /// lowering drops the statement, which is what every unresolvable statement
     /// here does.
     fn lower_place_assign(&mut self, stmt: &praxis_ast::PlaceAssignStmt) -> Option<TypedStmt> {
-        // `min=`/`max=` write **without reading** — that is what §6.2's "an
-        // absent entry accepts the first value" means, and the comparison is the
-        // wrapper's. So they lower as a plain store whose row is a different one,
-        // which inference already resolved (ADR-064).
+        // **`min=` and `max=` lower two ways, and the target decides which**
+        // (ADR-161).
+        //
+        // Over a *collection* they write without reading: the whole
+        // read-compare-write is the updating store row's wrapper, which is what
+        // lets a `Map` give an absent key §6.2's "accepts the first value" where
+        // a read would have faulted (§4.7). So they carry `AssignOp::Assign` and
+        // a `set` symbol that is a different row's, resolved by inference
+        // (ADR-064).
+        //
+        // Over a *name* or a *field* there is no row to call, because there is
+        // no collection: the storage is a MIR slot and a field index, both the
+        // compiler's own. There they are ordinary compound operators, and MIR
+        // does the read-modify-write it already does for `+=` — with the
+        // ordering, rather than an arithmetic, in the middle.
         let place_op = stmt.op();
         let op = match place_op {
-            praxis_ast::PlaceAssignOp::Set
-            | praxis_ast::PlaceAssignOp::Min
-            | praxis_ast::PlaceAssignOp::Max => AssignOp::Assign,
+            praxis_ast::PlaceAssignOp::Set => AssignOp::Assign,
+            praxis_ast::PlaceAssignOp::Min => AssignOp::MinAssign,
+            praxis_ast::PlaceAssignOp::Max => AssignOp::MaxAssign,
             praxis_ast::PlaceAssignOp::Add => AssignOp::AddAssign,
             praxis_ast::PlaceAssignOp::Sub => AssignOp::SubAssign,
             praxis_ast::PlaceAssignOp::Mul => AssignOp::MulAssign,
@@ -1535,6 +1558,24 @@ impl<'a> Lowerer<'a> {
         };
         let idx = match stmt.target()? {
             Expr::Index(idx) => idx,
+            // `x min= 10` — a name is a place, which `Y021`'s own message has
+            // always said. It arrives at the *place* statement rather than at
+            // `AssignStmt` only because the parser cannot tell which statement
+            // it is looking at until it has seen both tokens of a two-token
+            // operator, by which point the name is already an expression. The
+            // statement it lowers to is `AssignStmt`'s, so nothing downstream
+            // sees the difference.
+            Expr::Path(path) if place_op.is_update() => {
+                let name_tok = path.name()?;
+                let symbol = self.resolve_symbol_at(name_tok.text_range())?;
+                return Some(TypedStmt::Assign {
+                    symbol,
+                    name: name_tok.text().to_string(),
+                    op,
+                    value: self.lower_expr(&stmt.value()?),
+                    span: self.node_span(stmt.syntax()),
+                });
+            }
             // A field store needs no catalog row at all: the slot comes from the
             // record definition, and both halves of a compound operator go
             // through the one `LoadField`/`StoreField` pair MIR emits.
@@ -1565,6 +1606,14 @@ impl<'a> Lowerer<'a> {
             // statement.
             praxis_stdlib::MethodLowering::Intrinsic(_)
             | praxis_stdlib::MethodLowering::ScalarPrimitive(_) => return None,
+        };
+        // An indexed place writes without reading, whichever operator it is:
+        // `min=`/`max=` are the *row's* work here, not MIR's. See the note at
+        // the head of this function.
+        let op = if place_op.is_update() {
+            AssignOp::Assign
+        } else {
+            op
         };
         let receiver = idx.receiver().map(|r| self.lower_expr(&r))?;
         let indices: Vec<TypedExpr> = idx.indices().iter().map(|e| self.lower_expr(e)).collect();

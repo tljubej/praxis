@@ -193,3 +193,4 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-158: A direction off the grid is a `None`, and a record the runtime builds is nominal](./158-a-direction-off-the-grid-is-a-none-and-a-runtime-built-record-is-nominal.md)
 - [ADR-159: The extension ships to two registries from one `.vsix`, and its minor is the compiler's](./159-the-extension-ships-to-two-registries-and-its-minor-is-the-compilers.md)
 - [ADR-160: A marker stands where a statement does, and a guard is the program's own code](./160-a-marker-stands-where-a-statement-does-and-a-guard-is-the-programs-own-code.md)
+- [ADR-161: An updating store orders by the value's own type, and every place has one](./161-an-updating-store-orders-by-the-values-own-type.md)

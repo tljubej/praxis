@@ -1,0 +1,7 @@
+error[Y006]: values of type `(Int, Int)` cannot be ordered
+
+  unorderable-value.px:2:1
+  2 | best["a"] max= (3, 4)
+    | ^^^^^^^^^ values of type `(Int, Int)` cannot be ordered
+
+praxis: 1 error(s)

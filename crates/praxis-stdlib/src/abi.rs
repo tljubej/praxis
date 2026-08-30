@@ -270,6 +270,13 @@ runtime_symbols! {
     DequePushBack = "praxis_deque_push_back": (Ctx, Gc, Gc) -> GcUnit, AllocatesAndFaults;
     DequePushFront = "praxis_deque_push_front": (Ctx, Gc, Gc) -> GcUnit, AllocatesAndFaults;
     DequeSet = "praxis_deque_set": (Ctx, Gc, Gc, Gc) -> GcUnit, Faults;
+    // The three updating stores over an *indexed* receiver (ADR-161) share one
+    // shape and it is the plain store's, not the map's: the place either exists
+    // or is out of range, so they fault where `MapUpdateMin` allocates. Nothing
+    // is inserted and nothing grows — the slot is already there or the index was
+    // wrong.
+    DequeUpdateMax = "praxis_deque_update_max": (Ctx, Gc, Gc, Gc) -> GcUnit, Faults;
+    DequeUpdateMin = "praxis_deque_update_min": (Ctx, Gc, Gc, Gc) -> GcUnit, Faults;
     Dbg = "praxis_dbg": (Ctx, Gc) -> Gc, Pure;
     Dfs = "praxis_dfs": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     DfsDistance = "praxis_dfs_distance": (Ctx, Gc, Gc, Gc) -> Gc, AllocatesAndFaults;
@@ -338,6 +345,8 @@ runtime_symbols! {
     GridRow = "praxis_grid_row": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     GridSet = "praxis_grid_set": (Ctx, Gc, Gc, Gc, Gc) -> GcUnit, Faults;
     GridTranspose = "praxis_grid_transpose": (Ctx, Gc) -> Gc, Allocates;
+    GridUpdateMax = "praxis_grid_update_max": (Ctx, Gc, Gc, Gc, Gc) -> GcUnit, Faults;
+    GridUpdateMin = "praxis_grid_update_min": (Ctx, Gc, Gc, Gc, Gc) -> GcUnit, Faults;
     GridWidth = "praxis_grid_width": (Ctx, Gc) -> Gc, Allocates;
     IntAbs = "praxis_int_abs": (Ctx, Gc) -> Gc, AllocatesAndFaults;
     IntAdd = "praxis_int_add": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
@@ -428,6 +437,13 @@ runtime_symbols! {
     TupleGet = "praxis_tuple_get": (Ctx, Gc, RawI64) -> Gc, Pure;
     TupleSet = "praxis_tuple_set": (Ctx, Gc, RawI64, Gc) -> Gc, Pure;
     ValueCmp = "praxis_value_cmp": (Ctx, Gc, Gc) -> RawI64, Faults;
+    // `x min= v` and `p.best max= s` — the *place* forms of the updating store,
+    // where there is no collection row to call because there is no collection
+    // (ADR-161). Each answers one of the two `GcRef`s it was handed, so neither
+    // allocates and neither can fault: they are the one shape in the manifest
+    // that picks rather than computes.
+    ValueKeepMax = "praxis_value_keep_max": (Ctx, Gc, Gc) -> Gc, Pure;
+    ValueKeepMin = "praxis_value_keep_min": (Ctx, Gc, Gc) -> Gc, Pure;
     // The one wrapper an interpolation hole lowers to (ADR-147). `Allocates`
     // and not `AllocatesAndFaults`: every `GcRef` has a descriptor with a
     // `format` callback, so there is no value it can be handed that it cannot
@@ -478,6 +494,8 @@ runtime_symbols! {
     VecSortedByKey = "praxis_vec_sorted_by_key": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     VecToText = "praxis_vec_to_text": (Ctx, Gc) -> Gc, AllocatesAndFaults;
     VecUnique = "praxis_vec_unique": (Ctx, Gc) -> Gc, Allocates;
+    VecUpdateMax = "praxis_vec_update_max": (Ctx, Gc, Gc, Gc) -> GcUnit, Faults;
+    VecUpdateMin = "praxis_vec_update_min": (Ctx, Gc, Gc, Gc) -> GcUnit, Faults;
     // The sliding half of `VecChunks`'s pair; see that row for why it faults.
     VecWindows = "praxis_vec_windows": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     WriteStdout = "praxis_write_stdout": (Ctx, Gc) -> GcUnit, Pure;

@@ -469,6 +469,22 @@ impl Resolver {
             for e in [assign.target(), assign.value()].into_iter().flatten() {
                 self.resolve_expr(scope, &e);
             }
+            // …**except** when the target is a bare name, which happens for one
+            // shape: `x min= v` (ADR-161). That is a write, and a write is what
+            // [`Symbol::reassigned`] means — so it is marked here for
+            // `resolve_assign`'s reasons and with its consequences. Missing it
+            // is not a missing diagnostic: `reassigned` decides whether a
+            // capture is [`CaptureKind::ByCell`], so a closure would take an
+            // unboxed copy and `var best = 0; var f = |n| { best max= n }` would
+            // update a value nothing can read; and it decides generalization, so
+            // the binding would stay polymorphic across a write.
+            //
+            // It reads the *statement*, not the operator, on purpose: every
+            // spelling whose target can be a bare name is an update today, and a
+            // future one that is not would still be a write.
+            if let Some(praxis_ast::Expr::Path(path)) = assign.target() {
+                self.mark_reassigned(scope, path.name());
+            }
         } else if let Some(expr) = ExprStmt::cast(node.clone())
             && let Some(e) = expr.expr()
         {
@@ -688,14 +704,26 @@ impl Resolver {
     /// `var a = 1; a = 2; var a = "s"` writes the *first* `a`, and only the
     /// walk that has the scope at that point can say so.
     fn resolve_assign(&mut self, scope: ScopeId, stmt: &AssignStmt) {
-        if let Some(name_tok) = stmt.name()
+        self.mark_reassigned(scope, stmt.name());
+        if let Some(value) = stmt.value() {
+            self.resolve_expr(scope, &value);
+        }
+    }
+
+    /// Record that `name_tok` names the target of a write.
+    ///
+    /// One function, because there are two statements that write a bare name —
+    /// `x = 1` (an [`AssignStmt`]) and `x min= 1` (a `PlaceAssignStmt` whose
+    /// target is a `Path`, ADR-161) — and what the flag *causes* is far from
+    /// the flag: an unboxed closure capture and an over-general scheme. Two
+    /// copies of this would be two places for the second statement to be
+    /// forgotten in.
+    fn mark_reassigned(&mut self, scope: ScopeId, name_tok: Option<praxis_syntax::SyntaxToken>) {
+        if let Some(name_tok) = name_tok
             && let Some(symbol) = self.resolve_name_ref(scope, &name_tok)
             && let Some(sym) = self.out.names.get_mut(symbol)
         {
             sym.reassigned = true;
-        }
-        if let Some(value) = stmt.value() {
-            self.resolve_expr(scope, &value);
         }
     }
 

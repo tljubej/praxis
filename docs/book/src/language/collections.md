@@ -230,12 +230,12 @@ store.
 
 | receiver | `x[i]` reads | `x[i] = v` stores | `min=` / `max=` |
 |---|---|---|---|
-| `Vec[T]` | `T`, faults out of range | replaces, faults out of range | — |
-| `Deque[T]` | `T` at 0-based front offset | replaces, faults out of range | — |
+| `Vec[T]` | `T`, faults out of range | replaces, faults out of range | yes, when `T` is orderable |
+| `Deque[T]` | `T` at 0-based front offset | replaces, faults out of range | yes, when `T` is orderable |
 | `Text` | `Char` by Unicode scalar | — (a `Text` is immutable) | — |
-| `Map[K, V]` | `V`, **faults if absent** | sets, replacing any prior value | yes, when `V` is `Int` |
+| `Map[K, V]` | `V`, **faults if absent** | sets, replacing any prior value | yes, when `V` is orderable |
 | `Counter[T]` | `Int`, **zero if absent** | sets the count outright | — |
-| `Grid[T]` | `T` at `[x, y]` | sets the cell at `[x, y]` | — |
+| `Grid[T]` | `T` at `[x, y]` | sets the cell at `[x, y]` | yes, when `T` is orderable |
 
 `Set`, the heaps, `BitSet` and `Range` have no subscript at all, and there is no
 slicing anywhere — an index is a single `Int`, so `v[0..2]` is a type error
@@ -323,9 +323,49 @@ index are lowered once into locals that both the read and the write use, so
 
 ### `min=` and `max=`
 
-`Map` has two updating stores, and they exist because a read-modify-write cannot
-express them: an absent entry accepts the first value, where a plain subscript
-read of an absent key would fault.
+`place min= candidate` keeps the smaller of the two, and `max=` the larger.
+**Every place takes them** — a name, a record field, a `Vec` or `Deque` element,
+a `Grid` cell and a `Map` entry:
+
+```praxis
+// A name.
+var best = 0
+for n in [3, 9, 4, 1] {
+    best max= n
+}
+out(best)
+
+// A record field.
+struct Run { label: Text, fastest: Float }
+var r = Run { label: "monday", fastest: 99.0 }
+r.fastest min= 12.5
+r.fastest min= 30.0
+out(r.fastest)
+
+// A `Vec` element, and a `Grid` cell — both already there, both replaced in
+// place.
+var v = [10, 20, 30]
+v[1] min= 5
+v[2] max= 100
+out(v)
+
+var cost = Grid(3, 2, 99)
+cost[0, 0] min= 7
+cost[0, 0] min= 40
+out(cost[0, 0])
+```
+
+```text
+9
+12.5
+[10, 5, 100]
+7
+```
+
+Everywhere but a `Map` that is a convenience: `best max= n` is `best = max(best,
+n)` with the place written once. On a `Map` it is more than one, and that is why
+the operator exists at all — an absent entry accepts the first value, where a
+plain subscript read of an absent key would fault.
 
 ```praxis
 var distance = Map[Text, Int]()
@@ -348,14 +388,72 @@ out(best["b"])
 9
 ```
 
-Three constraints on the form. The value type must be `Int` — the wrappers
-compare through the integer payload, so `m["a"] min= "y"` is
-`error[Y001]: expected Int, found Text`. `Map` is the only receiver, and a
-`Counter` gets its own message rather than the plain-store one:
+Two rules and one grammar note. **The value type must be orderable** — the same
+`Int`, `Float`, `Char` and `Text` a heap element or a `sorted()` needs, because
+the update orders through the value's own comparison. So the alphabetically
+first `Text` and the best `Float` score are `min=` and `max=`'s work too:
+
+```praxis
+var first = Map[Text, Text]()
+first["fruit"] min= "pear"
+first["fruit"] min= "apple"
+first["fruit"] min= "quince"
+out(first["fruit"])
+
+var best = Map[Text, Float]()
+best["run"] max= 2.5
+best["run"] max= 10.25
+best["run"] max= -1.0
+out(best["run"])
+
+var earliest = Map[Int, Char]()
+earliest[1] min= 'z'
+earliest[1] min= 'b'
+out(earliest[1])
+```
+
+```text
+apple
+10.25
+b
+```
+
+A value type with no order is the refusal a heap's element gets, in the same
+words — it is the same missing comparison:
+
+```praxis
+var best = Map()
+best["a"] max= (3, 4)
+```
+
+```console
+$ praxis check unorderable-value.px --color never
+error[Y006]: values of type `(Int, Int)` cannot be ordered
+
+  unorderable-value.px:2:1
+  2 | best["a"] max= (3, 4)
+    | ^^^^^^^^^ values of type `(Int, Int)` cannot be ordered
+
+praxis: 1 error(s)
+```
+
+**The place has to be there** — and a `Map` entry is the one that need not be.
+`v[9] min= 1` on a three-element `Vec` faults with `index out of bounds`, exactly
+as `v[9] = 1` and `v[9]` do; nothing is ever inserted or appended. Only a `Map`
+takes an absent key, and only because §6.2 says what that means.
+
+Two receivers have no updating store at all, and each gets the message that says
+so rather than the plain-store one. A `Text` is immutable, so it has no store of
+any kind. A `Counter` has a plain store but no update, because its absent keys
+read as **zero** rather than as absent — so "keep the smaller" would have to say
+something about that zero, and §6.2 does not:
 
 ```text
 error[Y020]: values of type `Counter[?T]` cannot be updated with `min=` through 1 index(es)
 ```
+
+`c[k] = min(c[k], n)` is the spelling that works there, and it works precisely
+because a `Counter` read never faults.
 
 And the operator is contextual and adjacent: `min` and `max` are still ordinary
 [prelude](prelude.md) functions, so it is the `=` touching the identifier that

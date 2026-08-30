@@ -315,7 +315,7 @@ binder       := Ident | "_"
 
 assign_stmt  := Ident assign_op expr breakpoint?    -- a bare name target
               | expr assign_op expr breakpoint?     -- a place: m[k], p.x
-              | expr update_op expr breakpoint?     -- m[k] min= v
+              | expr update_op expr breakpoint?     -- any place: x, p.x, m[k]
 assign_op    := "=" | "+=" | "-=" | "*=" | "/=" | "%="
 update_op    := ("min" | "max") "="                 -- adjacent, no space
 
@@ -345,6 +345,13 @@ A `min=` / `max=` operator is two tokens because `min` is an ordinary
 identifier, so the grammar decides it by **adjacency** exactly as it does for
 `+=`: the `=` must immediately follow the name with no trivia between. Written
 with a space, `m[k] min = v` is not that operator, and the run-on is `P002`.
+
+That is also why a bare-name target takes the third production rather than the
+first. `x = 1` is settled on the token after the name, so it is an `assign_stmt`
+with a name target; `x min= 1` cannot be settled until both tokens of the
+operator have been read, by which point `x` has been parsed as an expression. The
+two are one statement after lowering, and nothing downstream can tell them
+apart.
 
 The `:bp` [breakpoint marker](../debugger/breakpoints.md) is settled the same
 way, for the same reason: `bp` is an ordinary identifier, so the `:` and the name

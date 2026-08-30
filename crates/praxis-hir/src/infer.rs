@@ -2206,6 +2206,21 @@ impl Inferer {
             .unwrap_or_else(|| self.db.fresh_var());
         let idx = match &target {
             Expr::Index(idx) => idx,
+            // `x min= 10` — a **name** is a place, which `Y021`'s own message
+            // has always said ("a name, a field, or an index"). It reaches this
+            // statement rather than `AssignStmt` only because the parser cannot
+            // tell which statement it is looking at until it has seen both
+            // tokens of a two-token operator; `x = 5` and `x += 1` commit on the
+            // token after the name and are `AssignStmt`s.
+            //
+            // Guarded on the operator rather than taking every `Path`: a plain
+            // `=` or a `+=` on a name never arrives here, so a `Path` under one
+            // of those is a shape nothing produces, and answering it here would
+            // be a second, quieter implementation of `infer_assign`.
+            Expr::Path(p) if stmt.op().is_update() => {
+                self.infer_name_update(stmt, p, value_ty);
+                return;
+            }
             // `p.x = 5` — a store into a record field (§4.5). Its own arm rather
             // than a catalog row: a field is selected by *name against one
             // record definition*, not dispatched on a receiver shape, which is
@@ -2264,9 +2279,11 @@ impl Inferer {
             idx.syntax().text_range(),
             Some(report),
         );
-        // Only the arithmetic compounds need a numeric value: an updating store's
-        // row already binds it to `Int`, which is what its wrapper reads.
-        if op.reads_before_writing() {
+        // Only the arithmetic compounds need a *numeric* value. An updating
+        // store needs an **orderable** one, which its row already asks for
+        // through the `Ord` bound on the map's value type: `first[w] min= line`
+        // over a `Map[Text, Text]` is a comparison and never a sum.
+        if op.is_arithmetic_compound() {
             self.require_cap_as(
                 value_ty,
                 Capability::Kind(CapKind::Numeric),
@@ -2282,6 +2299,33 @@ impl Inferer {
             stmt.syntax().text_range(),
             "%=",
         );
+    }
+
+    /// `x min= 10`, `x max= n` — an updating store into a **name** (ADR-161).
+    ///
+    /// The simplest place there is: no absent entry to give a first value to and
+    /// no index that might not be there, so all that is left of §6.2's operator
+    /// is the comparison. The name's own type is both the target's and the
+    /// candidate's, and it has to have an order.
+    ///
+    /// Reached only for `min=`/`max=` — see the guard at the call site — so
+    /// there is no arm here for the operators [`infer_assign`] owns.
+    ///
+    /// [`infer_assign`]: Self::infer_assign
+    fn infer_name_update(
+        &mut self,
+        stmt: &praxis_ast::PlaceAssignStmt,
+        path: &praxis_ast::PathExpr,
+        value_ty: Type,
+    ) {
+        // Through `infer_expr`, so the name resolves, records its reference and
+        // reports its own mistakes exactly as it would anywhere else: an
+        // undefined name is `N001` here as it is in `out(x)`, not a second
+        // message about assignment.
+        let name_ty = self.infer_expr(&Expr::Path(path.clone()));
+        let at = stmt.syntax().text_range();
+        self.unify_at(name_ty, value_ty, at);
+        self.require_cap(name_ty, Capability::Kind(CapKind::Ord), at);
     }
 
     /// `p.x = 5`, `p.x += 1` — a store into a record field (§4.5).
@@ -2310,30 +2354,18 @@ impl Inferer {
         let field_ty = self.infer_field_get(f);
         let at = stmt.syntax().text_range();
         let op = stmt.op();
-        // `min=`/`max=` are §6.2's **map** updates, and their whole semantics is
-        // about an entry that may be absent: "an absent entry accepts the first
-        // value". A field is always present, so there is no operation here to
-        // name — which is `Y016`'s shape (an operator a type does not have),
-        // not `Y020`'s (a subscript a receiver does not have).
-        let update = match op {
-            praxis_ast::PlaceAssignOp::Min => Some("min="),
-            praxis_ast::PlaceAssignOp::Max => Some("max="),
-            _ => None,
-        };
-        if let Some(spelling) = update {
-            let rendered = self.db.render(self.db.follow(field_ty));
-            self.diagnostics
-                .push(crate::diagnostics::operator_not_defined(
-                    self.file_span(at),
-                    spelling,
-                    &rendered,
-                ));
-            return;
-        }
         self.unify_at(field_ty, value_ty, at);
+        // `p.best max= score` — a field is a place, so it updates like one
+        // (ADR-161). A field is *always present*, so §6.2's "an absent entry
+        // accepts the first value" has nothing to apply to and nothing to
+        // decide: what is left is the comparison, and the comparison needs an
+        // order.
+        if op.is_update() {
+            self.require_cap(field_ty, Capability::Kind(CapKind::Ord), at);
+        }
         let text_concat_assign =
             op == praxis_ast::PlaceAssignOp::Add && is_text_scalar(&self.db, field_ty);
-        if op.reads_before_writing() && !text_concat_assign {
+        if op.is_arithmetic_compound() && !text_concat_assign {
             self.require_cap_as(
                 field_ty,
                 Capability::Kind(CapKind::Numeric),

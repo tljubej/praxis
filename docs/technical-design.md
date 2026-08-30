@@ -323,9 +323,11 @@ reassigned anywhere, exactly as `var values = Vec[Int]()` followed by `values.pu
 operator reads and writes one place: `nodes(i).count += 1` evaluates `nodes(i)`
 once.
 
-`min=` and `max=` are not among the spellings. They are §6.2's map updates, and
-what they mean — "an absent entry accepts the first value" — is about an entry
-that may not be there; a field always is.
+`min=` and `max=` are among the spellings, and mean here what they mean in §6.2:
+keep the better of the place and the candidate. "An absent entry accepts the
+first value" is the `Map` clause and has nothing to apply to — a field is always
+present — so what a field's update needs is only that its type satisfies
+`SupportsOrd` (§5.4).
 
 Parser templates can generate anonymous structural records without requiring a declaration.
 
@@ -824,14 +826,33 @@ carry one.
 counts[key] += 1
 ```
 
-Maps support language-defined update assignments:
+Every place supports the language-defined update assignments:
 
 ```praxis
 distance[key] min= candidate
 best[key] max= score
+grid[x, y] min= cost
+row[i] max= score
+run.fastest min= elapsed
+best max= n
 ```
 
-For `min=` and `max=`, an absent entry accepts the first value.
+`min=` keeps the smaller of the place and the candidate and `max=` the larger.
+The value type must satisfy `SupportsOrd` (§5.4) and the comparison is that
+type's own, so a `Text` or a `Float` place updates as readily as an `Int` one.
+
+Which places have them follows from what a place *is*, not from a list:
+
+- A name, a record field, a `Vec` or `Deque` element and a `Grid` cell are places
+  that are always there. Out of range is out of range — an index that names no
+  element faults exactly as it does for a read or a plain store — so an update
+  never inserts.
+- A `Map` entry may be absent, and **for `min=` and `max=` an absent entry
+  accepts the first value.** This is the case no read-modify-write expresses,
+  because a subscript read of an absent key faults (§4.7).
+- A `Counter` has none: its absent keys read as zero rather than as absent, so
+  the comparison would have to be given a meaning for that zero. A `Text` has
+  none because it is immutable and has no store at all.
 
 #### Which receivers a subscript reads and writes
 

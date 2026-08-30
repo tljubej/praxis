@@ -990,7 +990,8 @@ receiver's shape and the index count exactly as a method call is. Their names �
 them by name; the subscript grammar is their only caller.
 
 Six receivers read. Five of the six also store: every one but `Text`, which is
-immutable.
+immutable. **Four of those five also update** — `min=` and `max=` — and the one
+left out is `Counter`, whose absent keys read as zero rather than as absent.
 
 | Receiver | Spelling | Result | Mutates | Faults | Allocates | What it does |
 |---|---|---|---|---|---|---|
@@ -1005,8 +1006,14 @@ immutable.
 | `Grid[T]` | `g[x, y] = value` | `Unit` | yes | yes | no | `g[x, y] = value` — set the cell at (x, y); faults if out of range. |
 | `Map[K, V]` | `m[key] = value` | `Unit` | yes | no | yes | `m[key] = value` — set `key`, replacing any prior value. |
 | `Vec[T]` | `v[i] = value` | `Unit` | yes | yes | no | `v[i] = value` — replace the element at `i`; faults if out of range (it never appends — `push` is the spelling that grows a vector). |
-| `Map[K, Int]` | `m[key] max= n` | `Unit` | yes | no | yes | `m[key] max= n` — keep the larger value; an absent entry accepts the first value. |
-| `Map[K, Int]` | `m[key] min= n` | `Unit` | yes | no | yes | `m[key] min= n` — keep the smaller value; an absent entry accepts the first value. |
+| `Deque[T]` | `d[i] max= x` | `Unit` | yes | yes | no | `d[i] max= candidate` — keep the larger of the element (0-based from the front) and the candidate; faults if `i` is out of range. The element type must be orderable. |
+| `Deque[T]` | `d[i] min= x` | `Unit` | yes | yes | no | `d[i] min= candidate` — keep the smaller of the element (0-based from the front) and the candidate; faults if `i` is out of range. The element type must be orderable. |
+| `Grid[T]` | `g[x, y] max= c` | `Unit` | yes | yes | no | `grid[x, y] max= candidate` — keep the larger of the cell and the candidate; faults if (x, y) is out of range. The cell type must be orderable. |
+| `Grid[T]` | `g[x, y] min= c` | `Unit` | yes | yes | no | `grid[x, y] min= candidate` — keep the smaller of the cell and the candidate; faults if (x, y) is out of range. The cell type must be orderable. |
+| `Map[K, V]` | `m[key] max= v` | `Unit` | yes | no | yes | `m[key] max= v` — keep the larger value; an absent entry accepts the first value. The value type must be orderable. |
+| `Map[K, V]` | `m[key] min= v` | `Unit` | yes | no | yes | `m[key] min= v` — keep the smaller value; an absent entry accepts the first value. The value type must be orderable. |
+| `Vec[T]` | `v[i] max= x` | `Unit` | yes | yes | no | `v[i] max= candidate` — keep the larger of the element and the candidate; faults if `i` is out of range. The element type must be orderable. |
+| `Vec[T]` | `v[i] min= x` | `Unit` | yes | yes | no | `v[i] min= candidate` — keep the smaller of the element and the candidate; faults if `i` is out of range. The element type must be orderable. |
 
 ```praxis
 var v = [10, 20, 30]
@@ -1050,6 +1057,20 @@ a
 the other two, because they give an absent entry a meaning no read can express:
 the first value is accepted as-is. A subscript *read* of an absent `Map` key
 faults, so there would be nothing to compare against.
+
+The comparison is the **value's own**, the one `sorted()` and a heap order
+through, so the value type has to be orderable and any orderable type will do:
+`first[word] min= line` keeps the earliest `Text` exactly as a relaxation keeps
+the shortest `Int` distance.
+
+The other three receivers have no absence to give a meaning to — a `Vec`,
+`Deque` or `Grid` index is in range or it faults — so their rows are the
+comparison and nothing else: `v[i] min= x` is `v[i] = min(v[i], x)` with the
+place written once. They are rows all the same, because dispatch on the
+receiver's shape and its index count is what a subscript *is* here. A **name** and
+a **record field** take the operators too and are not rows at all, for the reason
+`p.x` is not a method call: their storage is a slot the compiler owns, so there
+is no receiver to dispatch on.
 
 ```praxis
 var m = Map()

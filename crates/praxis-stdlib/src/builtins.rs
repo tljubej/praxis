@@ -198,12 +198,29 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(counter_index_set())
         .entry(grid_index())
         .entry(grid_index_set())
-        // …and the two updating stores §6.2 writes. Map only: they are the two
-        // wrappers that exist, and an absent entry accepting the first value is
-        // a semantics no read-modify-write over the rows above can express,
-        // because a subscript read of an absent key faults (§4.7).
+        // …and the updating stores §6.2 writes, on every receiver that has a
+        // place to update (ADR-161). Two shapes, and the split is the receiver's
+        // own answer about an absent index rather than a preference:
+        //
+        // * `Map` **inserts**. "An absent entry accepts the first value" is a
+        //   semantics no read-modify-write over the rows above can express,
+        //   because a subscript read of an absent key faults (§4.7).
+        // * `Vec`, `Deque` and `Grid` **replace**, and an index that is not
+        //   there faults exactly as their plain store's does. Nothing is
+        //   inserted, because nothing in those three ever is.
+        //
+        // `Counter` has none: its absent keys read as zero rather than as
+        // absent, so "keep the smaller" would have to mean something about that
+        // zero, and §6.2 does not say what. `Text` has none because it has no
+        // store at all.
         .entry(map_index_min())
         .entry(map_index_max())
+        .entry(vec_index_min())
+        .entry(vec_index_max())
+        .entry(deque_index_min())
+        .entry(deque_index_max())
+        .entry(grid_index_min())
+        .entry(grid_index_max())
         // Keyed enumeration: §3.3's `counts.values()`, plus the `Map` siblings.
         .entry(counter_keys())
         .entry(counter_values())
@@ -326,6 +343,55 @@ fn vec_index_set() -> MethodEntry {
     }
 }
 
+/// The `Vec[T]` receiver of `min=`/`max=`, whose element must be **orderable**
+/// — [`map_of_k_ordered_value`]'s rule one receiver over.
+fn vec_of_ordered_t() -> TypePattern {
+    TypePattern::Collection {
+        ctor: CollectionCtor::Vec,
+        args: vec![TypePattern::of_kind("T", crate::CapKind::Ord)],
+    }
+}
+
+/// `v[i] min= candidate` — and [`vec_index_max`], its dual.
+///
+/// # An indexed receiver updates a place that is already there
+///
+/// The `Map` rows exist because a read-modify-write cannot say "an absent entry
+/// accepts the first value". This one does not need that excuse and does not
+/// get it: a `Vec` index is in range or it faults, so `v[i] min= x` *is*
+/// `v[i] = min(v[i], x)` — with the receiver and the index lowered once, and
+/// with the ordering taken from the element's own descriptor rather than from
+/// the prelude's `Int`-only `min`. It is a row for the same reason the plain
+/// store is one (ADR-064): dispatch on the receiver's shape and its arity is
+/// what a subscript *is* here.
+fn vec_index_min() -> MethodEntry {
+    MethodEntry {
+        receiver: vec_of_ordered_t(),
+        name: crate::catalog::INDEX_STORE_MIN,
+        params: vec![TypePattern::Scalar(ScalarType::Int), TypePattern::var("T")],
+        result: TypePattern::Unit,
+        purity: Purity::Impure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecUpdateMin),
+        doc: "`v[i] min= candidate` — keep the smaller of the element and the \
+              candidate; faults if `i` is out of range. The element type must be \
+              orderable.",
+    }
+}
+
+fn vec_index_max() -> MethodEntry {
+    MethodEntry {
+        receiver: vec_of_ordered_t(),
+        name: crate::catalog::INDEX_STORE_MAX,
+        params: vec![TypePattern::Scalar(ScalarType::Int), TypePattern::var("T")],
+        result: TypePattern::Unit,
+        purity: Purity::Impure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecUpdateMax),
+        doc: "`v[i] max= candidate` — keep the larger of the element and the \
+              candidate; faults if `i` is out of range. The element type must be \
+              orderable.",
+    }
+}
+
 fn deque_index() -> MethodEntry {
     MethodEntry {
         receiver: deque_of_t(),
@@ -348,6 +414,45 @@ fn deque_index_set() -> MethodEntry {
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::DequeSet),
         doc: "`d[i] = value` — replace the element at `i` (0-based from the front); \
               faults if out of range (it never inserts).",
+    }
+}
+
+/// The `Deque[T]` receiver of `min=`/`max=`. See [`vec_of_ordered_t`].
+fn deque_of_ordered_t() -> TypePattern {
+    TypePattern::Collection {
+        ctor: CollectionCtor::Deque,
+        args: vec![TypePattern::of_kind("T", crate::CapKind::Ord)],
+    }
+}
+
+/// `d[i] min= candidate` — and [`deque_index_max`], its dual. See
+/// [`vec_index_min`] for why an indexed receiver's updating store faults where
+/// the `Map` one inserts.
+fn deque_index_min() -> MethodEntry {
+    MethodEntry {
+        receiver: deque_of_ordered_t(),
+        name: crate::catalog::INDEX_STORE_MIN,
+        params: vec![TypePattern::Scalar(ScalarType::Int), TypePattern::var("T")],
+        result: TypePattern::Unit,
+        purity: Purity::Impure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::DequeUpdateMin),
+        doc: "`d[i] min= candidate` — keep the smaller of the element (0-based \
+              from the front) and the candidate; faults if `i` is out of range. \
+              The element type must be orderable.",
+    }
+}
+
+fn deque_index_max() -> MethodEntry {
+    MethodEntry {
+        receiver: deque_of_ordered_t(),
+        name: crate::catalog::INDEX_STORE_MAX,
+        params: vec![TypePattern::Scalar(ScalarType::Int), TypePattern::var("T")],
+        result: TypePattern::Unit,
+        purity: Purity::Impure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::DequeUpdateMax),
+        doc: "`d[i] max= candidate` — keep the larger of the element (0-based \
+              from the front) and the candidate; faults if `i` is out of range. \
+              The element type must be orderable.",
     }
 }
 
@@ -389,47 +494,57 @@ fn map_index_set() -> MethodEntry {
     }
 }
 
-/// The `Map[K, V]` receiver of `min=`/`max=`, whose value is bound to `Int`.
+/// The `Map[K, V]` receiver of `min=`/`max=`, whose value must be **orderable**.
 ///
-/// A **bound** rather than a literal `Int` argument: the bound *pins* an
-/// unresolved value type instead of merely permitting it, so `var d = Map()`
-/// followed by `d[k] min= 1` gives `d` an `Int` value type rather than
-/// reporting. The bound is what the wrapper needs — `praxis_map_update_min`
-/// compares through `int_payload`, so a `Map[Text, Text]` would read its values
-/// as `i64`s.
-fn map_of_k_int_value() -> TypePattern {
+/// Every type the language can compare with `<`, not `Int` alone: the wrappers
+/// order through the value's own descriptor `compare` callback (ADR-045), which
+/// is the callback `sorted` and a heap already order through. So
+/// `earliest[stop] min= arrival` relaxes a `Map[Text, Float]` and
+/// `first[word] min= line` keeps the lexicographically smallest `Text`.
+///
+/// # A capability bound asks where the scalar bound pinned, and the pinning was never the bound's
+///
+/// [`Bound::Kind`](crate::Bound::Kind) is discharged through the constraint
+/// channel, so an unresolved value type is *deferred* rather than resolved,
+/// where [`Bound::Is`](crate::Bound::Is) unified. That costs nothing here that
+/// the row was relying on: `var d = Map()` followed by `d[k] min= 1` still ends
+/// with `d: Map[?K, Int]`, because the value is the row's **`V` parameter** and
+/// `infer_catalog_call` unifies each parameter with its argument as it goes.
+/// What `Is(Int)` added on top of that was the *refusal* of every other value
+/// type, and the refusal is the thing being widened.
+fn map_of_k_ordered_value() -> TypePattern {
     TypePattern::Collection {
         ctor: CollectionCtor::Map,
         args: vec![
             TypePattern::var("K"),
-            TypePattern::is_scalar("V", ScalarType::Int),
+            TypePattern::of_kind("V", crate::CapKind::Ord),
         ],
     }
 }
 
 fn map_index_min() -> MethodEntry {
     MethodEntry {
-        receiver: map_of_k_int_value(),
+        receiver: map_of_k_ordered_value(),
         name: crate::catalog::INDEX_STORE_MIN,
         params: vec![TypePattern::var("K"), TypePattern::var("V")],
         result: TypePattern::Unit,
         purity: Purity::Impure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::MapUpdateMin),
         doc: "`d[key] min= candidate` — keep the smaller value; an absent entry \
-              accepts the first value.",
+              accepts the first value. The value type must be orderable.",
     }
 }
 
 fn map_index_max() -> MethodEntry {
     MethodEntry {
-        receiver: map_of_k_int_value(),
+        receiver: map_of_k_ordered_value(),
         name: crate::catalog::INDEX_STORE_MAX,
         params: vec![TypePattern::var("K"), TypePattern::var("V")],
         result: TypePattern::Unit,
         purity: Purity::Impure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::MapUpdateMax),
         doc: "`b[key] max= score` — keep the larger value; an absent entry accepts \
-              the first value.",
+              the first value. The value type must be orderable.",
     }
 }
 
@@ -485,6 +600,56 @@ fn grid_index_set() -> MethodEntry {
         purity: Purity::Impure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridSet),
         doc: "`grid[x, y] = value` — set the cell at (x, y); faults if out of range.",
+    }
+}
+
+/// The `Grid[T]` receiver of `min=`/`max=`. See [`vec_of_ordered_t`].
+fn grid_of_ordered_t() -> TypePattern {
+    TypePattern::Collection {
+        ctor: CollectionCtor::Grid,
+        args: vec![TypePattern::of_kind("T", crate::CapKind::Ord)],
+    }
+}
+
+/// `g[x, y] min= candidate` — and [`grid_index_max`], its dual.
+///
+/// The shape the operator is wanted for most often: a `Grid[Int]` of best costs,
+/// already sized and already filled, relaxed cell by cell. See [`vec_index_min`]
+/// for why an indexed receiver's updating store faults where the `Map` one
+/// inserts.
+fn grid_index_min() -> MethodEntry {
+    MethodEntry {
+        receiver: grid_of_ordered_t(),
+        name: crate::catalog::INDEX_STORE_MIN,
+        params: vec![
+            TypePattern::Scalar(ScalarType::Int),
+            TypePattern::Scalar(ScalarType::Int),
+            TypePattern::var("T"),
+        ],
+        result: TypePattern::Unit,
+        purity: Purity::Impure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridUpdateMin),
+        doc: "`grid[x, y] min= candidate` — keep the smaller of the cell and the \
+              candidate; faults if (x, y) is out of range. The cell type must be \
+              orderable.",
+    }
+}
+
+fn grid_index_max() -> MethodEntry {
+    MethodEntry {
+        receiver: grid_of_ordered_t(),
+        name: crate::catalog::INDEX_STORE_MAX,
+        params: vec![
+            TypePattern::Scalar(ScalarType::Int),
+            TypePattern::Scalar(ScalarType::Int),
+            TypePattern::var("T"),
+        ],
+        result: TypePattern::Unit,
+        purity: Purity::Impure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::GridUpdateMax),
+        doc: "`grid[x, y] max= candidate` — keep the larger of the cell and the \
+              candidate; faults if (x, y) is out of range. The cell type must be \
+              orderable.",
     }
 }
 
@@ -3285,54 +3450,96 @@ mod tests {
             "indexing faults where `.get` answers"
         );
 
-        // The two **updating** stores: `Map` only, at the same arity as its
-        // plain store, and pointing at wrappers of their own — a row that
-        // reused `MapInsert` would spell `min=` and mean `=`.
-        let map_int_value = map_of_k_int_value();
-        let plain_store = cat
-            .by_receiver_and_name(&map_pat, crate::catalog::INDEX_STORE)
-            .next()
-            .expect("Map's store")
-            .lowering
-            .clone();
+        // The **updating** stores (ADR-161): four receivers, each at the same
+        // arity as its own plain store, each pointing at a wrapper of its own —
+        // a row that reused `MapInsert` would spell `min=` and mean `=`.
+        //
+        // Asked through `pattern_matches` rather than through
+        // `by_receiver_and_name`, and that is not a stylistic choice. The
+        // updating rows carry an `Ord` **bound** on the element where the plain
+        // store's receiver does not, and `by_receiver_and_name` compares
+        // receivers with `==`, so `Vec[T]` and `Vec[T: Ord]` are two different
+        // patterns to it. Every "no other receiver has one" assertion below
+        // would pass *vacuously* if it were asked that way. `pattern_matches` is
+        // what dispatch itself uses, so this asks the question the compiler asks.
+        let updating = |receiver: &TypePattern, name: &str| -> Vec<&MethodEntry> {
+            cat.entries()
+                .iter()
+                .filter(|e| {
+                    e.name == name && crate::type_pattern::pattern_matches(&e.receiver, receiver)
+                })
+                .collect()
+        };
         for (name, what) in [
             (crate::catalog::INDEX_STORE_MIN, "min="),
             (crate::catalog::INDEX_STORE_MAX, "max="),
         ] {
-            let hits: Vec<_> = cat.by_receiver_and_name(&map_int_value, name).collect();
-            assert_eq!(hits.len(), 1, "`{what}` is one row on a Map");
-            assert_eq!(hits[0].arity(), 2, "`{what}` takes its key and its value");
-            assert_ne!(
-                hits[0].lowering, plain_store,
-                "`{what}` must not lower to the plain store"
-            );
-            // …and no other receiver has one, including the collections that do
-            // have a plain store.
-            for (pat, other) in [
-                (of(CollectionCtor::Counter, 1), "Counter"),
-                (of(CollectionCtor::Grid, 1), "Grid"),
-                (of(CollectionCtor::Vec, 1), "Vec"),
-                (of(CollectionCtor::Set, 1), "Set"),
+            // The four that have one, with the arity and the bound each needs.
+            for (pat, arity, var, who) in [
+                (map_of_k_v(), 2, "V", "Map"),
+                (of(CollectionCtor::Vec, 1), 2, "T", "Vec"),
+                (of(CollectionCtor::Deque, 1), 2, "T", "Deque"),
+                (of(CollectionCtor::Grid, 1), 3, "T", "Grid"),
             ] {
+                let hits = updating(&pat, name);
+                assert_eq!(hits.len(), 1, "`{what}` is one row on a {who}");
                 assert_eq!(
-                    cat.by_receiver_and_name(&pat, name).count(),
-                    0,
-                    "{other} has no `{what}`"
+                    hits[0].arity(),
+                    arity,
+                    "{who}'s `{what}` takes its indices and its value"
+                );
+                let plain_store = cat
+                    .entries()
+                    .iter()
+                    .find(|e| {
+                        e.name == crate::catalog::INDEX_STORE
+                            && crate::type_pattern::pattern_matches(&e.receiver, &pat)
+                    })
+                    .unwrap_or_else(|| panic!("{who}'s store"));
+                assert_ne!(
+                    hits[0].lowering, plain_store.lowering,
+                    "{who}'s `{what}` must not lower to its plain store"
+                );
+                // The bound is the **capability**, not a scalar. A row written
+                // `Bound::Is(ScalarType::Int)` would still pass every assertion
+                // around it while refusing a `Map[Text, Text]` or a `Vec[Text]`
+                // — the wrappers order through the value's own `compare`
+                // (ADR-045), so the rule is `SupportsOrd` and the row has to say
+                // exactly that.
+                assert_eq!(
+                    hits[0].bounds(),
+                    vec![(var, crate::Bound::Kind(crate::CapKind::Ord))],
+                    "{who}'s `{what}` is bound to an order and to nothing narrower"
                 );
             }
+            // …and the receivers that have none, including the two that do have
+            // a plain store. A `Counter`'s absent key reads as zero rather than
+            // as absent, so "keep the smaller" would have to say something about
+            // that zero which §6.2 does not; a `Text` is immutable.
+            for (pat, other) in [
+                (of(CollectionCtor::Counter, 1), "Counter"),
+                (of(CollectionCtor::Set, 1), "Set"),
+                (text_receiver(), "Text"),
+                (of(CollectionCtor::MinHeap, 1), "MinHeap"),
+                (of(CollectionCtor::BitSet, 0), "BitSet"),
+            ] {
+                assert!(updating(&pat, name).is_empty(), "{other} has no `{what}`");
+            }
         }
-        // The two are different rows from each other, or one of them computes
-        // the other's answer.
-        assert_ne!(
-            cat.by_receiver_and_name(&map_int_value, crate::catalog::INDEX_STORE_MIN)
-                .next()
-                .expect("min=")
-                .lowering,
-            cat.by_receiver_and_name(&map_int_value, crate::catalog::INDEX_STORE_MAX)
-                .next()
-                .expect("max=")
-                .lowering,
-        );
+        // Each receiver's two are different rows from each other, or one of them
+        // computes the other's answer.
+        for (pat, who) in [
+            (map_of_k_v(), "Map"),
+            (of(CollectionCtor::Vec, 1), "Vec"),
+            (of(CollectionCtor::Deque, 1), "Deque"),
+            (of(CollectionCtor::Grid, 1), "Grid"),
+        ] {
+            assert_ne!(
+                updating(&pat, crate::catalog::INDEX_STORE_MIN)[0].lowering,
+                updating(&pat, crate::catalog::INDEX_STORE_MAX)[0].lowering,
+                "{who}'s `min=` and `max=` are two wrappers"
+            );
+        }
 
         // No subscript name is an identifier, so the subscript grammar is their
         // only caller: the parser accepts only an `Ident` after `.`.

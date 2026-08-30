@@ -8225,6 +8225,139 @@ fn an_updating_store_keeps_the_better_value_and_accepts_the_first() {
     assert_eq!(result.as_int(), 1);
 }
 
+/// An updating store orders by the value's own type, end to end: the type
+/// checker admits every orderable value type, and the wrapper the backend calls
+/// orders each one the way the language says it orders.
+///
+/// Beside the runtime's own
+/// `an_updating_store_orders_by_the_values_own_type` because the two answer
+/// different questions. That one calls the wrapper directly and pins the
+/// comparison; this one goes through inference, MIR and codegen, so it also
+/// pins that the row *resolves* for a `Map[Text, Text]` and that nothing between
+/// here and the wrapper unboxed the value as an `Int` on the way.
+#[test]
+fn an_updating_store_orders_every_orderable_value_type() {
+    // `Text`, lexicographically — the case the old `int_payload` comparison
+    // answered by comparing two addresses.
+    let (rt, result) = run_main(
+        "fn main() -> Text {\n  var first = Map()\n  first[\"f\"] min= \"pear\"\n  \
+         first[\"f\"] min= \"apple\"\n  first[\"f\"] min= \"quince\"\n  first[\"f\"]\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(result.as_text(), "apple");
+
+    // `Float`, numerically — and on the negative side of zero, where the bit
+    // order runs backwards and an `i64` compare keeps `-1.0`.
+    let (rt, result) = run_main(
+        "fn main() -> Float {\n  var d = Map()\n  d[\"k\"] min= -1.0\n  \
+         d[\"k\"] min= -2.0\n  d[\"k\"] min= 3.0\n  d[\"k\"]\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert!((result.as_float() - -2.0).abs() < 1e-12);
+
+    // `Char`, by scalar value, out of a payload narrower than a word.
+    let (rt, result) = run_main(
+        "fn main() -> Char {\n  var d = Map()\n  d[1] max= \'b\'\n  d[1] max= \'z\'\n  \
+         d[1] max= \'m\'\n  d[1]\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(result.as_char(), 'z');
+
+    // An absent entry accepts the first value for a non-`Int` type too: the
+    // insert path never reaches a comparison, so it is the half that would keep
+    // working if the ordering were wrong.
+    let (rt, result) = run_main(
+        "fn main() -> Text {\n  var d = Map()\n  d[\"fresh\"] max= \"only\"\n  d[\"fresh\"]\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(result.as_text(), "only");
+
+    // …and the value type is still the map's: a `Map[Text, Text]` relaxed
+    // through a generic helper holds `Text`, and `.len()` on the answer is what
+    // says so — an `Int` hiding in there would not have one.
+    let (rt, result) = run_main(
+        "fn keep_first(m, k, v) {\n  m[k] min= v\n}\n\
+         fn main() -> Int {\n  var m = Map()\n  keep_first(m, 1, \"delta\")\n  \
+         keep_first(m, 1, \"al\")\n  m[1].len()\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(
+        result.as_int(),
+        2,
+        "\"al\" is the smaller Text, and it is two chars"
+    );
+}
+
+/// `min=` and `max=` on the two places that are **not** a collection: a name and
+/// a record field (ADR-161).
+///
+/// These lower differently from every case above and the difference is the point
+/// — there is no catalog row, because there is no receiver to dispatch on. MIR
+/// does the read-modify-write it already does for `+=`, with `ValueKeepMin` /
+/// `ValueKeepMax` where the arithmetic would be, so this is where that path is
+/// checked end to end.
+#[test]
+fn an_updating_store_works_on_a_name_and_on_a_field() {
+    // A name, and the accumulate-a-best loop it exists for.
+    let (rt, result) = run_main(
+        "fn main() -> Int {\n  var best = 0\n  \
+         for n in [3, 9, 4, 1] { best max= n }\n  best\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 9);
+
+    // A name of a non-numeric orderable type: the path is one runtime call that
+    // *picks*, so `Text` needs no arm of its own.
+    let (rt, result) = run_main(
+        "fn main() -> Text {\n  var w = \"pear\"\n  w min= \"apple\"\n  \
+         w min= \"quince\"\n  w\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(result.as_text(), "apple");
+
+    // …and a `Float`, on the negative side of zero where an `i64` compare of the
+    // bits runs backwards.
+    let (rt, result) =
+        run_main("fn main() -> Float {\n  var f = 2.5\n  f min= -1.5\n  f min= 3.0\n  f\n}\n");
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert!((result.as_float() - -1.5).abs() < 1e-12);
+
+    // A record field, which is a place for the same reason (ADR-124) and
+    // reaches MIR through `FieldAssign` rather than `Assign`.
+    let (rt, result) = run_main(
+        "struct Run { label: Text, best: Int }\n\
+         fn main() -> Int {\n  var r = Run { label: \"a\", best: 0 }\n  \
+         r.best max= 7\n  r.best max= 3\n  r.best max= 5\n  r.best\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 7);
+
+    // **A binding a closure captures is written through its cell.** The flag
+    // that decides this is `Symbol::reassigned`, set by the resolver when it
+    // sees the write — and `x min= v` is a write the resolver has to be told
+    // about, because its target is a `Path` *expression* rather than the name
+    // token an `AssignStmt` carries. Miss it and the capture is by value: the
+    // update inside the closure writes a copy, this answers 0, and nothing else
+    // in the suite notices.
+    let (rt, result) = run_main(
+        "fn main() -> Int {\n  var best = 0\n  var bump = |n| { best max= n }\n  \
+         bump(3)\n  bump(9)\n  bump(4)\n  best\n}\n",
+    );
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(result.as_int(), 9, "the closure writes through the cell");
+
+    // A tie keeps the incumbent here too, which is only observable through a
+    // value that is equal to another and prints differently.
+    let (rt, result) =
+        run_main("fn main() -> Text {\n  var f = 0.0\n  f min= -0.0\n  f.to_text()\n}\n");
+    assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());
+    assert_eq!(
+        result.as_text(),
+        "0.0",
+        "a tie keeps the value that is there"
+    );
+}
+
 /// A destructuring `for` binding reads the components it names, once per step —
 /// the half no type test can see.
 #[test]

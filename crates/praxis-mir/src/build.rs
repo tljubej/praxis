@@ -2205,6 +2205,16 @@ fn lower_compound_arith(
     operand_ty: praxis_typeck::Type,
     span: Option<(u32, u32)>,
 ) -> Option<LocalId> {
+    // `min=`/`max=` are answered **before** `arith_kind`, and that ordering is
+    // the rule rather than an optimization. They are not arithmetic: the
+    // ordering is the value's own (ADR-045), so one wrapper answers for every
+    // orderable type — including `Char`, which has no arm below and would fall
+    // to the `Int` one and be added.
+    if let Some(sym) = op_to_keep(op) {
+        let kept = b.alloc_gc(MirType::Opaque, None, LocalDebugKind::Temp, span);
+        b.call_runtime(kept, sym, vec![cur, rhs]);
+        return Some(kept);
+    }
     match arith_kind(b, operand_ty) {
         ArithVia::Int => {
             let result = lower_int_binop(b, op_to_int_binop(op), cur, rhs);
@@ -4837,6 +4847,19 @@ fn snapshot(b: &mut Builder<'_>, source: LocalId, sym: RuntimeSymbol) -> LocalId
 
 // --- helpers --------------------------------------------------------------
 
+/// The wrapper that answers "which of these two to keep", for the two operators
+/// that pick rather than compute — and `None` for the six that compute.
+///
+/// The argument order is `(current, candidate)` and it is load-bearing: a tie
+/// keeps `current`, which is every updating store's rule (ADR-161).
+fn op_to_keep(op: AssignOp) -> Option<RuntimeSymbol> {
+    match op {
+        AssignOp::MinAssign => Some(RuntimeSymbol::ValueKeepMin),
+        AssignOp::MaxAssign => Some(RuntimeSymbol::ValueKeepMax),
+        _ => None,
+    }
+}
+
 fn op_to_int_binop(op: AssignOp) -> IntBinOp {
     match op {
         AssignOp::AddAssign => IntBinOp::Add,
@@ -4845,6 +4868,12 @@ fn op_to_int_binop(op: AssignOp) -> IntBinOp {
         AssignOp::DivAssign => IntBinOp::Div,
         AssignOp::RemAssign => IntBinOp::Rem,
         AssignOp::Assign => IntBinOp::Add, // unused; Assign handled separately
+        // Unused for the same reason, one step earlier: `min=`/`max=` are not
+        // arithmetic and `lower_compound_arith` answers them before it asks
+        // which arithmetic this is. An `Int` arm here would be a *plausible*
+        // wrong answer — `x min= 1` compiling to `x = x + 1` — which is why the
+        // two are named rather than folded into the `Assign` arm.
+        AssignOp::MinAssign | AssignOp::MaxAssign => IntBinOp::Add,
     }
 }
 
@@ -4861,6 +4890,8 @@ fn op_to_float_binop(op: AssignOp) -> Option<FloatBinOp> {
         AssignOp::MulAssign => FloatBinOp::Mul,
         AssignOp::DivAssign => FloatBinOp::Div,
         AssignOp::RemAssign | AssignOp::Assign => return None,
+        // Not arithmetic at all — see `op_to_int_binop`.
+        AssignOp::MinAssign | AssignOp::MaxAssign => return None,
     })
 }
 
@@ -7452,6 +7483,51 @@ out(a)"
         );
         assert_eq!(calls(compound, RuntimeSymbol::MapInsert), 2);
         assert_eq!(calls(compound, RuntimeSymbol::MapUpdateMin), 0);
+
+        // **The indexed receivers are the same shape** (ADR-161): one call to
+        // their own wrapper, and no `[]`/`[]=` pair. The wrapper reads the slot
+        // itself, which is not a MIR call and is the point — a lowering that
+        // emitted the read here would be a second `get` the `Map` row must never
+        // have.
+        const VEC: &str = "fn main() -> Int {\n  var v = [1, 2]\n  v[0] min= 5\n  v[0]\n}";
+        const GRID: &str =
+            "fn main() -> Int {\n  var g = Grid(2, 2, 9)\n  g[0, 0] max= 5\n  g[0, 0]\n}";
+        assert_eq!(calls(VEC, RuntimeSymbol::VecUpdateMin), 1);
+        assert_eq!(calls(GRID, RuntimeSymbol::GridUpdateMax), 1);
+        assert_eq!(calls(VEC, RuntimeSymbol::VecSet), 0, "no plain store");
+        assert_eq!(calls(GRID, RuntimeSymbol::GridSet), 0, "no plain store");
+        assert_eq!(
+            calls(VEC, RuntimeSymbol::VecGet),
+            1,
+            "only the read the program wrote"
+        );
+        assert_eq!(
+            calls(GRID, RuntimeSymbol::GridGet),
+            1,
+            "only the read the program wrote"
+        );
+
+        // **A name and a field are the other lowering, and they *do* read.**
+        // There is no row and no wrapper that owns the storage, so MIR does the
+        // read-modify-write itself with one `ValueKeep*` call where the
+        // arithmetic would be. Asserting the call is what says `min=` did not
+        // quietly become a plain store — which on a name would compile
+        // `best max= n` to `best = n`, and answer the *last* value rather than
+        // the largest.
+        const NAME: &str = "fn main() -> Int {\n  var x = 1\n  x max= 5\n  x\n}";
+        const FIELD: &str = "struct R { best: Int }\n\
+             fn main() -> Int {\n  var r = R { best: 1 }\n  r.best max= 5\n  r.best\n}";
+        assert_eq!(calls(NAME, RuntimeSymbol::ValueKeepMax), 1);
+        assert_eq!(calls(FIELD, RuntimeSymbol::ValueKeepMax), 1);
+        assert_eq!(
+            calls(NAME, RuntimeSymbol::ValueKeepMin),
+            0,
+            "the two operators do not share a wrapper here either"
+        );
+        // …and nothing arithmetic happened. `Char` has no arithmetic arm at all,
+        // so a lowering that fell through to `arith_kind` would *add* two
+        // characters; this is the `Int` case, where the same mistake is silent.
+        assert_eq!(calls(NAME, RuntimeSymbol::IntAdd), 0);
     }
 
     /// **ADR-127 decision 2.** A pipeline's source protocol is `IterPlan`: the

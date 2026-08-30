@@ -1,0 +1,25 @@
+// A name.
+var best = 0
+for n in [3, 9, 4, 1] {
+    best max= n
+}
+out(best)
+
+// A record field.
+struct Run { label: Text, fastest: Float }
+var r = Run { label: "monday", fastest: 99.0 }
+r.fastest min= 12.5
+r.fastest min= 30.0
+out(r.fastest)
+
+// A `Vec` element, and a `Grid` cell — both already there, both replaced in
+// place.
+var v = [10, 20, 30]
+v[1] min= 5
+v[2] max= 100
+out(v)
+
+var cost = Grid(3, 2, 99)
+cost[0, 0] min= 7
+cost[0, 0] min= 40
+out(cost[0, 0])

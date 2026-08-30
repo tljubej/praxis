@@ -1,0 +1,16 @@
+var first = Map[Text, Text]()
+first["fruit"] min= "pear"
+first["fruit"] min= "apple"
+first["fruit"] min= "quince"
+out(first["fruit"])
+
+var best = Map[Text, Float]()
+best["run"] max= 2.5
+best["run"] max= 10.25
+best["run"] max= -1.0
+out(best["run"])
+
+var earliest = Map[Int, Char]()
+earliest[1] min= 'z'
+earliest[1] min= 'b'
+out(earliest[1])
