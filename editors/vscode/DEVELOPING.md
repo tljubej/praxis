@@ -115,7 +115,7 @@ That writes `editors/vscode/praxis-<version>.vsix`. Install it from the
 Extensions view's `…` menu → **Install from VSIX…**, or with the CLI:
 
 ```bash
-code --install-extension editors/vscode/praxis-0.2.0.vsix
+code --install-extension editors/vscode/praxis-0.3.0.vsix
 ```
 
 Then set `praxis.binaryPath` to an absolute path to the built binary, or put

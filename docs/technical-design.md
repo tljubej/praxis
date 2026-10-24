@@ -35,7 +35,7 @@ Because `read` is an expression, its result may be bound with `var`, passed dire
 
 Runtime failures are not handled manually. Bounds errors, parse mismatches, missing keys, overflow, failed assertions, and explicit panics stop normal execution and enter an interactive crash REPL. The user can inspect the stack, select frames, print local variables, evaluate expressions against captured state, edit the program, and reload it with the same input.
 
-The project also includes a language server and a minimal VS Code extension. The language server reuses the compiler front end and provides diagnostics, completion, method suggestions, hover types, signature help, go-to-definition, references, rename, semantic highlighting, formatting, and input-parser assistance.
+The project also includes a language server and a minimal VS Code extension. The language server reuses the compiler front end and provides diagnostics, completion, method suggestions, hover types, signature help, go-to-definition, references, rename, semantic highlighting, and input-parser assistance.
 
 ---
 
@@ -96,8 +96,6 @@ When two goals conflict, use this order:
 praxis run day05.px < input.txt
 praxis run day05.px --input input.txt
 praxis check day05.px
-praxis watch day05.px --input input.txt
-praxis repl
 praxis lsp
 ```
 
@@ -105,9 +103,7 @@ praxis lsp
 
 `check` runs the front end without executing code.
 
-`watch` keeps the process and input buffer alive, recompiles on source changes, and reruns automatically. It is optimized for puzzle iteration.
-
-`repl` starts an ordinary interactive session. The crash debugger uses a related but stateful REPL.
+There is no `watch` and no general `repl` command. The crash debugger's `reload` is the edit-and-rerun loop — it keeps the input buffer and recompiles from disk — and its prompt is the only REPL.
 
 `lsp` starts the language server over standard input and standard output.
 
@@ -1894,7 +1890,7 @@ Generated code checks `pending_fault` immediately after calls that can fault. La
 
 ### 10.5 JIT code lifetime
 
-One compiler process may host multiple JIT generations in watch or debugger reload mode.
+One compiler process may host multiple JIT generations in debugger reload mode.
 
 Use generation arenas:
 
@@ -2196,7 +2192,7 @@ praxis/
 | `praxis-stdlib` | compiler-known functions and method catalog |
 | `praxis-debugger` | crash snapshots and REPL |
 | `praxis-lsp` | LSP transport and compiler queries |
-| `praxis-cli` | commands, watch mode, integration |
+| `praxis-cli` | commands and integration |
 
 ### 14.2 Shared compiler database
 
@@ -2334,12 +2330,7 @@ Keep hints off by default or conservative to avoid visual noise.
 
 #### Formatting
 
-The formatter must:
-
-- Format ordinary Praxis syntax deterministically.
-- Preserve backtick template contents exactly except normalized escape spelling.
-- Format parser-expression mode with conventional function-call indentation.
-- Never introduce semantic whitespace inside templates.
+Praxis has no formatter. The milestone skeleton was deleted rather than finished, and the server does not advertise `documentFormattingProvider` or its range and on-type variants, so `Format Document` leaves an editor doing whatever it would do by itself.
 
 ### 15.3 Input-parser editor support
 
@@ -2379,7 +2370,6 @@ Responsibilities:
 - Expose commands:
   - `Praxis: Run File`
   - `Praxis: Check File`
-  - `Praxis: Watch File`
   - `Praxis: Restart Language Server`
 - Provide a TextMate grammar as fallback highlighting before semantic tokens arrive.
 - Display debugger output in an integrated terminal.
@@ -2406,7 +2396,9 @@ Automatically available:
 ```text
 out dbg panic assert
 abs sign min max clamp gcd lcm
+pi e
 Vec Deque Map Set Counter MinHeap MaxHeap Grid BitSet
+Option Some None
 bfs bfs_distance bfs_path
 dfs dfs_distance dfs_path
 dijkstra dijkstra_distance dijkstra_path
@@ -2449,7 +2441,7 @@ Avoid duplicating method signatures across crates.
 
 All built-in values support debugger formatting. User-visible `out` formatting is structural and deterministic.
 
-For large collections, debugger output truncates by default and supports `heap` for deeper inspection.
+A debugger `locals` row cuts a long value at an element boundary to fit its one line; `p` and `heap` print a value whole, and `heap` adds only its type.
 
 ---
 

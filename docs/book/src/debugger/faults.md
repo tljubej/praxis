@@ -61,7 +61,7 @@ The fault line is always `error: program faulted: ` followed by one of these.
 | `panic: <message>` | `panic(value)` |
 | `assertion failed` | `assert(condition)` with a false condition |
 | `empty range` | `clamp(v, low, high)` with `low > high` |
-| `an argument this algorithm has no answer for` | a negative edge weight or a negative heuristic in `dijkstra` / `a_star` |
+| `an argument this algorithm has no answer for` | a negative edge weight or a negative heuristic in a `dijkstra` or `a_star_` walk |
 
 `invalid UTF-8 in Text` is the fifteenth and last kind. `praxis run` rejects
 input that is not UTF-8 with `error: failed to read input from stdin: stream did

@@ -87,8 +87,10 @@ at the top, so the signature stays visible; past that it centres the fault. `↑
 and `↓` scroll from wherever that lands, and changing frame returns to it.
 
 **locals** — the selected frame's slots, in the same two sections `locals`
-prints: `bindings` for what you wrote, `temps` for the compiler's intermediates
-with the source expression each materialized. Values are cut to the width of the
+prints, headed here `bindings` for what you wrote and `temps` for the
+compiler's intermediates. A temp's source expression gets a column of its own
+once the pane is wide enough to share; on a narrow one it waits, and `l` runs
+`locals` into the wider output pane instead. Values are cut to the width of the
 column at an element boundary, so a long collection reads `[0, 1, 2, ...]` rather
 than running off the pane mid-element.
 
@@ -152,6 +154,7 @@ already typed.
 
 ## What is not here
 
-No `continue`, `step`, `next`, or breakpoints, and no way to change a value —
-for the same reasons the [command reference](commands.md#what-is-not-here) gives.
-A full screen does not change what a faulted program can be asked to do.
+No `step` or `next`, no `continue` at a fault — `c` resumes only a program
+stopped at a [`:bp` marker](breakpoints.md) — and no way to change a value, for
+the same reasons the [command reference](commands.md#what-is-not-here) gives. A
+full screen does not change what a faulted program can be asked to do.

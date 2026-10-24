@@ -122,36 +122,19 @@ $ sed -n 13p docs/book/examples/debugger-b/parse-depths.in
 Twelve newlines precede byte 49, so byte 49 is on line 13, and line 13 is
 `1O2` — the `O` is a letter. That is the whole bug, and the parser was right.
 
-The raw input is also in the frame, if you would rather look at it than at a
-window. The temp that holds the input buffer is listed by `locals`, and its
-value is the entire text:
+The raw input is also in the frame. The temp that holds the input buffer is
+listed by `locals`, as a quoted `Text` with its line endings written `\n` — and,
+like every value on a locals row, cut to fit the line:
 
 ```text
   temps:
-    <tmp#1> = 100
-101
-102
-103
-104
-105
-106
-107
-108
-109
-110
-111
-1O2
-113
-114
-115
-116
-117
-118
-119
+    <tmp#1> = "100\n101\n102\n103\n104\n105\n106\n107\n108\n109\n110\n11…"
 ```
 
-For a real puzzle input that is thousands of lines and you will not want it. For
-a fixture you are debugging by hand, it is often quicker than switching windows.
+So it shows you how the input *starts*, which is often enough to tell a file
+with CRLF endings or a leading blank line from the one you meant to pass. It is
+not a way to read the whole buffer: a temp has no name `p` can bind, and the
+window `input` prints is the view of the bytes around the failure.
 
 ## The deepest failure is the one reported
 

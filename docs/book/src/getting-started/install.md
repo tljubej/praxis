@@ -63,7 +63,7 @@ That produces `target/release/praxis`. Confirm it works:
 
 ```console
 $ ./target/release/praxis --version
-praxis 0.2.0
+praxis 0.3.0
 ```
 
 `cargo build -p praxis-cli` without `--release` writes `target/debug/praxis`
@@ -155,7 +155,7 @@ It is on the [Visual Studio
 Marketplace](https://marketplace.visualstudio.com/items?itemName=tljubej.praxis)
 and on [Open VSX](https://open-vsx.org/extension/tljubej/praxis), which is
 where VSCodium, Cursor, Windsurf and `code-server` look. The extension's version
-tracks the compiler's minor: `0.2.x` of the extension is for `0.2.x` of the
+tracks the compiler's minor: `0.3.x` of the extension is for `0.3.x` of the
 toolchain.
 
 It ships no compiler. `cargo install praxis-cli` above is what it launches.
@@ -167,7 +167,7 @@ and load the result:
 
 ```console
 $ just vsix
-$ code --install-extension editors/vscode/praxis-0.2.0.vsix
+$ code --install-extension editors/vscode/praxis-0.3.0.vsix
 ```
 
 Install it from the Extensions view's `…` menu → **Install from VSIX…** if you

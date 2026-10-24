@@ -890,7 +890,8 @@ is how a pair gets destructured into names.
 
 Every collection is iterable, and so is a `Text`. The order is fixed and
 seed-independent — a program's answer never depends on a hash table's
-per-process seed.
+per-process seed, except through [the one hole](#the-one-hole-in-the-rule) in
+the key rule below.
 
 | receiver | `for` yields | order | how |
 |---|---|---|---|
@@ -1108,10 +1109,10 @@ var seen = Set()
 seen.insert(p)
 out(seen.contains(p))
 
-// A field store changes the value the set hashed. The entry is still there —
-// it is just no longer reachable by its own key.
+// A field store changes the value the set hashed. The entry is still there,
+// filed under the hash of `{ x: 1, y: 2 }` — which no longer equals it.
 p.x = 99
-out(seen.contains(p))
+out(seen.contains(Point { x: 1, y: 2 }))
 out(seen.len())
 out(seen)
 ```
@@ -1123,17 +1124,21 @@ false
 {{ x: 99, y: 2 }}
 ```
 
-The entry is still in the set and still prints, and nothing will ever find it
-again. Build a fresh record instead of storing into one you have used as a key.
-This is the exact hazard the mutable-container rule exists to prevent; the
-compiler does not catch it for records.
+The entry is still in the set and still prints, and its old value no longer
+finds it. Its *new* value finds it only by accident: `seen.contains(p)` hashes
+`{ x: 99, y: 2 }`, and whether that lands on the slot the old hash chose depends
+on the hash table's per-process seed — so the same program answers `false` on
+most runs and `true` on a few. It is the one place a program's answer can depend
+on that seed. Build a fresh record instead of storing into one you have used as
+a key. This is the exact hazard the mutable-container rule exists to prevent;
+the compiler does not catch it for records.
 
 ## Conversions, and what is not here
 
 Every collection converts to eight of the ten, by naming what it becomes:
 `to_vec`, `to_set`, `to_map`, `to_counter`, `to_deque`, `to_min_heap`,
 `to_max_heap`, `to_bitset`. These are pipeline sinks and are documented in
-[pipelines](pipelines.md), along with the stages that get you there. Two notes
+[pipelines](pipelines.md), along with the stages that get you there. Three notes
 belong here:
 
 - The two missing ones are `Grid` and `Range`. There is no `to_grid()` — a grid

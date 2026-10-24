@@ -101,7 +101,7 @@ out(value(Wrap(1)))
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/match-too-many-sub-patterns.px
+$ praxis check match-too-many-sub-patterns.px
 error[Y124]: `Wrap` in `Wrapped` holds 1 value(s), but this pattern names 2
 
   match-too-many-sub-patterns.px:6:15
@@ -181,7 +181,7 @@ out(c)
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/enum-value-knows-its-type.px
+$ praxis check enum-value-knows-its-type.px
 error[Y001]: expected Colour, found Light
 
   enum-value-knows-its-type.px:8:17
@@ -206,7 +206,7 @@ out([Number(1), Empty].sorted())
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/enum-cannot-be-ordered.px
+$ praxis check enum-cannot-be-ordered.px
 error[Y006]: values of type `Tile` cannot be ordered
 
   enum-cannot-be-ordered.px:4:24
@@ -279,6 +279,10 @@ get the value out, and it is two tokens more than an unwrap would be.
 | `Vec[T].position((T) -> Bool) -> Option[Int]` | nothing matched — the index |
 | `Grid[T].find(T) -> Option[(Int, Int)]` | the value is nowhere in the grid |
 | `Int.checked_add/sub/mul(Int) -> Option[Int]` | the result overflowed |
+| `Text.int() -> Option[Int]`, `Text.float() -> Option[Float]` | the text does not spell a number |
+| `bfs_distance`, `dfs_distance`, `dijkstra_distance`, `a_star_distance` `-> Option[Int]` | no goal is reachable |
+| `bfs_path`, `dfs_path`, `dijkstra_path`, `a_star_path` `-> Option[Vec[T]]` | no goal is reachable |
+| `read optional(P) -> Option[result(P)]` | `P` did not match here, and consumed nothing |
 
 `filter_map`'s closure returns `Option[U]`, which is how it drops elements.
 
@@ -305,7 +309,7 @@ out(counts.get("a") + 1)
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/option-is-not-the-value.px
+$ praxis check option-is-not-the-value.px
 error[Y001]: expected Int, found Option[Int]
 
   option-is-not-the-value.px:6:5

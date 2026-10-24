@@ -482,8 +482,9 @@ once you have used the name for something else.
 ## What is not here
 
 The type names `Int`, `Text`, `Bool`, `Char`, `Float`, `Unit` and `Never` are
-also in scope, as annotations, and they are the whole list: any other name in
-type position is `N002: unknown type`.
+also in scope, as annotations. With the nine collection names above, `Range`,
+`Option`, and the `struct` and `enum` names a file declares, they are the whole
+list: any other name in type position is `N002: unknown type`.
 
 There is nothing else. No I/O beyond `out` and `dbg`, no clock, no randomness,
 no file access, and no import that would add one — a program's input arrives

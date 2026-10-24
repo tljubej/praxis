@@ -171,9 +171,10 @@ A grid enters a pipeline through `grid.cells()` or `grid.positions()`, which
 already answer `Vec`s.
 
 Because the constraint is on the item, a row can require a *shape* there.
-`Iterable[(K, V)].to_map()` means "a `Map` or a `Counter`", because those are
-the two whose item is a pair, and asking it of anything else is a type error at
-the method name rather than a missing method:
+`Iterable[(K, V)].to_map()` means "any receiver whose item is a pair" — a `Map`
+or a `Counter`, whose items always are, or a `Vec` or `Set` of tuples — and
+asking it of anything else is a type error at the method name rather than a
+missing method:
 
 ```praxis
 out([1, 2].to_map())

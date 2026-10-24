@@ -5,9 +5,9 @@ var seen = Set()
 seen.insert(p)
 out(seen.contains(p))
 
-// A field store changes the value the set hashed. The entry is still there —
-// it is just no longer reachable by its own key.
+// A field store changes the value the set hashed. The entry is still there,
+// filed under the hash of `{ x: 1, y: 2 }` — which no longer equals it.
 p.x = 99
-out(seen.contains(p))
+out(seen.contains(Point { x: 1, y: 2 }))
 out(seen.len())
 out(seen)

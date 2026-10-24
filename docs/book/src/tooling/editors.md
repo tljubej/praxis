@@ -171,8 +171,8 @@ for `chars`, `fill:` for `grid`) and `grid`'s `ragged` flag. Those come from
 without anybody updating a list.
 
 The lexical fallback offers what is in scope, and that is mostly the stdlib:
-thirty-one prelude names and seven built-in type names against however many the
-file declares. Each carries its description, and a type name — which has no
+thirty-seven prelude names and seven built-in type names against however many
+the file declares. Each carries its description, and a type name — which has no
 scheme, because nothing instantiates `Int` — says `type` as its detail. A
 `match` over an `Option` offers `Some` and `None` with the prelude's sentences;
 a user enum that happens to spell a variant `Some` gets nothing, because the
@@ -190,10 +190,10 @@ added to the language has a signature without anybody writing one, and the
 cursor inside `read lines(…)` gets back `lines(parser) -> Vec[T]`.
 
 Each of the three carries its documentation, and this is where it is worth the
-most: `clamp`'s parameters render as `Int, Int, Int` and `a_star`'s as four bare
-closure types, so which one is the low bound and which is the heuristic is
-precisely what the labels cannot say. A constructor with two forms carries it on
-both, rather than on whichever the editor preselects.
+most: `clamp`'s parameters render as `Int, Int, Int` and `a_star_distance`'s as
+four bare closure types, so which one is the low bound and which is the
+heuristic is precisely what the labels cannot say. A constructor with two forms
+carries it on both, rather than on whichever the editor preselects.
 
 The active parameter is counted from the top-level commas before the cursor, so
 it is the parameter you are actually typing. A comma nested inside another
@@ -490,8 +490,8 @@ It is on the [Visual Studio
 Marketplace](https://marketplace.visualstudio.com/items?itemName=tljubej.praxis)
 and on [Open VSX](https://open-vsx.org/extension/tljubej/praxis), which is
 where VSCodium, Cursor, Windsurf and `code-server` look. The two carry the same
-`.vsix`, and the version tracks the compiler's minor: `0.2.x` of the extension
-is for `0.2.x` of the toolchain.
+`.vsix`, and the version tracks the compiler's minor: `0.3.x` of the extension
+is for `0.3.x` of the toolchain.
 
 The extension ships no compiler. `cargo install praxis-cli` puts `praxis` on
 `PATH`, which is where it looks by default; otherwise point

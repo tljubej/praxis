@@ -31,6 +31,8 @@ out(v.unique())
 out(v.reversed())
 out(v.frequencies())
 out(["a", "b", "c"].join(", "))
+out(v.chunks(2))
+out(v.windows(4))
 
 out(v.to_vec())
 out(v.to_set())

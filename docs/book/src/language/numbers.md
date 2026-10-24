@@ -305,7 +305,7 @@ Tightest first:
 | Operators | Kind | Assoc. | Notes |
 |---|---|---|---|
 | `f(x)` &nbsp; `x[i]` &nbsp; `x.name` &nbsp; `x.name(...)` &nbsp; `x.0` | postfix | left | a `(` or `[` continues the expression before it only on the same line |
-| `read` | prefix | — | its body is a [parser expression](../input/read.md) |
+| `read` | prefix | — | its body is a [parser expression](../input/read.md), which ends where the parser grammar does — so `read lines(int).len()` is `(read lines(int)).len()` and `read int + 1` is `(read int) + 1` |
 | `-` &nbsp; `!` | prefix | — | `-` negates a number, `!` negates a `Bool` |
 | `*` &nbsp; `/` &nbsp; `%` | infix | left | `%` is `Int` only |
 | `+` &nbsp; `-` | infix | left | `+` also concatenates `Text` |

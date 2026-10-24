@@ -3,7 +3,7 @@
 Seven programs, in rough order of size. Every one is a real file under
 `docs/book/examples/appendix/`, re-run by `docs/book/examples/verify.sh` against
 the input and the output printed here. So this is not a sketch of what a Praxis
-program might look like; it is what `target/release/praxis` does with that text.
+program might look like; it is what the compiler in this tree does with that text.
 
 Run any of them:
 
@@ -644,8 +644,8 @@ suite rather than by this book:
 
 | directory | what is in it |
 |---|---|
-| `tests/aoc-corpus/` | 31 fixtures, one per input shape and per language feature, each with its `.out` and with an `.in` when it reads input |
-| `tests/input-parsers/` | 12 fixtures for the `read` DSL: one constructor, template or whitespace rule each |
+| `tests/aoc-corpus/` | 36 fixtures, one per input shape and per language feature, each with its `.out` and with an `.in` when it reads input |
+| `tests/input-parsers/` | 13 fixtures for the `read` DSL: one constructor, template or whitespace rule each |
 | `benchmarks/praxis/` | eight larger programs: `bfs`, `collatz`, `hashwork`, `mandelbrot`, `pipeline`, `primes`, `tree`, `vm` |
 | `crates/praxis-cli/tests/fixtures/` | programs whose *diagnostics* are the fixture, and `run/`, whose programs are driven end to end |
 

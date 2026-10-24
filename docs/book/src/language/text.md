@@ -123,7 +123,7 @@ renames, reports `N001` when it does not exist, and is captured when the hole is
 inside a closure.
 
 A literal brace is `\{`, joining the escape table in
-[Scalars](scalars.md#escapes). A `}` on its own closes nothing, so it needs no
+[Scalars](scalars.md#literals). A `}` on its own closes nothing, so it needs no
 escape — `"a } b"` is three characters and a pair of spaces.
 
 `{{` is **not** an escape, and it is refused rather than left to mean something
@@ -308,7 +308,7 @@ iterates compare against the same thing.
 
 ## The methods
 
-`Text`'s own catalog is three rows plus the subscript:
+`Text`'s own catalog is five rows plus the subscript:
 
 | Method | Result | Notes |
 |---|---|---|
@@ -316,6 +316,13 @@ iterates compare against the same thing.
 | `t.is_empty()` | `Bool` | true iff no scalars |
 | `t.get(i)` | `Char` | faults if out of range |
 | `t[i]` | `Char` | the same row, the same answer |
+| `t.int()` | `Option[Int]` | the `Int` the trimmed text spells, or `None` |
+| `t.float()` | `Option[Float]` | the `Float` the trimmed text spells, or `None` |
+
+`int()` and `float()` read a number with the input parser's own scanner, so they
+agree with the [`int` and `float` atomics](../input/atoms.md) about what a
+number is; a text that spells none is absence rather than a fault. The [method
+catalog](method-catalog.md#text) has the edge cases.
 
 Everything a bigger standard library would offer — `split`, `trim`, `lines`,
 `replace`, `starts_with`, `repeat`, `chars`, `to_upper` — is absent. That is not
@@ -389,6 +396,6 @@ from parts does not have to pay for it.
 
 ## Where to go next
 
-- [Scalars](scalars.md) — literals, escapes, and why there is no `'a'`.
+- [Scalars](scalars.md) — literals, escapes, and the `'a'` character literal.
 - [The `read` expression](../input/read.md) — how text turns into structure.
 - [Pipelines](pipelines.md) — the combinators a `Text` accepts.

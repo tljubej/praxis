@@ -141,8 +141,11 @@ Print the selected frame's slots, in two labeled sections.
 a name a pattern introduces, all of which are bindings in the same sense.
 `temps:` is the compiler's intermediates, each tagged with its per-frame id, its
 static type, and — this is the useful part — the source expression it
-materialized. A value is rendered through the same descriptor `out` uses. A slot
-nothing was written into is `<uninit>`.
+materialized. A value is rendered through the same descriptor `out` uses, except
+that a `Text` is shown quoted, as `p` shows it. A slot nothing was written into
+is `<uninit>`, and one whose value the collector has since reclaimed is
+`<collected>` — see [what survives the
+fault](entering.md#what-survives-the-fault).
 
 Either section is omitted when it is empty; a frame with no slots at all prints
 `  (no locals in this frame)`. Temps that hold nothing and explain nothing (no
@@ -298,9 +301,9 @@ out(counts["ada"].sum() + counts["turing"].sum())
 ```text
 Entered crash debugger. 1 frame(s). Type `help` for commands.
 Praxis crash> p counts
-{ada: [1, 2, 3], alan: [4, 5]}
+{"ada": [1, 2, 3], "alan": [4, 5]}
 Praxis crash> heap counts
-Map[Text, Vec[Int]]: {ada: [1, 2, 3], alan: [4, 5]}
+Map[Text, Vec[Int]]: {"ada": [1, 2, 3], "alan": [4, 5]}
 Praxis crash> heap counts["ada"]
 Vec[Int]: [1, 2, 3]
 Praxis crash> type counts

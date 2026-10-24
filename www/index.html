@@ -726,21 +726,21 @@ you read    fn foo(a: Int, b: Int)</pre>
     <table class="bench">
       <thead><tr><th>benchmark</th><th>Rust</th><th>Python</th><th>Praxis</th><th>vs Rust</th><th>vs Python</th></tr></thead>
       <tbody>
-        <tr><td>primes</td><td>65 ms</td><td>3.48 s</td><td class="px">225 ms</td><td>3×</td><td>0.1×</td></tr>
-        <tr><td>mandelbrot</td><td>60 ms</td><td>2.50 s</td><td class="px">252 ms</td><td>4×</td><td>0.1×</td></tr>
-        <tr><td>collatz</td><td>42 ms</td><td>2.68 s</td><td class="px">123 ms</td><td>3×</td><td>0.0×</td></tr>
-        <tr><td>vm</td><td>114 ms</td><td>8.12 s</td><td class="px">968 ms</td><td>9×</td><td>0.1×</td></tr>
-        <tr><td>hashwork</td><td>337 ms</td><td>4.81 s</td><td class="px">1.76 s</td><td>5×</td><td>0.4×</td></tr>
-        <tr><td>tree</td><td>86 ms</td><td>3.71 s</td><td class="px">1.01 s</td><td>12×</td><td>0.3×</td></tr>
-        <tr><td>pipeline</td><td>64 ms</td><td>2.62 s</td><td class="px">1.52 s</td><td>24×</td><td>0.6×</td></tr>
-        <tr><td>bfs</td><td>144 ms</td><td>3.97 s</td><td class="px">1.44 s</td><td>10×</td><td>0.4×</td></tr>
+        <tr><td>primes</td><td>67 ms</td><td>3.45 s</td><td class="px">225 ms</td><td>3×</td><td>0.1×</td></tr>
+        <tr><td>mandelbrot</td><td>62 ms</td><td>2.49 s</td><td class="px">257 ms</td><td>4×</td><td>0.1×</td></tr>
+        <tr><td>collatz</td><td>43 ms</td><td>2.68 s</td><td class="px">123 ms</td><td>3×</td><td>0.0×</td></tr>
+        <tr><td>vm</td><td>112 ms</td><td>8.14 s</td><td class="px">965 ms</td><td>9×</td><td>0.1×</td></tr>
+        <tr><td>hashwork</td><td>339 ms</td><td>4.91 s</td><td class="px">1.93 s</td><td>6×</td><td>0.4×</td></tr>
+        <tr><td>tree</td><td>90 ms</td><td>3.89 s</td><td class="px">1.07 s</td><td>12×</td><td>0.3×</td></tr>
+        <tr><td>pipeline</td><td>67 ms</td><td>2.67 s</td><td class="px">1.61 s</td><td>24×</td><td>0.6×</td></tr>
+        <tr><td>bfs</td><td>154 ms</td><td>4.72 s</td><td class="px">1.82 s</td><td>12×</td><td>0.4×</td></tr>
         <tr class="total"><td>geometric mean</td><td></td><td></td><td></td><td>7×</td><td>0.2×</td></tr>
       </tbody>
     </table>
   </div>
   <p style="margin-top:1rem;font-size:.9rem">Read the last two columns as <em>how many times longer
   than</em>: below 1.0 means Praxis was faster. The JIT is not hiding in these numbers — the whole fixed
-  cost of <code>praxis run</code>, lexing through Cranelift codegen, is between 0.41% and 3.92% of each
+  cost of <code>praxis run</code>, lexing through Cranelift codegen, is between 0.32% and 3.62% of each
   measured run.</p>
 </section>
 
@@ -755,7 +755,7 @@ you read    fn foo(a: Int, b: Int)</pre>
 
   <div class="stats">
     <div class="stat"><span class="n" data-stat="chapters">46</span><span class="l">chapters, plus two appendices</span></div>
-    <div class="stat"><span class="n" data-stat="examples">410</span><span class="l">runnable examples</span></div>
+    <div class="stat"><span class="n" data-stat="examples">415</span><span class="l">runnable examples</span></div>
     <div class="stat"><span class="n" data-stat="parts">7</span><span class="l">parts, from installing to the heap</span></div>
   </div>
 
@@ -802,7 +802,7 @@ you read    fn foo(a: Int, b: Int)</pre>
     <div>
       <h3>Read</h3>
       <p style="font-size:.93rem">The book is <span data-stat="chapters">46</span> chapters, and every one
-      of its <span data-stat="examples">410</span> examples is re-run against the compiler and diffed on
+      of its <span data-stat="examples">415</span> examples is re-run against the compiler and diffed on
       every change rather than being illustrative.</p>
       <p class="cta" style="margin-top:1rem"><a class="btn" href="book/">Read the book →</a></p>
     </div>

@@ -79,9 +79,10 @@ praxis: 1 error(s)
 ## Ordering is not structural
 
 Equality recurses; ordering does not. The orderable types are exactly the
-scalars `Int`, `UInt`, `Byte`, `Float`, `Char` and `Text`. `Bool` and `Unit` have
-no defined order, and no composite has one: not a tuple, not a record, not an
-enum, not a collection.
+scalars `Int`, `Float`, `Char` and `Text` — and `Byte`, the type the `byte`
+input atomic produces, which no annotation can name. `Bool` and `Unit` have no
+defined order, and no composite has one: not a tuple, not a record, not an enum,
+not a collection.
 
 That is a statement about the **source language** — `<`, `sorted()`, a heap
 element. A **container** is a different question, and there the answer recurses:
@@ -304,10 +305,12 @@ error[Y010]: values of type `Bool` do not support this operation
 praxis: 1 error(s)
 ```
 
-The numeric set is `Int`, `UInt`, `Byte` and `Float` — and `%` is narrower
-still, undefined for `Float`, which is a rule at one operator rather than a
-capability at all. Orderable and numeric are **different sets**: `Text` and
-`Char` are ordered and are not numbers, `Bool` is neither.
+The numeric set is `Int` and `Float` — and `%` is narrower still, undefined for
+`Float`, which is a rule at one operator rather than a capability at all. (An
+arithmetic operator settles on `Text` or `Float` when either operand is one and
+on `Int` otherwise, so a `Byte` has no arithmetic.) Orderable and numeric are
+**different sets**: `Text` and `Char` are ordered and are not numbers, `Bool` is
+neither.
 
 When the target's type is *not* known at the operation, the requirement rides
 the scheme like any other and reports at the call, as `Y015`:

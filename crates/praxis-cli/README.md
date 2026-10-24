@@ -62,8 +62,8 @@ the file and `reload` without losing your input.
 
 ## More
 
-- [The Praxis Book](https://github.com/tljubej/praxis/tree/main/docs/book/src)
-  covers the language, the input DSL, type inference and the crash debugger.
+- [The Praxis Book](https://tljubej.github.io/praxis/book/) covers the
+  language, the input DSL, type inference and the crash debugger.
 - [The repository](https://github.com/tljubej/praxis).
 
 Praxis was written with large language models against a human design. The

@@ -132,7 +132,7 @@ out(ps.sorted())
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/record-cannot-be-ordered.px
+$ praxis check record-cannot-be-ordered.px
 error[Y006]: values of type `Point` cannot be ordered
 
   record-cannot-be-ordered.px:6:8
@@ -260,7 +260,7 @@ out(p)
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/record-anonymous-is-not-nominal.px
+$ praxis check record-anonymous-is-not-nominal.px
 error[Y001]: expected Point, found { x: Int, y: Int }
 
   record-anonymous-is-not-nominal.px:7:16
@@ -293,7 +293,7 @@ out(v.len)
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/record-field-is-not-a-call.px
+$ praxis check record-field-is-not-a-call.px
 error[Y112]: no field `len` on type `Vec[Int]`
 
   record-field-is-not-a-call.px:8:7
@@ -325,7 +325,7 @@ out(missing.z)
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/record-literal-fields.px
+$ praxis check record-literal-fields.px
 error[Y113]: `Point` literal is missing a field: y
 
   record-literal-fields.px:3:15
@@ -372,7 +372,7 @@ out(1)
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/record-self-referring.px
+$ praxis check record-self-referring.px
 error[N006]: `Node` refers to itself, and a self-referring type is not supported
 
   record-self-referring.px:1:8

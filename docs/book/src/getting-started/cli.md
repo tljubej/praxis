@@ -199,14 +199,14 @@ diagnostics that reaches you are settled once, inside the query, and both
 consumers read them from there.
 
 `run` performs the same analysis before it compiles anything, so a file `check`
-rejects is a file `run` refuses, with the same text. The reverse does not hold,
-and in two ways. `check` cannot tell you about a fault that only happens when
-the program runs. It also stops one pass earlier than `run` does: lowering to
-typed HIR reports a handful of errors of its own — `Y013` for an integer literal
-outside the range of `Int`, `Y125` for a `for` or closure binding that can fail
-to match — and those reach you from `praxis run` only. Not from `check`, and not
-from the editor either, which publishes the same query layer's diagnostics. A
-clean `check` means the front end is satisfied, not that the file compiles.
+rejects is a file `run` refuses, with the same text. The reverse holds too, for
+every mistake a program can make: `check` stops before lowering, but every
+diagnostic a well-formed program can earn — an integer literal outside the range
+of `Int` (`Y013`), a `for` or closure binding that can fail to match (`Y125`)
+included — is decided during analysis, so `check`, `run` and the editor report
+the same set. What `check` cannot tell you about is a fault that only happens
+when the program runs. A clean `check` means the program compiles, not that it
+is right.
 
 ## `praxis lsp`
 

@@ -244,11 +244,11 @@ The positions that take one:
 | `struct` field | `struct S { f: T }` | **required** |
 | `enum` variant payload | `enum E { V(T) }` | **required** |
 
-A type is a scalar name (`Int`, `UInt`, `Byte`, `Float`, `Bool`, `Char`,
-`Text`), a declared `struct` or `enum` name, a type constructor with its
-arguments (`Vec`, `Deque`, `Map`, `Set`, `Counter`, `MinHeap`, `MaxHeap`,
-`Grid`, `Option`, and the nullary `Range` and `BitSet`), a tuple `(A, B)`, a
-function `(A) -> B`, or `Unit`. A parenthesized type is the type it groups, and
+A type is a scalar name (`Int`, `Float`, `Bool`, `Char`, `Text`), `Never`, a
+declared `struct` or `enum` name, a type constructor with its arguments (`Vec`,
+`Deque`, `Map`, `Set`, `Counter`, `MinHeap`, `MaxHeap`, `Grid`, `Option`, and
+the nullary `Range` and `BitSet`), a tuple `(A, B)`, a function `(A) -> B`, or
+`Unit`. A parenthesized type is the type it groups, and
 `()` is `Unit`, so `() -> Int` takes no arguments.
 
 There is no annotation syntax on a `for` variable or on a name a pattern binds —

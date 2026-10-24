@@ -459,12 +459,14 @@ Backtrace:
 
 ## The `Grid[T]` method surface
 
-That is all of it — twenty-four rows, including the two subscript forms.
+That is all of it — twenty-six rows, including the four subscript forms.
 
 | Call | Answers | Notes |
 |---|---|---|
 | `grid[x, y]` | `T` | faults off the grid |
 | `grid[x, y] = v` | `Unit` | faults off the grid |
+| `grid[x, y] min= v` | `Unit` | keep the smaller of the cell and `v`; faults off the grid; `T` must be orderable |
+| `grid[x, y] max= v` | `Unit` | keep the larger of the cell and `v`; faults off the grid; `T` must be orderable |
 | `grid.get(x, y)` | `T` | the same read as the subscript |
 | `grid.set(x, y, v)` | `Unit` | the same store as the subscript |
 | `grid.width()` | `Int` | columns |
@@ -631,9 +633,9 @@ S..#....#
 
 `bfs_distance` counts *steps*, one per edge, and stops at the first state its
 predicate accepts — which is a shortest one, because breadth-first reaches every
-state by its shortest path. `is_goal` is asked about the start first, so a
-search that begins at its goal answers `Some(0)`. A goal nothing satisfies is
-`None`, not `-1` and not a fault; see [Option](enums.md).
+state by its shortest path. The goal predicate is asked about the start first,
+so a search that begins at its goal answers `Some(0)`. A goal nothing satisfies
+is `None`, not `-1` and not a fault; see [Option](enums.md).
 
 ### The same maze, drawn
 

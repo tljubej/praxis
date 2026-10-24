@@ -45,25 +45,25 @@ record and enum construction.
 
 ```text
 Praxis crash> p label
-sonar
+"sonar"
 Praxis crash> p label.len()
 5
 Praxis crash> p readings.len()
 2
 Praxis crash> p readings[0]
-{ site: north, depth: 12 }
+{ site: "north", depth: 12 }
 Praxis crash> p readings[0].depth + readings[1].depth
 42
 Praxis crash> p (readings[0].site, readings[1].depth)
-(north, 30)
+("north", 30)
 Praxis crash> p if label.len() > 3 { "long" } else { "short" }
-long
+"long"
 Praxis crash> p Reading { site: "east", depth: 1 }
-{ site: east, depth: 1 }
+{ site: "east", depth: 1 }
 Praxis crash> type readings
 Vec[Reading]
 Praxis crash> heap readings
-Vec[Reading]: [{ site: north, depth: 12 }, { site: south, depth: 30 }]
+Vec[Reading]: [{ site: "north", depth: 12 }, { site: "south", depth: 30 }]
 Praxis crash> p totals["north"]
 12
 Praxis crash> type totals
@@ -205,7 +205,7 @@ in the frame — and `type` agrees with it:
 
 ```text
 Praxis crash> p n
-two
+"two"
 Praxis crash> type n
 Text
 ```
@@ -343,7 +343,11 @@ produced.
 ## Rendering, and what it does not truncate
 
 Values are formatted through the same descriptor machinery `out` uses, so what
-`p` prints for a value is what the program would have printed for it. That
+`p` prints for a value is what the program would have printed for it — with one
+difference. A `Text` is shown as a quoted literal with its escapes spelled out,
+`"sonar"` and `"a\tb"`, at the top level and inside a collection or a record
+alike, so an empty text, a text holding a space and a number that happens to be
+text all read as what they are. `out` writes the characters bare. That
 formatting is recursive and **complete**: no element cap, no depth cap, no
 ellipsis. A forty-element vector prints as forty elements.
 

@@ -75,8 +75,9 @@ into the input is reported over the inner one — which is the next example.
 endings rendered as `⏎` so it stays on one line.
 
 Below that is the ordinary noninteractive crash report: the backtrace, and the
-locals and temporaries of each frame. The temporary holding the raw input buffer
-shows up there, which is why the report contains a copy of the input.
+locals and temporaries of the innermost frame. The temporary holding the raw
+input buffer shows up there, quoted and cut to one line, which is why the report
+begins to quote the input a second time.
 
 ## Reading the position
 
@@ -332,11 +333,7 @@ Backtrace:
     limit: Int = 25
     values: Vec[Int] = <uninit>
   temps:
-    <tmp#2> = 1
-2
-three
-4
-
+    <tmp#2> = "1\n2\nthree\n4\n"
     <tmp#3: Int> = 1
     <tmp#7: (Int) -> Bool> @ "|v| v < limit" = <uninit>
 Entered crash debugger. 2 frame(s). Type `help` for commands.

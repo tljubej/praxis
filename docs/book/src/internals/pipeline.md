@@ -73,8 +73,8 @@ every declaration, which is what makes shadowing work: two `var x` in one block
 are two symbols, and every downstream consumer — go-to-definition, rename, the
 inlay hints — keys on the symbol and never on the spelling.
 
-Inference is one file of about 3,800 lines (`infer.rs`) and it is where the
-interesting decisions live; see
+Inference is one file of about four thousand lines (`infer.rs`) and it is
+where the interesting decisions live; see
 [what inference does](../types/model.md). `praxis-typeck` is the machinery it
 drives rather than the algorithm itself: the interned type arena (`db.rs`),
 unification, generalization by binding level, capability constraints, and
@@ -197,13 +197,13 @@ whose endianness is not little, because those are host assumptions written as
 constants rather than derived from the ISA.
 
 Runtime calls resolve through one manifest. `praxis-stdlib`'s `abi.rs` has one
-row per `praxis_*` symbol — 184 of them — giving the exact linker name, the
-parameter and return kinds, and whether the wrapper can allocate, can fault, both
-or neither. That last column is what MIR consults to decide whether a call site is
-a safepoint and whether a fault check follows it, so a wrapper's effect is a fact
-in a table rather than a property of the instruction shape. Every wrapper in that
-table is `extern "C"`, never panics, and reports a problem by setting a pending
-fault rather than by returning one.
+row per `praxis_*` symbol — over two hundred of them — giving the exact linker
+name, the parameter and return kinds, and whether the wrapper can allocate, can
+fault, both or neither. That last column is what MIR consults to decide whether
+a call site is a safepoint and whether a fault check follows it, so a wrapper's
+effect is a fact in a table rather than a property of the instruction shape.
+Every wrapper in that table is `extern "C"`, never panics, and reports a problem
+by setting a pending fault rather than by returning one.
 
 Not everything is a call. The backend compiles at Cranelift's
 `opt_level = "speed"`, and several hot operations are inlined branches: a scalar

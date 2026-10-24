@@ -90,9 +90,8 @@ is a `Float`, and the two do not mix. That rule and everything that follows from
 it is [Numbers](numbers.md).
 
 An integer literal outside the signed 64-bit range is
-``error[Y013]: `9223372036854775808` is outside the range of `Int` ``. It is
-raised while lowering, which `praxis check` does not run, so this is one of the
-few diagnostics a clean `check` will not show you and `praxis run` will.
+``error[Y013]: `9223372036854775808` is outside the range of `Int` ``, reported by
+`praxis check` and the editor as well as by `praxis run`.
 
 `-9223372036854775808` is therefore not a way to write the smallest `Int`: the
 `-` is a unary operator applied to a literal that is itself out of range, and

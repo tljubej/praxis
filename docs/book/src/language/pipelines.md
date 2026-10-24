@@ -282,7 +282,7 @@ out(v.chunks(2).map(|c| c.count()))
 
 Both names are plural because both answer many things, which is what every other
 such row in the catalog is called: `frequencies`, `positions`, `cells`, `keys`,
-`items`.
+`values`.
 
 Groups **share** their elements rather than copying them. The `2` in
 `v.windows(2)`'s first group and the `2` in its second are one object, which is

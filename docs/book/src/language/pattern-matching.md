@@ -77,7 +77,7 @@ yes
 pattern := "_"                                            // wildcard
          | literal                                        // Int, Text, Char, true, false
          | Ident                                          // binding, or payload-less variant
-         | Ident "(" [pattern ("," pattern)*] ")"         // enum variant
+         | Ident "(" pattern ("," pattern)* ")"           // enum variant
          | Ident "{" [pattern_field ("," pattern_field)*] "}"  // record
          |       "{"  pattern_field ("," pattern_field)*  "}"  // headless record
          | "(" pattern ("," pattern)* ")"                 // tuple
@@ -188,23 +188,22 @@ out(points.map(|{ x, y }: Point| x + y))
 ```
 
 A shape that can fail is `Y125`, and the message says which of the two positions
-it is in. Lowering is where it is caught, not analysis, so `praxis check` passes
-the file and `praxis run` is what reports it:
+it is in. Like every other pattern mistake it is analysis's, so `praxis check`,
+`praxis run` and the editor all report it, with the same text at the same span:
 
 ```praxis
 var xs = [Some(1), None]
 
 // A `for` binding has no second arm for an item that does not fit, so a pattern
-// that can fail is `Y125`. This one is lowering's too: `praxis check` is silent
-// and `praxis run` reports it.
+// that can fail is `Y125` — reported by analysis, so `praxis check` and the
+// editor both see it before anything runs.
 for Some(n) in xs {
     out(n)
 }
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/match-refutable-binding.px
-$ praxis run docs/book/examples/records-enums/match-refutable-binding.px
+$ praxis check match-refutable-binding.px
 error[Y125]: a `for` binding must match every item, and a variant pattern does not
 
   match-refutable-binding.px:6:5
@@ -263,7 +262,7 @@ out(cost(Empty))
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/match-unknown-variant.px
+$ praxis check match-unknown-variant.px
 error[Y122]: `Tile` has no variant `Numbr`
 
   match-unknown-variant.px:5:38
@@ -372,7 +371,7 @@ out(total(1))
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/match-headless-needs-a-record.px
+$ praxis check match-headless-needs-a-record.px
 error[Y123]: `{ … }` cannot tell which record it matches here; name the record (`P { … }`) or annotate the value
 
   match-headless-needs-a-record.px:4:15
@@ -424,7 +423,7 @@ out(cost(Empty))
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/match-non-exhaustive.px
+$ praxis check match-non-exhaustive.px
 error[Y120]: non-exhaustive match: missing `Wall`, `Portal(_)`
 
   match-non-exhaustive.px:9:5
@@ -466,7 +465,7 @@ out(on(Wrap(On)))
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/match-non-exhaustive-payload.px
+$ praxis check match-non-exhaustive-payload.px
 error[Y120]: non-exhaustive match: missing `Wrap(Off)`
 
   match-non-exhaustive-payload.px:7:5
@@ -497,7 +496,7 @@ out(cost(Empty))
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/match-unreachable.px
+$ praxis check match-unreachable.px
 error[Y121]: unreachable match arm
 
   match-unreachable.px:7:9
@@ -530,7 +529,7 @@ out(sum(Point { x: 1, y: 2 }))
 ```
 
 ```console
-$ praxis check docs/book/examples/records-enums/match-record-needs-no-catch-all.px
+$ praxis check match-record-needs-no-catch-all.px
 error[Y121]: unreachable match arm
 
   match-record-needs-no-catch-all.px:8:9

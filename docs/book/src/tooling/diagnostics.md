@@ -8,8 +8,9 @@ tree that pairs a category with a number. A number nobody registered has no
 route into a diagnostic, and a number spent once is never reissued: re-spending
 one is how an old message and a new one come to answer to the same name.
 
-This chapter is the complete index. Every code below can be produced by the
-compiler; nothing is reserved for later.
+This chapter is the complete index. Every code below but one can be produced by
+the compiler — the exception is `Y003`, registered and never raised — and
+nothing is reserved for later.
 
 ## What a diagnostic looks like
 
@@ -35,7 +36,9 @@ praxis: 1 error(s)
 Five parts, and only the last two are optional:
 
 - **The severity and the code.** Always `error`. The compiler emits no warnings
-  and no notes — every diagnostic in this chapter is fatal to the run.
+  and no diagnostic of any lesser severity — every diagnostic in this chapter is
+  fatal to the run. (A `note:` block inside one is a second span belonging to
+  that error, not a diagnostic of its own.)
 - **The location**, as `file:line:column`, one-based.
 - **The snippet**, with a caret run under the primary span.
 - **Related spans**, when inference connects two distant expressions. They render
@@ -141,7 +144,7 @@ such binding. Its number stays spent.
 |---|---|---|
 | `Y001` | ``expected {expected}, found {found}`` | Two types that would not unify. The most common diagnostic in the language, and the one that carries a `help:` line when the fix is explanatory rather than mechanical. |
 | `Y002` | ``an infinite type would be required here`` | An occurs-check failure: a type would have to contain itself, as in unifying `a` with `(a) -> a`. |
-| `Y003` | ``annotation says {annotated}, but use implies {derived}`` | An explicit annotation conflicts with what inference derived from the uses. |
+| `Y003` | ``annotation says {annotated}, but use implies {derived}`` | Registered and never raised. An annotation is a requirement checked by unification, so one that conflicts with what the uses derive is reported as `Y001` — `expected` is the annotation, `found` the use. The number stays spent. |
 | `Y004` | `` values of type `{ty}` cannot be compared with `==` `` | `==` or `!=` applied to a type with no structural equality — a function value, for instance. |
 | `Y005` | `` values of type `{ty}` cannot be iterated `` | A `for` over something that is not a collection or a range. |
 | `Y006` | `` values of type `{ty}` cannot be ordered `` | A value used where an ordering is required — a sort, a heap, a `<` — whose type has none. |
@@ -216,13 +219,13 @@ is built. See [The `read` expression](../input/read.md).
 | `I014` | `` `{ctor}` argument {n} is {what}, but {wanted} ``, `` `{ctor}` has an argument that is not a parser expression ``, `` `{name}:` takes a parser, not a literal value ``, `` `{name}:` needs a value ``, ``a parser constructor's literal argument must be a text literal``, `` `{ctor}` does not take {what} ``, `` `grid`'s ragged form is written `grid(P, ragged, fill: value)` — `ragged` and `fill:` come together or not at all `` | A constructor argument that is the wrong kind of thing, or one the constructor does not take. Every call is checked against the constructor's own argument shape before a parser is built. |
 | `I020` | ``named and anonymous captures may not be mixed in one template`` | One template with both `{n:int}` and `{int}`. |
 | `I021` | `` duplicate capture name `{name}` in template `` | One capture name used twice in a template. |
-| `I022` | `` `{ctor}` expects {expected}, got {n} ``, `` `repeated` expects 1 argument, got {n} `` | A constructor called with the wrong number of arguments. |
+| `I022` | `` `{ctor}` expects {expected}, got {n} ``, `` `repeated` expects 1 or 2 arguments, got {n} `` | A constructor called with the wrong number of arguments. |
 | `I023` | `` `sep` needs a non-empty separator: an empty one never advances `` | An empty separator, which cannot move a cursor. |
 | `I024` | `` duplicate section field `{name}` ``, `` duplicate block field `{name}` `` | A `sections` or `block` declaring one field name twice. The `repeated(…)` tail is a field of the generated record too, and is counted. |
 | `I025` | `` named `sections` requires at least one field ``, `` `choice` requires at least one case `` | A `sections` or `choice` with nothing in it. |
 | `I026` | `` a positional `block` item returning a scalar must be named `` | A positional `block` item whose parser returns a scalar. There is no field name to give it. A template is exempt: a no-capture template contributes no field and still consumes input. |
 | `I027` | `` duplicate choice case `{name}` `` | A `choice` declaring one case name twice. |
-| `I028` | `` `repeated(...)` is only the final named argument of a `sections` call ``, `` `sections` takes at most one `repeated(...)` tail ``, `` a `repeated(...)` tail may appear only as the final named argument: it consumes every remaining section, so nothing can follow it `` | A `repeated(…)` somewhere it cannot go. It consumes every remaining section, so nothing can follow it, and there can be only one. |
+| `I028` | `` `repeated(...)` is only a named argument of a `sections` call ``, `` `sections` takes at most one unbounded `repeated(...)` tail ``, `` an unbounded `repeated(...)` tail may appear only as the final named argument: it consumes every remaining section, so nothing can follow it — write `repeated(P, N)` for a group of N sections, which can `` | A `repeated(…)` somewhere it cannot go. Outside a `sections` call there is nothing for it to repeat over; an unbounded `repeated(P)` consumes every remaining section, so nothing can follow it and there can be only one. A counted `repeated(P, N)` may stand anywhere among the named arguments. |
 | `I030` | ``invalid escape `{seq}` at byte {n}``, ``unterminated capture starting at byte {n}``, ``empty capture `{}` at byte {n}``, ``malformed capture body at byte {n}: {detail}``, ``{what} nesting is deeper than {limit} at byte {n}`` | A backtick template the scanner could not read. The byte offset is into the template's own text. |
 
 An input mistake is reported against the template or the call that contains it:

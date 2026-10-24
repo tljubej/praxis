@@ -23,7 +23,7 @@ listing them, so a new program is covered as soon as it lands. Each one needs:
 | `name.in` | only if it `read`s | the input, passed as `--input` |
 
 **A program with no `.out` fails the test rather than being skipped.** A skipped
-fixture is exactly what this test exists to prevent: `praxis check` and
-`praxis run` do not report the same set of mistakes — a method that does not
-exist is resolved at lowering, so `check` passes it and `run` exits 1 — and a
-fixture nobody executes is a fixture that proves nothing.
+fixture is exactly what this test exists to prevent: `praxis check` passing a
+program says only that it compiles — a fault, a wrong answer or a lowering bug
+shows up when it runs — and a fixture nobody executes is a fixture that proves
+nothing.

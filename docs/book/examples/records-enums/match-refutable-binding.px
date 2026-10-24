@@ -1,8 +1,8 @@
 var xs = [Some(1), None]
 
 // A `for` binding has no second arm for an item that does not fit, so a pattern
-// that can fail is `Y125`. This one is lowering's too: `praxis check` is silent
-// and `praxis run` reports it.
+// that can fail is `Y125` — reported by analysis, so `praxis check` and the
+// editor both see it before anything runs.
 for Some(n) in xs {
     out(n)
 }

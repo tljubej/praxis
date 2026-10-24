@@ -340,13 +340,15 @@ Praxis crash> p sum
 Praxis crash> quit
 ```
 
-`ys` is live and reads back. `xs` reads back as `<uninit>` and is not a name `p`
-will bind, because the two-hundred-element vector it named no longer exists. The
-alternative would be to print `xs` as a one-element vector holding a number from
-the *second* loop, whose memory block it had been reissued into. A crash
+`ys` is live and reads back. `xs` reads back as `<collected>` and is not a name
+`p` will bind, because the two-hundred-element vector it named no longer exists.
+The alternative would be to print `xs` as a one-element vector holding a number
+from the *second* loop, whose memory block it had been reissued into. A crash
 debugger that occasionally invents a plausible value is worse than one that
 occasionally says nothing.
 
 The rule to take away: **a binding you can still see in your source may read as
-`<uninit>` if the program stopped using it long before the fault.** Read it as
-"the collector got here first", not as "it was never assigned".
+`<collected>` if the program stopped using it long before the fault.** That is
+"the collector got here first", and it is a different word from `<uninit>` on
+purpose: `<uninit>` is a slot the program never wrote, `<collected>` one it
+wrote and finished with.

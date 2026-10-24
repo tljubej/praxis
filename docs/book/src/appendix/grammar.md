@@ -505,7 +505,7 @@ pattern       := "_"
                | IntLit | TextLit | CharLit | "true" | "false"
                | Ident                                       -- bind, or a payload-less variant
                | Ident "(" pattern ("," pattern)* ","? ")"   -- variant with payload
-               | Ident "{" pattern_field_list "}"            -- record
+               | Ident "{" pattern_field_list? "}"           -- record; `P {}` names no field
                | "{" pattern_field_list "}"                  -- headless record
                | "(" pattern ("," pattern)* ","? ")"         -- tuple
 
@@ -622,8 +622,8 @@ Whitespace inside a template:
 | written | matches |
 |---|---|
 | a run of spaces or tabs | one or more spaces or tabs (flexible, for column alignment) |
-| `\s*` | zero or more spaces or tabs |
-| `\s+` | one or more spaces or tabs |
+| `\s*` | zero or more whitespace characters, line endings included |
+| `\s+` | one or more whitespace characters, line endings included |
 | `\x20` | exactly one ASCII space |
 | `\n` | one line ending |
 | `\t` | one tab |
@@ -665,13 +665,14 @@ the `repeated(P)` marker below the table:
 | `repeated(P, N)` | any `sections` named argument: it takes exactly N sections |
 
 `skip:` takes `none`, `whitespace` or `newlines`. `fill:` takes a non-empty
-literal, which is the text a short row is padded with — it is not checked
-against the cell parser, so `grid(char, ragged, fill: 0)` pads with the
-character `0`. `repeated(...)` is not a parser in its own right: outside a named
-argument of a `sections` call it is `I028`. The uncounted `repeated(P)` is
-greedy, so it is also `I028` anywhere but last; `repeated(P, N)` is bounded and
-may be followed. `N` is a whole-number literal of at least 1 — the parser plan is
-built when the program is compiled, so a count read from a value cannot exist.
+literal, which is read by the cell parser wherever a short row is padded — so
+`grid(char, ragged, fill: 0)` pads with the character `0`, and a fill the cell
+parser cannot read is a parse fault at run time rather than a compile error.
+`repeated(...)` is not a parser in its own right: outside a named argument of a
+`sections` call it is `I028`. The uncounted `repeated(P)` is greedy, so it is
+also `I028` anywhere but last; `repeated(P, N)` is bounded and may be followed.
+`N` is a whole-number literal of at least 1 — the parser plan is built when the
+program is compiled, so a count read from a value cannot exist.
 
 A constructor's argument-list *shape* is checked before anything is built, so a
 wrong argument is reported rather than dropped. That table is also what decides

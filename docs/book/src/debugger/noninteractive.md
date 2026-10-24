@@ -181,10 +181,14 @@ The cap applies to the **printed diagnostic only**. The interactive `locals`
 command has no limit, which is one concrete reason to re-run a fault under
 `--debug always` when the twelve were not the twelve you wanted. There is an
 uncapped `locals` in the [walkthrough](walkthrough.md): frame 1 prints three
-bindings and eighteen temps in one go.
+bindings and nineteen temps in one go.
 
-Values themselves are never truncated, in either mode. A thousand-element vector
-prints as a thousand elements; see [Evaluating
+A locals row has one line, so the *value* on it is bounded in both renderings:
+it is cut at an element boundary once it passes about sixty characters, with
+`...` marking what was dropped from a collection and `…` the end of a long
+`Text` — `[0, 1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121, 144, ...]`. That is a
+limit on the row and not on the value. `p` prints the whole of it, a
+thousand-element vector as a thousand elements; see [Evaluating
 expressions](expressions.md#rendering-and-what-it-does-not-truncate).
 
 Backtraces are not capped either, and one fault kind makes that visible. A
@@ -213,7 +217,7 @@ handful at the very bottom, where the recursion started.
 |---|---|
 | 0 | the program ran to completion |
 | 1 | a compile error, or a runtime fault |
-| 2 | the source file or the `--input` file could not be read |
+| 2 | the run could not start: a usage error, or the source file or the `--input` file could not be read |
 
 A fault exits 1 whether the diagnostic was printed noninteractively or the
 prompt was entered and left — `--debug always` followed by `quit` (or by EOF on

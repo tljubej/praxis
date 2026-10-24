@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 149 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 150th
+Every method in Praxis is a row in one table. There are 157 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 158th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -73,7 +73,7 @@ a freshly boxed `Int`.
 
 Neither flag is restated per method — both are read off the wrapper the row
 lowers to, so a row cannot disagree with the code it calls. Thirty-one of the
-thirty-five pipeline rows have no wrapper to read: the compiler fuses them into
+thirty-nine pipeline rows have no wrapper to read: the compiler fuses them into
 the loop, so their tables below carry no **Allocates** column and their
 **Faults** column is what the fused code does rather than a manifest row.
 
@@ -492,7 +492,7 @@ else.
 
 ## The pipeline
 
-Thirty-five rows — thirty-four names, because `count` has two arities — sit on
+Thirty-nine rows — thirty-eight names, because `count` has two arities — sit on
 one generic receiver that stands for **ten different receivers**: `Vec`,
 `Deque`, `Set`, `MinHeap`, `MaxHeap`, `Range`, `BitSet`, `Map`, `Counter` and
 `Text`. That is the `for` loop's list minus `Grid`, and what a receiver yields
@@ -562,6 +562,7 @@ can change after it is stored`.
 
 | Method | Result | Requires | Faults | What it does |
 |---|---|---|---|---|
+| `chunks(Int)` | `Vec[Vec[T]]` | — | yes | Consecutive non-overlapping runs of n; the last may be shorter. Faults if n is not positive. |
 | `enumerate()` | `Vec[(Int, T)]` | — | no | Pair each element with its index. |
 | `filter((T) -> Bool)` | `Vec[T]` | — | no | Keep elements satisfying a predicate, collecting into a Vec. |
 | `filter_map((T) -> Option[U])` | `Vec[U]` | — | no | Map each element to an Option and keep the Some payloads. |
@@ -575,20 +576,24 @@ can change after it is stored`.
 | `take(Int)` | `Vec[T]` | — | no | Keep at most the first n elements. |
 | `take_while((T) -> Bool)` | `Vec[T]` | — | no | Keep elements until the predicate is false. |
 | `unique()` | `Vec[T]` | items usable as keys | no | A new Vec with duplicate elements removed, keeping first occurrences. |
+| `windows(Int)` | `Vec[Vec[T]]` | — | yes | Every consecutive run of exactly n, sliding by one. Empty if n exceeds the length; faults if n is not positive. |
 | `zip(Vec[U])` | `Vec[(T, U)]` | — | no | Pair elements with another sequence, stopping at the shorter length. |
 
-`sorted`, `sorted_by_key`, `unique`, `reversed`, `frequencies` and `join` are
-**barriers**: each needs the whole sequence before it can answer anything, so
-each is a call into the runtime rather than a stage the compiler folds into the
-loop. `reversed` is the clearest case of the definition — it cannot answer its
-first element until it has seen the last. Being a barrier is invisible from a
-program except in what it costs — the other stages are fused into a single pass
-over the source, which is also what the "Faults" column is measuring here: a
-fused stage has no wrapper of its own to fault, while `sorted` and
-`sorted_by_key` do — and `sorted_by_key`'s also propagates whatever the key
+`sorted`, `sorted_by_key`, `unique`, `reversed`, `frequencies`, `join`, `chunks`
+and `windows` are **barriers**: each needs the whole sequence before it can
+answer anything, so each is a call into the runtime rather than a stage the
+compiler folds into the loop. `reversed` is the clearest case of the definition
+— it cannot answer its first element until it has seen the last. Being a barrier
+is invisible from a program except in what it costs — the other stages are fused
+into a single pass over the source, which is also what the "Faults" column is
+measuring here: a fused stage has no wrapper of its own to fault, while `sorted`
+and `sorted_by_key` do — and `sorted_by_key`'s also propagates whatever the key
 closure raised. `reversed` is the barrier that does *not* fault, and the two
 facts are the same fact: it reads no descriptor callback, which is also why its
-Requires column is empty where its neighbours' are not.
+Requires column is empty where its neighbours' are not. `chunks` and `windows`
+read none either, and fault for one reason of their own: a size of zero or less
+has no answer. They are the two rows whose result nests a collection inside a
+collection, and [Pipelines](pipelines.md) shows the groups they build.
 
 `join` is in the sinks table below rather than here, because it answers a
 `Text` rather than a sequence.
@@ -708,6 +713,8 @@ out(v.unique())
 out(v.reversed())
 out(v.frequencies())
 out(["a", "b", "c"].join(", "))
+out(v.chunks(2))
+out(v.windows(4))
 
 out(v.to_vec())
 out(v.to_set())
@@ -749,6 +756,8 @@ Some(2)
 [5, 1, 4, 1, 3]
 {1: 2, 3: 1, 4: 1, 5: 1}
 a, b, c
+[[3, 1], [4, 1], [5]]
+[[3, 1, 4, 1], [1, 4, 1, 5]]
 [3, 1, 4, 1, 5]
 {1, 3, 4, 5}
 [3, 1, 4, 1, 5]
