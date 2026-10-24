@@ -8,9 +8,8 @@ tree that pairs a category with a number. A number nobody registered has no
 route into a diagnostic, and a number spent once is never reissued: re-spending
 one is how an old message and a new one come to answer to the same name.
 
-This chapter is the complete index. Every code below but one can be produced by
-the compiler — the exception is `Y003`, registered and never raised — and
-nothing is reserved for later.
+This chapter is the complete index. Every code below can be produced by the
+compiler; nothing is reserved for later.
 
 ## What a diagnostic looks like
 
@@ -98,9 +97,13 @@ praxis: 3 error(s)
 
 The numbers inside a category are not contiguous and are not meant to be.
 `Y09x` is internal errors, `Y11x` member errors and `Y12x` match errors, and the
-gaps between those blocks are what keeps them blocks. `Y009` is **retired**: it
-reported an assignment to a binding that cannot be written, and Praxis has no
-such binding. Its number stays spent.
+gaps between those blocks are what keeps them blocks. Two numbers are
+**retired**. `Y003` was registered for an annotation that conflicts with what
+the uses derive, and nothing ever raised it: an annotation is a requirement
+checked by unification, so that conflict is a `Y001` whose `expected` is the
+annotation and whose `found` is the use. `Y009` reported an assignment to a
+binding that cannot be written, and Praxis has no such binding. Both numbers
+stay spent.
 
 ## Lex — `T0xx`
 
@@ -144,7 +147,6 @@ such binding. Its number stays spent.
 |---|---|---|
 | `Y001` | ``expected {expected}, found {found}`` | Two types that would not unify. The most common diagnostic in the language, and the one that carries a `help:` line when the fix is explanatory rather than mechanical. |
 | `Y002` | ``an infinite type would be required here`` | An occurs-check failure: a type would have to contain itself, as in unifying `a` with `(a) -> a`. |
-| `Y003` | ``annotation says {annotated}, but use implies {derived}`` | Registered and never raised. An annotation is a requirement checked by unification, so one that conflicts with what the uses derive is reported as `Y001` — `expected` is the annotation, `found` the use. The number stays spent. |
 | `Y004` | `` values of type `{ty}` cannot be compared with `==` `` | `==` or `!=` applied to a type with no structural equality — a function value, for instance. |
 | `Y005` | `` values of type `{ty}` cannot be iterated `` | A `for` over something that is not a collection or a range. |
 | `Y006` | `` values of type `{ty}` cannot be ordered `` | A value used where an ordering is required — a sort, a heap, a `<` — whose type has none. |
@@ -166,8 +168,8 @@ such binding. Its number stays spent.
 | `Y023` | `` a backtick template is a parser expression; write `read` before it, or pass it to `parse(text, ...)` `` | A backtick template written where a value is expected. The parser sublanguage is entered at `read` or `parse(text, …)` and nowhere else. |
 | `Y024` | ``this function takes {expected} argument(s), but {found} were given`` | A call whose argument count does not match. A name in Praxis has exactly one signature — no overloading, no default parameters — so a count mismatch is never a candidate for some other signature. |
 
-`Y025` is the next free code in this block. `Y009` is retired and is not
-reissued.
+`Y025` is the next free code in this block. `Y003` and `Y009` are retired and
+are not reissued.
 
 ## Type — `Y09x`, internal
 

@@ -234,8 +234,11 @@ pub enum DiagCode {
     TypeMismatch,
     /// `Y002` — an occurs-check failure.
     InfiniteType,
-    /// `Y003` — an annotation that conflicts with what inference derived.
-    AnnotationConflict,
+    // `Y003` is **retired**. It was registered for an annotation that
+    // conflicts with what inference derived, and nothing ever raised it: an
+    // annotation is a requirement checked by unification, so the conflict is a
+    // `Y001` whose `expected` is the annotation. The number stays spent, as
+    // `Y009`'s does.
     /// `Y004` — a type whose values cannot be compared with `==`.
     NotEquatable,
     /// `Y005` — a type that cannot be iterated.
@@ -455,7 +458,8 @@ impl DiagCode {
 
             TypeMismatch => DiagnosticCode::new(Type, 1),
             InfiniteType => DiagnosticCode::new(Type, 2),
-            AnnotationConflict => DiagnosticCode::new(Type, 3),
+            // 3 is retired (never raised; an annotation conflict is `Y001`) and
+            // deliberately not reissued.
             NotEquatable => DiagnosticCode::new(Type, 4),
             NotIterable => DiagnosticCode::new(Type, 5),
             NotOrderable => DiagnosticCode::new(Type, 6),
@@ -543,7 +547,6 @@ impl DiagCode {
             RetiredKeyword,
             TypeMismatch,
             InfiniteType,
-            AnnotationConflict,
             NotEquatable,
             NotIterable,
             NotOrderable,
@@ -1018,6 +1021,22 @@ mod tests {
         }
     }
 
+    /// A retired number is spent for good: no variant renders it, so an old
+    /// message and a new one can never answer to the same code. `Y003` was
+    /// registered and never raised; `Y009` (ADR-125) reported a binding that
+    /// cannot be written, which the language no longer has.
+    #[test]
+    fn a_retired_code_is_never_reissued() {
+        for retired in ["Y003", "Y009"] {
+            assert!(
+                DiagCode::ALL
+                    .iter()
+                    .all(|c| c.code().to_string() != retired),
+                "{retired} is retired and must not be rendered by any variant"
+            );
+        }
+    }
+
     /// …and `ALL` really is all of them. A variant left out of the list is a
     /// variant the injectivity test never checks.
     ///
@@ -1064,7 +1083,6 @@ mod tests {
                 | RetiredKeyword
                 | TypeMismatch
                 | InfiniteType
-                | AnnotationConflict
                 | NotEquatable
                 | NotIterable
                 | NotOrderable

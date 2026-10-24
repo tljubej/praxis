@@ -341,6 +341,14 @@ from the two exhaustive lists (`:546`, `:1067`). **Gate:** the existing
 registry tests; then update the `Y003` row and the "every code but one" sentence
 in [diagnostics.md](../book/src/tooling/diagnostics.md).
 
+**Fixed** exactly so. The variant is gone, its number is a `// 3 is retired`
+comment beside `Y009`'s in `code()`, and the declaration carries the reason in
+the enum. The index's `Y003` row is deleted, the "every code but one" sentence
+is back to "every code below can be produced", and the paragraph that retired
+`Y009` now retires both. Gate: the existing registry tests, plus
+`diagnostic::tests::a_retired_code_is_never_reissued`, which fails if any variant
+ever renders `Y003` or `Y009` again.
+
 ## 9. One unsupported pattern produces seventeen errors
 
 ```praxis
