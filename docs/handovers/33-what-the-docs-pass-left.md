@@ -1,0 +1,710 @@
+# What a docs pass found and did not fix: nine defects, four decisions, and a wish list
+
+**Date:** 2026-10-24
+**Status:** **open — nothing below is fixed.** The documentation half of the same
+pass landed as `f2ae255` ("The book says what the compiler does today, and forty
+places had stopped saying it"); this is everything it turned up that is not a
+sentence in a document.
+**Build:** every transcript below was reproduced against `target/debug/praxis`
+built from `f2ae255`. Run them against the current binary and you get the current
+answer, which is the point of leaving them in.
+
+The pass read every chapter of the book, every crate README, the design document,
+the site and the extension's docs, and checked each claim against this compiler:
+by diffing every code and output fence in the book against the example it quotes,
+by dumping the method catalog and the diagnostic registry and comparing them with
+the tables, and by running each doubtful sentence as a program. Forty places in
+the docs were wrong and are fixed. What follows is what was wrong somewhere
+other than the docs, or what the pass noticed the language could use.
+
+It is in five parts, ordered by what each costs a user, and the parts are not
+equally ready to work on:
+
+- **Part A — defects.** Each has a reproduction, a location and a proposed fix,
+  and none needs a design decision. Start here.
+- **Part B — decisions.** Each is a defect or a gap whose fix *is* a language
+  decision. The options are written out with a recommendation; **ask the user
+  before implementing any of them**, because the design is theirs (README,
+  "Authorship").
+- **Part C — the crash debugger.** Three gaps and one message, all inside
+  `praxis-debugger` and `praxis-runtime`'s fault path.
+- **Part D — language and stdlib additions.** Proposals, not defects. Each needs
+  an ADR before code, per the decisions README's rule that the design document is
+  the contract and deviations are recorded first. Several **reverse a choice the
+  book states**, and those are marked; do not do those without the user's yes.
+- **Part E — gates and tooling**, so the forty documentation errors cannot
+  quietly come back.
+
+| # | What | Severity | Part |
+|---|---|---|---|
+| 1 | a mutated record key is found or not found depending on the hash seed | medium — nondeterministic answer | A |
+| 2 | a `fill:` the cell parser cannot read faults at run time, at an offset into the fill reported as an input offset | medium | A |
+| 3 | a multi-line snippet's gutter is misaligned across a digit boundary | low | A |
+| 4 | an empty record prints `{  }` | low | A |
+| 5 | `enum E { A() }` is accepted as a payload-less `A` | low | A |
+| 6 | assigning to a `fn` name is accepted and discarded | low | A |
+| 7 | "did you mean" fires for one-character names | low | A |
+| 8 | `Y003` is registered and never emitted | low | A |
+| 9 | one `-1` in a pattern produces 17 errors, one guard 10 | low | A |
+| 10 | a line-leading `-` after a valued block subtracts from it | **medium — silent wrong answer** | B |
+| 11 | `Byte` is a type a program can hold and do almost nothing with | medium | B |
+| 12 | the design requires unused-binding warnings; the compiler has no warnings | low | B |
+| 13 | ADR-005 is "accepted" for a formatter that was deleted | low | B |
+| 14 | `p` refuses every closure and every prelude call | medium | C |
+| 15 | `parser` always answers `<unknown parser>` | medium | C |
+| 16 | a captured-and-written `var` is missing from `locals` | low | C |
+| 17 | a missing map key faults as `index out of bounds` | low | C |
+| 18–33 | sixteen language and stdlib proposals | — | D |
+| 34–39 | six gates and tooling fixes | — | E |
+
+## Reproducing
+
+```bash
+cargo build -p praxis-cli
+```
+
+Each repro is a `.px` file and one command. None needs input unless it says so.
+Write the files somewhere outside the tree — `book-verify` walks every `.px`
+under `docs/book/examples/`, and a stray file there is a failing example.
+
+---
+
+# Part A — defects
+
+## 1. A mutated record key is found by accident, depending on the hash seed
+
+**Severity: medium.** The answer a program prints changes from run to run, and
+the book promises in two places that it never does
+([collections.md](../book/src/language/collections.md), "Iteration and its
+order" and "The one hole in the rule").
+
+```praxis
+struct Point { x: Int, y: Int }
+
+var p = Point { x: 1, y: 2 }
+var seen = Set()
+seen.insert(p)
+p.x = 99
+out(seen.contains(p))
+```
+
+```console
+$ for i in $(seq 300); do praxis run key.px; done | sort | uniq -c
+    296 false
+      4 true
+```
+
+This made `docs/book/examples/collections/record-key-mutation.px` fail
+`book-verify` one run in seventy-five. `f2ae255` worked around it in the
+example — it now asks about the *old* value, `Point { x: 1, y: 2 }`, which is
+deterministically `false` — and the chapter now says the new value is found
+"only by accident". Both should be reverted to the stronger statement once this
+is fixed.
+
+**Where.** `Map`, `Set` and `Counter` are std `HashMap<DynamicKey, GcRef>` /
+`HashSet<DynamicKey>` with the default `RandomState`
+(`crates/praxis-runtime/src/maps.rs:190`, `:357`, `:471`); the graph helpers'
+visited sets and cost tables are the same (`crates/praxis-runtime/src/graph.rs:89`,
+`:135`, `:313`). `DynamicKey`'s `Hash` (`dynamic_key.rs:129`) feeds a
+deterministic structural hash into whatever `Hasher` the table supplies, so the
+seed enters only through `RandomState`. Iteration is already sorted
+(`ordered_entries`, `ordered_members`), which is why printing is deterministic
+and lookup is not: after the field store, `contains(p)` hashes `{ x: 99, y: 2 }`
+and lands on the old entry's slot when the seed happens to put it there.
+
+**Fix.** A fixed-key `BuildHasher` for every runtime table whose lookups a
+program can observe — `BuildHasherDefault<DefaultHasher>` is SipHash with fixed
+keys and adds no dependency. HashDoS is not in this language's threat model:
+the input is the user's own puzzle file. Then the mutated-key lookup is still
+wrong but *reproducibly* wrong, which is what the book's determinism promise
+needs. (Making the hole impossible — refusing a field store through a binding
+that has been used as a key — is a language decision and out of scope here.)
+
+**Gate.** A runtime test that inserts a record key, mutates it, and asserts the
+same `contains` answer over a few hundred fresh `Runtime`s — it must fail on the
+current tree with high probability; size it so it does. Measure with
+`benchmarks/ab.py` (paired, see `benchmarks/README.md`); `hashwork` and `bfs` are
+the rows a hasher change can move. Record the result in an ADR (next free number
+is 162). **Docs:** restore `out(seen.contains(p))` in the example with its
+now-deterministic expectation, and drop "except through the one hole" from the
+iteration-order paragraph.
+
+## 2. A `fill:` the cell parser cannot read is a run-time fault with a misleading offset
+
+**Severity: medium.** The fill is a literal in the program, known at compile
+time, so this is a compile error reported as a run-time input error — and the
+error points at the input, which is not where the mistake is.
+
+```praxis
+var g = parse("12\n3\n", grid(digit, ragged, fill: "x"))
+out(g)
+```
+
+```console
+$ praxis run fill.px --debug never
+error: program faulted: input parse mismatch
+       at input offset 0..1: expected digit
+       actual: 12⏎3⏎
+```
+
+Offset `0..1` is the `1` of the input, which is a perfectly good digit. The
+failure is at byte 0 of the *fill*.
+
+**Where.** `crates/praxis-runtime/src/parser.rs:1572-1583`: `walk_grid_ragged`
+parses the fill as its own `Input` and propagates the child's `ParseFail`
+unchanged, so an offset into the fill literal is rendered as an input offset.
+The fill reaches the plan as a literal (`crates/praxis-input-parser/src/plan.rs:760`).
+
+**Fix, two halves.** (a) Validate the fill at compile time: in
+`praxis-input-parser`, after the cell parser's type is known, run the cell
+parser over the fill literal and refuse with a new `I0xx` (or the existing `I014`,
+"a constructor argument that is invalid") naming the fill's own span. This needs
+a way to run a plan over a literal at compile time; if that is too much, at least
+(b). (b) At run time, never let a fill failure masquerade as an input failure:
+report it as the fill, e.g. `grid fill "x" cannot be read as digit`, with no
+input offset.
+
+**Gate.** An `I0xx` UI test for `grid(digit, ragged, fill: "x")` and
+`grid(int, ragged, fill: "a")`, plus a check that `grid(char, ragged, fill: 0)`
+and `grid(int, ragged, fill: "77")` still compile and run (both are legal today
+and the book shows the first). **Docs:** the grammar appendix's `fill:` sentence
+and [structural.md](../book/src/input/structural.md) "`grid(P, ragged, fill: value)`".
+
+## 3. A multi-line snippet's gutter is one column short below line 10
+
+**Severity: low.** Visible in the book: the `Y120` example in
+[pattern-matching.md](../book/src/language/pattern-matching.md) prints
+
+```text
+  9 |     match t {
+     |     ^^^^^^^^^ non-exhaustive match: missing `Wall`, `Portal(_)`...
+  10 |         Empty => 1
+     | ^^^^^^^^^^^^^^^^^^...
+```
+
+**Where.** `crates/praxis-source/src/snippet.rs:172` formats the source line's
+gutter as `"  {line} | "` with no padding, while the caret line pads to the
+widest line number (`:227-229`). Pad the number to `gutter_width`, right-aligned,
+so line 9 renders `   9 |`.
+
+**Gate.** A renderer unit test with a span from line 9 to line 10, asserting
+every `|` is in one column. In the book only `records-enums/match-non-exhaustive.err`
+changes — the two `input-b/t-*-types.err` files also show lines 9 and 10, but as
+separate one-line snippets, each with a consistent gutter. Bless that one file
+and read the diff: only gutter columns should move.
+
+## 4. An empty record prints `{  }`
+
+**Severity: low.** `struct S {}` then `out(S {})` prints `{  }` — two spaces —
+where an empty `Map` and `Set` print `{}`. It reaches interpolation too:
+`"[{S {}}]"` prints `[{  }]`. Output is the program's answer and is compared byte
+for byte, so an invisible double space is a mysterious diff waiting to happen.
+
+**Where.** `crates/praxis-runtime/src/records.rs:163-176` writes `"{ "`, the
+fields, then `" }"`. `crates/praxis-typeck/src/pretty.rs:131-177` does the same
+for the type, so an empty anonymous record type would render `{  }` in a
+diagnostic too.
+
+**Fix.** Write `{}` when there are no fields, in both. **Gate:** a runtime
+format test and a `pretty` test for the zero-field case.
+
+## 5. `enum E { A() }` declares a payload-less `A`
+
+**Severity: low.** The declaration accepts empty parentheses; every use refuses
+them:
+
+```praxis
+enum E { A(), B(Int) }
+out(A())
+out(match A { A() => 1, _ => 2 })
+```
+
+```console
+$ praxis check e.px --color never
+error[Y001]: expected E, found () -> ?T
+error[Y124]: `A` in `E` holds 0 value(s), but this pattern names 1
+error[P001]: expected a pattern
+error[P001]: expected `)` to close variant pattern, found unexpected token
+```
+
+So the one place the parens are accepted is the place that suggests they will be
+needed everywhere else. The appendix grammar says a payload holds at least one
+type, and elsewhere the language refuses an empty form that would be a second
+spelling — `()` and `{}` as patterns, `(1,)` at the comma.
+
+**Where.** `crates/praxis-parser/src/parse.rs:925-939`, `parse_enum_item`: the
+`if !self.at(SyntaxKind::R_PAREN)` branch makes the list optional.
+
+**Fix.** Report `A()` in a declaration — `P001` with a machine-applicable
+suggestion that deletes the `()` — and keep parsing it as payload-less so
+nothing downstream cascades. The pattern-side `Y124` above also miscounts
+("names 1" for an empty list); fix that while there.
+
+**Gate.** A parser test, a UI test carrying the suggestion, and the
+`Y124` count for `A()` in a pattern.
+
+## 6. Assigning to a `fn` name is accepted and does nothing
+
+```praxis
+fn double(n) { n * 2 }
+double = |n| n * 3
+out(double(5))
+```
+
+```console
+$ praxis run fn-assign.px
+10
+```
+
+[generalization.md](../book/src/types/generalization.md) documents this as "a
+rough edge, not a rule to lean on". It is a program that type-checks, runs, and
+silently ignores a statement.
+
+**Where.** `crates/praxis-hir/src/infer.rs:1509` (`infer_assign`) and
+`resolve.rs:706` (`resolve_assign`). "Every binding is assignable" (ADR-125) is
+about bindings; a `fn` is a declaration.
+
+**Fix.** Refuse an assignment whose target resolves to a `fn` symbol, with a new
+code in the `Y0xx` (or `N0xx`) block and a message that says to use a `var`
+holding a closure. **Gate:** UI test; check `book-verify`, since
+`generalization.md` has an example built on the current behaviour — that example
+becomes an `.err`, and the paragraph is rewritten.
+
+## 7. "Did you mean" fires for one-character names
+
+```praxis
+var g = 1
+out(h)
+```
+
+```console
+error[N001]: `h` is not defined
+help: did you mean `e`?
+      e
+```
+
+`e` is the prelude's Euler's-number function. The budget is
+`max(1, len / 3)` (`crates/praxis-source/src/suggest.rs:26`), so every
+one-character name is one edit from every other one-character name, and the
+quick fix offers a rewrite that is noise — exactly what
+[first-program.md](../book/src/getting-started/first-program.md) says a
+suggestion must not do.
+
+**Fix.** No suggestion for a name shorter than three characters (or a budget of
+`len / 3` with no floor, which gives the same answer). Check the effect on `let`
+→ `Set` (already special-cased by `N009`) and on the two-letter cases in the
+book. **Gate:** `suggest.rs` unit tests for lengths 1, 2 and 3.
+
+## 8. `Y003` is registered and never raised
+
+`DiagCode::AnnotationConflict` (`crates/praxis-source/src/diagnostic.rs:238`,
+`:458`) has no emitter anywhere in the workspace; an annotation that disagrees
+with its uses reports `Y001`. The book's diagnostic index now says so.
+
+**Fix.** Retire it the way `Y009` was: remove the variant, leave a
+`// 3 is retired (…)` comment at its number so it is never reissued, and drop it
+from the two exhaustive lists (`:546`, `:1067`). **Gate:** the existing
+registry tests; then update the `Y003` row and the "every code but one" sentence
+in [diagnostics.md](../book/src/tooling/diagnostics.md).
+
+## 9. One unsupported pattern produces seventeen errors
+
+```praxis
+var n = 1
+out(match n { -1 => 0, _ => 1 })
+```
+
+```console
+$ praxis check neg.px --color never | tail -1
+praxis: 17 error(s)
+```
+
+Ten `P001`s and seven `P002`s, for one character. A guard,
+`match n { a if a > 0 => 1, _ => 0 }`, is ten — five `P001`, four `P002` and a
+`Y001` about an `if` with no `else`. The book documents both as unsupported;
+the cascade is the defect, and it buries the one line that says what happened.
+
+**Where.** `parse_pattern`, `crates/praxis-parser/src/parse.rs:1721`, and the
+match-arm loop around it.
+
+**Fix.** Recognize the two shapes and report one diagnostic each — "a pattern
+has no operators: write `-1` as …" (see item 26 before writing the message) and
+"`match` has no guards: test the condition in the arm body" — then skip to the
+`=>` or the arm separator. If items 25 and 26 are accepted, this item is
+absorbed by them. **Gate:** UI tests asserting exactly one error each.
+
+---
+
+# Part B — decisions
+
+Each of these needs the user's answer before code. The recommendation is the
+pass's, not a decision.
+
+## 10. A line-leading `-` after a valued block subtracts from it
+
+**Severity: medium — a silent wrong answer.**
+
+```praxis
+fn f(n) {
+    if n > 0 { 1 } else { 2 }
+    -1
+}
+out(f(5))
+```
+
+```console
+$ praxis run minus.px
+0
+```
+
+The author meant two statements and a result of `-1`; the parser read
+`(if … { 1 } else { 2 }) - 1`. [control-flow.md](../book/src/language/control-flow.md)
+documents this as a trap and recommends writing `0 - 1`. When the block is a
+`for` or `while`, `Unit - Int` is a type error and the trap is caught; when it is
+an `if`/`else`, a `match` or a `loop` with a value, nothing catches it.
+
+The language already has the shape of the answer. A line-leading `(` or `[` does
+**not** continue the expression before it
+([program-structure.md](../book/src/language/program-structure.md), "The two
+line-leading brackets"), for the same kind of reason.
+
+**Options.**
+1. *Extend the tie-break:* a line-leading `-` after an expression that ends in a
+   block's `}` starts a new statement. Narrow, matches the existing rule, breaks
+   nothing that is not already this bug.
+2. *Extend it to every line-leading binary operator after a block.*
+3. *A diagnostic instead:* refuse a binary operator whose left operand is a block
+   expression and whose operator begins a new line, with a fix offering either
+   reading.
+4. Leave it documented.
+
+**Recommendation:** 1, with an ADR beside ADR-049 ("a newline ends a
+statement"). Gate: the program above prints `-1`, and `1 +\n2` and a
+`.method()` chain across lines are unaffected.
+
+## 11. `Byte` is half a type
+
+The `byte` input atomic produces a `Byte`
+(`crates/praxis-input-parser/src/ast.rs:38`). A `Byte` prints, compares with
+`<`, sorts, and can be a `Set` member. It has **no** `to_int()`, **no**
+arithmetic (`Byte + Byte` is `expected Int, found Byte`, because an operator
+settles on `Int` unless an operand is `Float` or `Text`), and **cannot be
+written in an annotation** — `var x: Byte` is `N002`, because `BUILTIN_TYPES`
+leaves it out on purpose (`crates/praxis-stdlib/src/prelude.rs`, the comment
+above `BUILTIN_TYPES`). `praxis-typeck/src/data.rs:45` calls it "reserved but
+not constructible", which the atomic contradicts. So a program that reads a
+`byte` has a value it can only print, compare and store.
+
+**Options.**
+1. *Finish it:* bind `Byte` in the root scope, add `Byte.to_int()` and
+   `Int.to_byte()` (faulting outside `0..=255`), decide whether arithmetic is
+   `Byte`-closed or always widens.
+2. *Retire it:* make `byte` produce `Int` the way `uint` does (the parse rule
+   enforces `0..=255`, exactly as `uint`'s refuses a sign), and delete the `Byte`
+   descriptor.
+3. Leave it.
+
+**Recommendation:** 2. It is what `uint` already does for the same reason, it
+removes a type nobody can name, and nothing in the corpus or the book depends on
+`Byte` beyond showing what `byte` returns. Either way, align
+`CapKind::Numeric`'s doc comment (`crates/praxis-stdlib/src/capability.rs:50`,
+which says `Int`, `UInt`, `Byte` and `Float` are numeric) and the book's
+`Byte` mentions (`atoms.md`, `type-derivation.md`, `capabilities.md`, `heap.md`,
+`control-flow.md`, the grammar appendix).
+
+## 12. Unused-binding warnings are in the design and not in the language
+
+`technical-design.md` §15.2 lists "Unused binding warnings, configurable" as a
+required first-release feature. The compiler emits no warnings at all, and the
+book presents that as a property: "an underline in your editor is never
+advisory" ([editors.md](../book/src/tooling/editors.md)).
+
+**Options:** implement a warning severity (it touches `Severity`, the renderer,
+the LSP's publish path, `check`'s exit code and the book's "always `error`"
+sentences); or amend §15.2 to say the language has no warnings and why.
+**Recommendation:** amend the design. The no-warnings rule is load-bearing in
+three chapters and in the extension README.
+
+## 13. ADR-005 is "accepted" for a formatter that was deleted
+
+`47ba04d` deleted `praxis-parser`'s `fmt` module ("The formatter is gone rather
+than deferred") and said `docs/decisions/` stays exactly as it is.
+[ADR-005](../decisions/005-formatter-lives-in-praxis-parser.md) still reads as
+the current decision, and the design document's milestone plan (M1, M12) still
+lists a formatter. `f2ae255` corrected §1 and §15.2 of the design document and
+left the milestone plan as the plan it was.
+
+**Options:** a short superseding ADR ("there is no formatter", pointing at
+47ba04d and at the LSP test that pins `documentFormattingProvider` absent), or
+nothing. **Recommendation:** the superseding ADR — it is the archive's own
+mechanism and edits no existing record.
+
+---
+
+# Part C — the crash debugger
+
+## 14. `p` refuses every closure and every prelude call
+
+```text
+Praxis crash> p xs.filter(|x| x > 3)
+error: closure literals may capture and mutate — `p` rejects them
+Praxis crash> p abs(zero - 5)
+error: call to `abs` — `p` cannot prove a user function is read-only
+```
+
+So every pipeline that takes a closure — most of the catalog — and every numeric
+helper is unavailable at the prompt. The second message is also wrong on its
+face: `abs` is not a user function.
+
+**Where.** `crates/praxis-debugger/src/purity.rs:163` (`TypedExpr::Call`) and
+`:172` (`TypedExpr::Closure`).
+
+**Fix.** (a) A call whose callee is a prelude helper backed by a runtime symbol
+the ABI manifest marks free of mutation is as provable as a pure catalog method:
+accept the numeric helpers (`abs`, `sign`, `min`, `max`, `clamp`, `gcd`, `lcm`,
+`pi`, `e`); the graph helpers call back into closures and follow (b). (b) A
+closure literal whose body passes the same gate — no assignment, no impure
+method, no call the gate refuses — and that captures nothing it writes is
+read-only; walk it rather than refusing it. Keep refusing user `fn` calls.
+Fix the wording of the `Call` message either way. **Gate:** purity unit tests
+for both acceptances and for a closure that assigns a captured binding (still
+refused); a `.session` example in `debugger-b/` and the table in
+[expressions.md](../book/src/debugger/expressions.md), "The read-only gate".
+
+## 15. `parser` always answers `<unknown parser>`
+
+```text
+Praxis crash> parser
+expected: int
+parser expression: <unknown parser>
+```
+
+Every parse fault, every time. The book has a paragraph explaining it away
+([parser.md](../book/src/debugger/parser.md), "What the fault does not tell
+you"), and for a program with several `read`s it is the one thing that would say
+which one failed.
+
+**Where.** `crates/praxis-runtime/src/parse_detail.rs:48` (the field the
+renderer falls back from) and `crates/praxis-debugger/src/render.rs:523`.
+
+**Fix.** Carry the failing plan node's source span into the plan (the parser
+AST already has spans; `plan.rs` drops them), set it on the `ParseFail`, and
+render the parser expression's source text. **Gate:** a `.session` example with
+two `read`s where the second fails, asserting `parser` names it; update
+[parser.md](../book/src/debugger/parser.md) and
+[input/faults.md](../book/src/input/faults.md), which both quote the current
+line.
+
+## 16. A `var` that a closure captures and writes is missing from `locals`
+
+```praxis
+var n = 1
+var bump = || { n = n + 1 }
+bump()
+var xs = [1]
+out(xs[n])
+```
+
+```console
+  locals:
+    bump: () -> Unit = <closure:1>
+    xs: Vec[Int] = [1]
+  temps:
+    <tmp#2> @ "var n = 1" = <var-cell>
+    …
+```
+
+`n` — the binding the fault is about, holding `2` — is not in `locals`, and its
+cell renders as `<var-cell>` (`crates/praxis-runtime/src/var_cell.rs:50`).
+[entering.md](../book/src/debugger/entering.md) documents it ("One binding form
+still reads oddly").
+
+**Fix.** List a cell-backed binding under its own name with the cell's current
+value, and let `p n` bind it (through the cell). The slot is already
+attributed: its provenance is `var n = 1`. **Gate:** a render test and a
+`.session` example; then drop the paragraph from `entering.md`.
+
+## 17. A missing map key faults as `index out of bounds`
+
+`m["zebra"]` on a `Map` without that key prints `error: program faulted: index
+out of bounds`. [debugger/faults.md](../book/src/debugger/faults.md) and
+[collections.md](../book/src/language/collections.md) both apologise for it, and
+`crates/praxis-runtime/src/abi.rs:4323` already says "a dedicated `MissingKey`
+kind would read better".
+
+**Fix.** A `FaultKind::MissingKey` raised by the map read, rendered as
+`missing key`, ideally with the key: `missing key "zebra"`. Adding a variant is
+an ABI-visible change if generated code compares kinds by value — check
+`RUNTIME_ABI_VERSION`'s doc for whether it needs a bump. **Gate:** the
+`map-missing-key` book examples change their first line; `book-bless
+collections debugger-a` and read the diff.
+
+---
+
+# Part D — language and stdlib additions
+
+Each of these is a proposal: write an ADR first (the next free number is 162; if
+several land in parallel, reserve numbers in `docs/decisions/README.md` as its
+introduction describes), test it the way `AGENTS.md` asks — every feature,
+extensively, unit and integration — and give it a book example. The
+"Why" column is what the pass ran into; "AoC" names a puzzle where the absence
+costs a workaround.
+
+**Marked ⚠ — the book states the opposite as a choice.** Do not implement those
+without the user agreeing to reverse it, and rewrite the sentence that states
+the choice when you do.
+
+| # | Proposal | Why | AoC |
+|---|---|---|---|
+| 18 | **Bitwise operations** — `Int` methods `bit_and`, `bit_or`, `bit_xor`, `shl`, `shr` (or operators; methods fit the catalog and need no precedence) | the language has none, and `wrapping_mul` is documented as existing *because* of that | 2024 d17, d22; 2021 d3, d16 |
+| 19 | **`Int.rem_euclid(m)`** (non-negative remainder) and **`Int.pow(e)`** (checked) | `%` takes the dividend's sign, so wrapping a coordinate needs `((x % m) + m) % m`; there is no exponent operator | 2024 d14 |
+| 20 | **`\{` and `\}` in templates** | a literal brace in input cannot be written in a template (`\{` is `I030`); the workaround is a capture, `{c:one_of("{")}`, which adds a field | 2023 d19 |
+| 21 | **Integers in other bases** — `hex`/`bin` atomics, or `Text.int_radix(r) -> Option[Int]` | binary and hex fields are common and have no parser | 2021 d3, d16; 2023 d18 |
+| 22 | **`contains(x)` on `Iterable[T]`**, `T` equatable ⚠ | `v.any(\|y\| y == x)` is the spelling; collections.md lists `Vec.contains` as deliberately absent | everywhere |
+| 23 | **`Vec.pop()` and `Vec.last()`**, both faulting on empty ⚠ | stack algorithms use a `Deque`; collections.md lists `pop` as absent | 2022 d5, bracket matching |
+| 24 | **`min_by_key(f)` / `max_by_key(f)`** | `sorted_by_key` exists; `min_by` takes a less-than comparator, which is easy to get backwards | everywhere |
+| 25 | **Match guards**, `P if cond => …` | today a parse error with a cascade (item 9); the book says "match on the condition" | — |
+| 26 | **Negative integer literal patterns**, `-1 => …` | today a parse error with a cascade; a pattern has no operators, so this is a literal token in pattern position only | — |
+| 27 | **`combinations(k)`** or **`pairs()`** on a sequence | all-pairs loops are written by hand with two indices | 2020 d1; 2024 d8 |
+| 28 | **`step_by(n)`** on a sequence | "a `Range` with a step" is listed as absent | — |
+| 29 | **Set algebra** — `union`, `intersection`, `difference` ⚠ | collections.md says "a `filter` over one and `to_set()` on the result is the spelling" | 2022 d3 |
+| 30 | **`Option.unwrap_or(v)`** ⚠ | a two-arm `match` for a default; enums.md says "There are no methods on an `Option`" | everywhere |
+| 31 | **`components` and `topo_sort` graph helpers** | `technical-design.md` §6.5 lists both as initial algorithms and says they "remain unimplemented" | 2024 d5; 2023 d25 |
+| 32 | **`Counter.most_common(n)`** | `to_vec().sorted_by_key(\|p\| 0 - p.1).take(n)` | — |
+| 33 | **`Deque.rotate(n)`** ⚠ | listed as absent in collections.md | 2018 d9 |
+
+Notes that apply to several:
+
+- **A catalog row is the whole job for most of these** (18, 19, 22–24, 27–29,
+  32, 33): a `MethodEntry` in `crates/praxis-stdlib/src/builtins.rs`, a wrapper
+  row in `abi.rs` and its `praxis_*` implementation, or an intrinsic the MIR
+  pipeline recognizer fuses. The pipeline rows in particular must say whether
+  they are a barrier; `chunks`/`windows` (ADR-149) are the most recent model.
+  Every new row must appear in [method-catalog.md](../book/src/language/method-catalog.md),
+  whose counts (157 rows, 39 pipeline rows) will move.
+- **25 and 26 absorb item 9** if accepted, and touch exhaustiveness. A guarded arm covers nothing (ADR-055's
+  usefulness check must treat it as non-covering), and a negative literal is one
+  more `Int` constructor. 26 also has to decide what `- 1` with a space means.
+- **20 is mostly a scanner change** in `crates/praxis-syntax`'s template rule
+  and `crates/praxis-input-parser/src/scan.rs`, and the extension's grammar test
+  (`crates/praxis-cli/tests/grammar.rs`, `the_template_escapes_are_the_ones_the_scanner_accepts`)
+  will fail until `editors/vscode/syntaxes/praxis.tmLanguage.json` learns the
+  escape — which is that test working.
+
+---
+
+# Part E — gates and tooling
+
+## 34. A gate for chapter fences against the files they quote
+
+**This is the one that matters.** Every one of the forty documentation errors
+`f2ae255` fixed survived `book-verify`, because `verify.sh` checks each example
+against its expectation file and nothing checks that the *chapter* still quotes
+them. Four debugger transcripts predated a rendering change; three chapters
+described a diagnostic split ADR-133 had removed; tables lagged the catalog.
+
+What the pass did by hand, and what a gate should do:
+
+1. For every ` ```praxis ` fence in `docs/book/src/`, require it to equal (after
+   trimming trailing whitespace) the contents of some `.px` under
+   `docs/book/examples/`, or to be a contiguous substring of one.
+2. For every ` ```text ` / ` ```console ` fence, drop leading `$ ` command lines
+   and require the rest to equal or be contained in an expectation file — `.out`,
+   `.err`, `.fault`, `.fault-head`, `.trace`, `.in` — or in a `.session` file
+   **annotated with its `.cmds`**: insert each command after the
+   `Praxis crash> ` prompt it was typed at, since the session does not echo it.
+3. Some fences are legitimately neither: syntax templates (`{Type}: {value}`),
+   grammar productions, LSP hover payloads, TUI screenshots, and fragments
+   such as `var v = Vec()`. At `f2ae255` that is 18 `praxis` fences and about 50
+   output fences. Mark them explicitly — an info-string attribute such as
+   ` ```praxis,fragment ` or ` ```text,excerpt ` (mdBook passes attributes after
+   a comma through as classes) — so an unmarked fence that matches nothing is a
+   failure.
+4. Also fail on a broken relative link or `#anchor`. mdBook's heading ids are
+   the lowercased heading text with code spans unwrapped, alphanumerics, `_` and
+   `-` kept, whitespace turned into `-`, and everything else dropped. `f2ae255`
+   fixed the one broken anchor the book had.
+
+Write it as a Rust integration test beside
+`crates/praxis-cli/tests/design_doc.rs` rather than a script, so `just ci` runs
+it with no new toolchain (the same reason the extension's drift checks are Rust
+tests). It needs no binary — it compares files.
+
+A second, cheaper gate in the same test: the method-catalog tables against
+`praxis_stdlib::builtin_catalog()`, and the diagnostic index against the
+`DiagCode` registry. Both were compared by hand in this pass; the catalog had
+drifted by two rows and the index by three messages.
+
+## 35. Version strings in the docs are not moved by `set-version.sh`
+
+`scripts/set-version.sh` rewrites the sixteen versions in `Cargo.toml`, and
+nothing else. The install chapter printed `praxis 0.2.0` and named
+`praxis-0.2.0.vsix`, `editors/vscode/DEVELOPING.md` the same `.vsix`, and two
+chapters said "`0.2.x` of the extension" — all a release behind. Either have the
+script rewrite them, or add a test (beside
+`the_docs_advertise_the_extension_id_the_manifest_carries` in
+`crates/praxis-cli/tests/grammar.rs`) that every `praxis X.Y.Z`,
+`praxis-X.Y.Z.vsix` and "`X.Y.x` of the extension" in the docs matches the
+workspace version. The test is better: it also catches a hand-written one.
+
+## 36. The site's benchmark table is hand-written
+
+`www/README.md` says "every count on the page is produced by running
+something", and `www/tools/capture.py` does produce the snippets, the
+terminals and the book counts — but the benchmark table and the "fixed cost is
+between N% and M%" sentence are typed into `index.html`. They had fallen a sweep
+behind `benchmarks/REPORT.md`; `f2ae255` copied the current rows across.
+Generate both from `benchmarks/results.json` in `capture.py`, the way
+`report.py` renders `REPORT.md`, with `data-` markers like the stat spans.
+
+`capture.py` also has no way to refresh the counts without re-recording the
+debugger session (its README warns against re-running the capture for an
+unrelated change, because the recording changes every time). Add a
+`--stats-only` mode that runs `book_stats` and `check_snippets` and nothing else.
+It also runs `main()` at import, so nothing can reuse its functions; guard it.
+
+## 37. `verify.sh` fails with a relative `PRAXIS`
+
+```console
+$ PRAXIS=target/debug/praxis ./docs/book/examples/verify.sh getting-started
+FAIL     docs/book/examples/getting-started/count-lines.px — expected success, exited 127
+         ./docs/book/examples/verify.sh: line 117: target/debug/praxis: No such file or directory
+```
+
+The script `cd`s into each example's directory before running it, so a relative
+binary path stops resolving. `just book-verify` passes an absolute one, which is
+why CI never sees it. Resolve `PRAXIS` to an absolute path once at the top.
+
+## 38. Two code comments say what the code does not
+
+- `crates/praxis-stdlib/src/capability.rs:50`: `Numeric` — "`Int`, `UInt`, `Byte`
+  and `Float` are". `UInt` has no values at all, and a `Byte` has no arithmetic
+  (item 11).
+- `crates/praxis-typeck/src/data.rs:45`: "`UInt` and `Byte` are reserved but not
+  constructible" — `byte` constructs a `Byte`.
+
+Resolve with item 11.
+
+## 39. A book example omits the comments its file has
+
+[pattern-matching.md](../book/src/language/pattern-matching.md)'s `fn cell`
+fence is `docs/book/examples/records-enums/match-a-grid-cell.px` minus its two
+comment blocks. The code and the output agree, so this is cosmetic, but it is
+the one `praxis` fence that matches no file and is not a fragment, and item 34's
+gate will flag it. Quote the file whole, or mark the fence.
+
+---
+
+## What was fixed, for reference
+
+`f2ae255` touched 39 files. The categories, so nobody re-does them: debugger
+transcripts and prose that predated `Text` quoting and `<collected>`; three
+chapters and `tests/README.md` that still described a `check`/`run` split
+ADR-133 removed; the method catalog's `chunks`/`windows` rows and counts;
+`Text.int`/`float`; grid `min=`/`max=`; the Option table; `UInt`/`Byte` in the
+type chapters; `I022`, `I028` and `Y003` in the diagnostic index; the grammar
+appendix's `\s*`, `fill:` and record-pattern rules; `0.2.0` → `0.3.0`; the
+prelude-name, corpus and manifest counts; `a_star`; seventeen console lines
+with repo-root paths; the design document's `watch`, `repl`, Watch File and
+formatter; and the site's example count and benchmark rows. `book-verify` was
+415 ok on four consecutive runs afterwards.
