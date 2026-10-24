@@ -231,6 +231,11 @@ enum StmtSeparator {
 /// thing to forget to change.
 const ONE_ELEMENT_TUPLE_MSG: &str = "a tuple has two elements or more, so this comma names nothing";
 
+/// `enum E { A() }`'s report: a declared payload holds at least one type, so
+/// empty parentheses declare nothing a bare `A` does not.
+const EMPTY_PAYLOAD_MSG: &str =
+    "a variant with no payload is declared without parentheses: `A`, not `A()`";
+
 // ---------------------------------------------------------------------------
 // Parser state.
 // ---------------------------------------------------------------------------
@@ -921,8 +926,31 @@ impl<'t> Parser<'t> {
                 self.start_node(SyntaxKind::ENUM_VARIANT);
                 self.expect(SyntaxKind::Ident, "variant name");
                 // Optional payload: `( Type, Type, … )`.
+                let open = self.current_span();
                 if self.eat(SyntaxKind::L_PAREN) {
-                    if !self.at(SyntaxKind::R_PAREN) {
+                    if self.at(SyntaxKind::R_PAREN) {
+                        // **A payload holds at least one type** (§4.6). `A()`
+                        // is a second spelling of a payload-less `A`, and the
+                        // one place it was accepted is the place that suggested
+                        // it would be needed everywhere else — every use of
+                        // `A()` is refused. One report, with the deletion as
+                        // its fix, and the variant stays payload-less so nothing
+                        // downstream cascades.
+                        let close = self.current_span();
+                        let parens = Span::new(open.start().to_u32(), close.end().to_u32());
+                        let diag = Diagnostic::new(
+                            Severity::Error,
+                            DiagCode::UnexpectedToken,
+                            EMPTY_PAYLOAD_MSG,
+                            FileSpan::new(self.file, parens),
+                        )
+                        .with_suggestion(
+                            FileSpan::new(self.file, parens),
+                            "",
+                            "remove the empty parentheses",
+                        );
+                        self.diagnostics.push(diag);
+                    } else {
                         loop {
                             let pbefore = self.meaningful_index();
                             self.parse_type();
@@ -1750,8 +1778,17 @@ impl<'t> Parser<'t> {
                     // Record pattern: `Name { field, field: pat, … }`.
                     self.parse_record_pattern_fields();
                 } else if self.eat(SyntaxKind::L_PAREN) {
-                    // Enum variant with payload: `Name(pat, pat, …)`.
-                    self.parse_pattern_list(SyntaxKind::R_PAREN);
+                    // Enum variant with payload: `Name(pat, pat, …)`. An empty
+                    // `Name()` is a well-formed variant pattern naming no
+                    // sub-pattern, and only analysis knows what is wrong with
+                    // it — whether the variant holds nothing (write `Name`) or
+                    // holds something (write `Name(_)`), which is `Y124` and
+                    // its fix. Asking the list for an element here would invent
+                    // an empty one, report `expected a pattern` and swallow the
+                    // `)`.
+                    if !self.at(SyntaxKind::R_PAREN) {
+                        self.parse_pattern_list(SyntaxKind::R_PAREN);
+                    }
                     self.expect(SyntaxKind::R_PAREN, "`)` to close variant pattern");
                 }
             }
@@ -3281,6 +3318,64 @@ mod tests {
         let pair = construct_names(&parse_text("(1, 2)").tree);
         assert!(pair.contains(&SyntaxKind::TUPLE_EXPR));
         assert!(!pair.contains(&SyntaxKind::PAREN_EXPR));
+    }
+
+    /// **A declared payload holds at least one type** (§4.6, the appendix's
+    /// `variant` rule), so `enum E { A() }` is refused at the parentheses —
+    /// once, with their deletion as a machine-applicable fix — and still parses
+    /// as a payload-less `A`, so nothing downstream cascades.
+    #[test]
+    fn empty_parentheses_in_an_enum_declaration_are_refused_with_a_fix() {
+        let src = "enum E { A(), B(Int), C }\n";
+        let parsed = parse_text(src);
+        assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
+        let d = &parsed.diagnostics[0];
+        assert_eq!(d.code().to_string(), "P001");
+        assert_eq!(d.message(), EMPTY_PAYLOAD_MSG);
+        let paren = src.find("()").unwrap() as u32;
+        assert_eq!(
+            d.primary().span,
+            Span::new(paren, paren + 2),
+            "the caret is the `()`"
+        );
+        let fix = d.suggestions().first().expect("a fix");
+        assert_eq!(fix.replacement.as_deref(), Some(""), "the fix deletes them");
+        assert_eq!(fix.span.span, Span::new(paren, paren + 2));
+        // Payload-less in the tree: no type under `A`'s variant node.
+        let variants: Vec<_> = parsed
+            .tree
+            .descendants()
+            .filter(|n| n.kind() == SyntaxKind::ENUM_VARIANT)
+            .collect();
+        assert_eq!(variants.len(), 3);
+        assert_eq!(variants[0].children().count(), 0, "{:#?}", variants[0]);
+        assert_eq!(variants[1].children().count(), 1, "`B(Int)` keeps its type");
+
+        // Across lines, and beside a trailing comma, it is the same one report.
+        assert_eq!(
+            parse_text("enum E {\n    A()\n    B\n}\n")
+                .diagnostics
+                .len(),
+            1
+        );
+        // A real payload, a trailing comma, and a bare variant are untouched.
+        assert!(parse_text("enum E { A(Int,), B }\n").diagnostics.is_empty());
+    }
+
+    /// The pattern side of the same parentheses is **not** the parser's to
+    /// refuse: whether `A()` should be `A` or `A(_)` depends on the variant's
+    /// arity, so analysis says it (`Y124`). Here it parses clean — no invented
+    /// empty sub-pattern, no swallowed `)`.
+    #[test]
+    fn an_empty_variant_pattern_parses_without_inventing_an_element() {
+        let parsed = parse_text("var n = match e { A() => 1, _ => 2 }\n");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let patterns = parsed
+            .tree
+            .descendants()
+            .filter(|n| n.kind() == SyntaxKind::PATTERN)
+            .count();
+        assert_eq!(patterns, 2, "`A()` and `_`, and nothing inside `A()`");
     }
 
     /// **A tuple has two elements or more** (§4.4), so `(1,)` is refused *here*,

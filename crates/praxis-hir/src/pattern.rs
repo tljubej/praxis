@@ -262,6 +262,43 @@ impl PatternBuilder<'_> {
                     let diag = self.arity_diag(at, &vname, &rendered, want, got);
                     self.diagnostics.push(diag);
                 }
+                // **Empty parentheses name nothing**, so they are neither of the
+                // two spellings a variant has. For a payload-less variant they
+                // are a second spelling of the bare name; for one that carries a
+                // payload they say less than `A(_)` while looking like more than
+                // `A`. Either way the count is zero — not one, which is what an
+                // empty list used to look like when the parser invented an
+                // element for it — and the fix rewrites the whole pattern to the
+                // spelling the variant's arity calls for.
+                if sub_pats.is_empty() {
+                    let rendered = self.db.render(resolved);
+                    let want = payload_types.len();
+                    let whole = pat.syntax().text_range();
+                    let diag = if want == 0 {
+                        Diagnostic::new(
+                            Severity::Error,
+                            DiagCode::PayloadArityMismatch,
+                            format!(
+                                "`{vname}` in `{rendered}` holds no value, so it is matched \
+                                 as `{vname}`, not `{vname}()`"
+                            ),
+                            self.file_span(at),
+                        )
+                        .with_suggestion(
+                            self.file_span(whole),
+                            vname.clone(),
+                            "remove the empty parentheses",
+                        )
+                    } else {
+                        self.arity_diag(at, &vname, &rendered, want, 0)
+                            .with_suggestion(
+                                self.file_span(whole),
+                                format!("{vname}({})", vec!["_"; want].join(", ")),
+                                "name the payload, or `_` for each slot you do not need",
+                            )
+                    };
+                    self.diagnostics.push(diag);
+                }
                 subpatterns.resize(payload_types.len(), TypedPattern::Wildcard);
                 TypedPattern::EnumVariant {
                     enum_def_id,

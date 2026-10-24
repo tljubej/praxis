@@ -125,6 +125,12 @@ The parentheses are where you said what you were doing. A bare name says
 nothing about the value the variant holds, and reads exactly like the
 payload-less `Stay` beside it — which is the whole reason it is refused.
 
+Empty parentheses say nothing either, so `Step()` and `Stay()` are `Y124` too:
+`Step()` names none of its two values, and `Stay()` is a second spelling of
+`Stay`, whose fix deletes the `()`. The declaration refuses them for the same
+reason — `enum Move { Stay() }` is a `P001` at the parentheses, because a
+payload holds at least one type.
+
 An enum declaration is not generic — a variant's payload types are concrete —
 and a declaration that reaches itself through a payload type is the same `N006`
 a [self-referring record](records.md#a-type-cannot-refer-to-itself) gets.

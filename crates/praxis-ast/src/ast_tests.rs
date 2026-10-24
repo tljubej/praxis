@@ -309,6 +309,10 @@ fn a_patterns_brace_is_what_makes_it_a_record_pattern() {
     // The shapes it must stay apart from — one `Ident`, three meanings.
     assert_eq!(kind_of("P {a}"), PatternKind::Record(Some("P".into())));
     assert_eq!(kind_of("P(a)"), PatternKind::Variant("P".into()));
+    // Empty parentheses are still a variant pattern — one naming no
+    // sub-pattern, which analysis refuses with the variant's real arity —
+    // and never a bind called `P`.
+    assert_eq!(kind_of("P()"), PatternKind::Variant("P".into()));
     assert_eq!(kind_of("P"), PatternKind::Name("P".into()));
     assert_eq!(kind_of("(a, b)"), PatternKind::Tuple);
     assert_eq!(kind_of("_"), PatternKind::Wildcard);

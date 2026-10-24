@@ -374,3 +374,49 @@ fn a_char_literals_escapes_are_a_text_literals() {
         "{stderr}"
     );
 }
+
+/// `enum E { A() }` is one `P001` at the parentheses, with their deletion as
+/// the fix, and nothing else: the variant is still payload-less, so a program
+/// that uses it as `A` reports only the declaration. The same parentheses in a
+/// pattern are `Y124`, counted as the zero they are.
+#[test]
+fn empty_parentheses_in_an_enum_declaration_are_one_report_with_a_fix() {
+    let (code, stderr) = check_source("enum_empty_parens.px", "enum E { A(), B(Int) }\nout(A)\n");
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains(
+            "error[P001]: a variant with no payload is declared without parentheses: `A`, not `A()`"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("help: remove the empty parentheses"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("1 error(s)"),
+        "one report, no cascade: {stderr}"
+    );
+
+    let (code, stderr) = check_source(
+        "enum_empty_parens_pattern.px",
+        "enum E { A, B(Int) }\nout(match A { A() => 1, B() => 2 })\n",
+    );
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("`A` in `E` holds no value, so it is matched as `A`, not `A()`"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("`B` in `E` holds 1 value(s), but this pattern names 0"),
+        "the count is zero, not one: {stderr}"
+    );
+    assert!(
+        stderr.contains("      B(_)"),
+        "the fix names the slot: {stderr}"
+    );
+    assert!(
+        stderr.contains("2 error(s)"),
+        "no parse errors beside them: {stderr}"
+    );
+}

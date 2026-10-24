@@ -262,6 +262,26 @@ nothing downstream cascades. The pattern-side `Y124` above also miscounts
 **Gate.** A parser test, a UI test carrying the suggestion, and the
 `Y124` count for `A()` in a pattern.
 
+**Fixed**, both sides. The declaration reports `A()` once — ``P001: a variant
+with no payload is declared without parentheses: `A`, not `A()` `` — with the
+deletion of the `()` as a machine-applicable fix, and the variant stays
+payload-less, so a program that otherwise writes `A` gets exactly one error.
+The pattern side was the parser's too: `parse_pattern` asked the list for an
+element after `A(`, invented an empty `PATTERN`, reported `expected a pattern`
+and swallowed the `)` — the two `P001`s above — which is why `Y124` counted one.
+It now parses `A()` as a variant pattern naming nothing (`Pattern::kind` reads
+the parenthesis, not the children), and analysis decides: a payload-less
+variant gets ``Y124: `A` in `E` holds no value, so it is matched as `A`, not
+`A()` `` with the bare name as its fix, and a payload-carrying one gets the
+existing message counted as the zero it is, with `A(_, …)` over the whole
+pattern as its fix. Gates: `parse::tests::empty_parentheses_in_an_enum_declaration_are_refused_with_a_fix`,
+`an_empty_variant_pattern_parses_without_inventing_an_element`,
+`infer_tests::empty_parentheses_in_a_variant_pattern_are_counted_as_zero`, and
+the CLI's `empty_parentheses_in_an_enum_declaration_are_one_report_with_a_fix`.
+`out(A())` is still the `Y001` it was — a use of a payload-less variant as a
+call is wrong, and saying so is not a cascade. enums.md and the `Y124` row say
+what empty parentheses are.
+
 ## 6. Assigning to a `fn` name is accepted and does nothing
 
 ```praxis

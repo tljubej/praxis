@@ -5072,6 +5072,57 @@ fn a_bare_name_for_a_variant_that_carries_a_payload_is_reported() {
     ));
 }
 
+/// **Empty parentheses in a variant pattern name nothing**, so `A()` is `Y124`
+/// whatever the variant holds, counted as the zero it is.
+///
+/// The parser used to ask the list for an element it did not have, invent an
+/// empty `PATTERN`, report `expected a pattern` and swallow the `)` — so the
+/// pattern arrived here naming **one** sub-pattern, and `Y124` said "names 1"
+/// beside two `P001`s about one pair of parentheses.
+#[test]
+fn empty_parentheses_in_a_variant_pattern_are_counted_as_zero() {
+    let fix_of =
+        |d: &praxis_source::Diagnostic| d.suggestions().first().and_then(|s| s.replacement.clone());
+
+    // What `praxis check` and the editor see: analysis's own diagnostics.
+    let check = |src: &str| analyze(src).diagnostics;
+
+    // Payload-less: a second spelling of the bare name, and the fix drops `()`.
+    let diags = check(
+        "enum E { A, B(Int) }\nfn f(e: E) -> Int { match e { A() => 1, B(_) => 2 } }\nout(f(A))\n",
+    );
+    assert_eq!(diags.len(), 1, "one report and no parse errors: {diags:?}");
+    assert_eq!(diags[0].code().to_string(), "Y124");
+    assert_eq!(
+        diags[0].message(),
+        "`A` in `E` holds no value, so it is matched as `A`, not `A()`"
+    );
+    assert_eq!(fix_of(&diags[0]).as_deref(), Some("A"));
+
+    // Payload-carrying: the count is zero, not one, and the fix names a slot.
+    let diags = check(
+        "enum E { A, B(Int, Int) }\nfn f(e: E) -> Int { match e { A => 1, B() => 2 } }\nout(f(A))\n",
+    );
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(
+        diags[0].message(),
+        "`B` in `E` holds 2 value(s), but this pattern names 0"
+    );
+    assert_eq!(fix_of(&diags[0]).as_deref(), Some("B(_, _)"));
+
+    // Nested, and in a `for` header.
+    for src in [
+        "fn main() -> Int { var o = Some(None)\n match o { Some(None()) => 1, _ => 0 } }",
+        "enum W { Wrap(Int) }\nfor Wrap() in [Wrap(1)] { out(0) }",
+    ] {
+        let diags = check(src);
+        assert!(
+            diags.iter().any(|d| d.code().to_string() == "Y124"),
+            "{src} must be Y124, got {diags:?}"
+        );
+    }
+}
+
 /// The question a key has to answer is not "can this be hashed" — a `Vec`
 /// hashes fine — it is "can this still be found after the program changes it"
 /// (ADR-057 decision 3). Hashability and key-ness are two predicates, not one.

@@ -827,8 +827,16 @@ impl Pattern {
             return PatternKind::Record(name_tok.map(|t| t.text().to_string()));
         }
         if let Some(tok) = name_tok {
-            // If followed by `(`, it's a variant with sub-patterns.
-            let has_parens = syntax.children().any(|c| c.kind() == K::PATTERN);
+            // If followed by `(`, it's a variant with sub-patterns — read from
+            // the parenthesis, so an empty `Name()` is a variant naming none
+            // rather than a bind called `Name`. What is wrong with it is
+            // analysis's `Y124`, which knows the variant's arity; the
+            // sub-pattern children stay a second witness for a tree whose `(`
+            // the parser lost.
+            let has_parens = syntax
+                .children_with_tokens()
+                .any(|e| matches!(e, rowan::NodeOrToken::Token(t) if t.kind() == K::L_PAREN))
+                || syntax.children().any(|c| c.kind() == K::PATTERN);
             if has_parens {
                 return PatternKind::Variant(tok.text().to_string());
             }
