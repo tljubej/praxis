@@ -193,6 +193,17 @@ changes — the two `input-b/t-*-types.err` files also show lines 9 and 10, but 
 separate one-line snippets, each with a consistent gutter. Bless that one file
 and read the diff: only gutter columns should move.
 
+**Fixed.** The source line's number is right-aligned to the snippet's widest
+one, and both it and the caret line's padding read that width from one helper,
+`gutter_width(last_line)`, so the two cannot disagree again. The elided form had
+the same defect one line further down — `  ...` jumps from a head below ten to a
+tail at ten or more — and is covered too. Gates:
+`snippet::tests::a_multi_line_snippet_keeps_its_gutter_across_a_digit_boundary`
+(asserts every `|` is in one column, then snapshots it) and
+`an_elided_snippet_keeps_its_gutter_across_a_digit_boundary`. Blessed
+`records-enums/match-non-exhaustive.err` only; its diff is the one line `9 |`
+moving a column, and the fence in pattern-matching.md moved with it.
+
 ## 4. An empty record prints `{  }`
 
 **Severity: low.** `struct S {}` then `out(S {})` prints `{  }` — two spaces —

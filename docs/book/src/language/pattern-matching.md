@@ -427,7 +427,7 @@ $ praxis check match-non-exhaustive.px
 error[Y120]: non-exhaustive match: missing `Wall`, `Portal(_)`
 
   match-non-exhaustive.px:9:5
-  9 |     match t {
+   9 |     match t {
      |     ^^^^^^^^^ non-exhaustive match: missing `Wall`, `Portal(_)`...
   10 |         Empty => 1
      | ^^^^^^^^^^^^^^^^^^...

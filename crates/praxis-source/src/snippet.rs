@@ -169,7 +169,8 @@ pub fn render_span_snippet_styled(
         }
 
         let (line_text, line_start, content_end) = line_text(text, line_map, line);
-        let gutter = palette.paint(Style::Location, &format!("  {line} | "));
+        let width = gutter_width(last_line);
+        let gutter = palette.paint(Style::Location, &format!("  {line:>width$} | "));
         let _ = writeln!(out, "{gutter}{line_text}");
 
         render_caret_line(
@@ -224,8 +225,7 @@ fn render_caret_line(
         return;
     }
 
-    let gutter_width = last_line.to_string().len();
-    let pad: String = " ".repeat(gutter_width);
+    let pad: String = " ".repeat(gutter_width(last_line));
     let gutter = palette.paint(Style::Location, &format!("  {pad} | "));
     let _ = write!(out, "{gutter}");
     // **Characters, not bytes.** The padding has to be as wide as the line's
@@ -255,6 +255,13 @@ fn render_caret_line(
         let _ = write!(out, "...");
     }
     out.push('\n');
+}
+
+/// The width of a snippet's line-number column: the widest number it prints,
+/// which is its last line's. A source line's number is right-aligned to it and
+/// a caret line is padded to it, so every `|` lands in one column.
+fn gutter_width(last_line: u32) -> usize {
+    last_line.to_string().len()
 }
 
 /// How many **characters** `text[from..to]` holds — the printed width of a byte
@@ -342,6 +349,56 @@ mod tests {
     | ^^^^^^^^^^^^...
   3 | }
     | ^
+"#);
+    }
+
+    /// Every `|` in a snippet is in one column, including across the digit
+    /// boundary at line 10: the source line's number is right-aligned to the
+    /// widest number the snippet prints, as the caret line's padding already
+    /// was. Line 9 rendered `  9 |` above a caret line padded for `10`, so the
+    /// first pair of bars disagreed by a column.
+    #[test]
+    fn a_multi_line_snippet_keeps_its_gutter_across_a_digit_boundary() {
+        let src = "a\nb\nc\nd\ne\nf\ng\nh\nmatch t {\n    Empty => 1\n}\n";
+        let start = src.find("match").unwrap() as u32;
+        let end = src.find(" => 1").unwrap() as u32;
+        let out = render(src, start, end, CaretLabel::Labelled("non-exhaustive"));
+        let bars: Vec<usize> = out
+            .lines()
+            .filter_map(|l| l.find(" | ").map(|at| at + 1))
+            .collect();
+        assert_eq!(bars.len(), 4, "two source lines, two caret lines:\n{out}");
+        assert!(
+            bars.iter().all(|&b| b == bars[0]),
+            "every `|` in one column, got {bars:?}:\n{out}"
+        );
+        insta::assert_snapshot!(out, @r#"
+  f.px:9:1
+   9 | match t {
+     | ^^^^^^^^^ non-exhaustive...
+  10 |     Empty => 1
+     | ^^^^^^^^^
+"#);
+    }
+
+    /// The elided form crosses the boundary too: its head lines are numbered
+    /// below ten and its last line is not.
+    #[test]
+    fn an_elided_snippet_keeps_its_gutter_across_a_digit_boundary() {
+        let src = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
+        let end = src.len() as u32;
+        let out = render(src, 0, end, CaretLabel::Plain);
+        insta::assert_snapshot!(out, @r#"
+  f.px:1:1
+   1 | a
+     | ^...
+   2 | b
+     | ^...
+   3 | c
+     | ^...
+  ...
+  12 | l
+     | ^
 "#);
     }
 
