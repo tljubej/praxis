@@ -127,7 +127,13 @@ impl TypeDb {
                     None => {
                         // Anonymous structural record: render as `{ x: T, y: U }`
                         // (§5.6; display preserves source order). The spaced
-                        // form matches the runtime `record_format` output.
+                        // form matches the runtime `record_format` output, and
+                        // so does `{}` for no fields — no pads, as the runtime
+                        // writes it.
+                        if rdef.fields.is_empty() {
+                            out.write_str("{}").ok();
+                            return;
+                        }
                         out.write_str("{ ").ok();
                         for (i, f) in rdef.fields.iter().enumerate() {
                             if i > 0 {

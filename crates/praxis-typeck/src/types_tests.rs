@@ -618,6 +618,18 @@ fn anonymous_record_renders_structurally() {
     assert_eq!(db.render(rec), "{ x: Int, y: Text }");
 }
 
+/// No fields is `{}`, the runtime's rendering of the same value — not the two
+/// pads with nothing between them.
+#[test]
+fn an_anonymous_record_of_no_fields_renders_as_empty_braces() {
+    let mut db = TypeDb::new();
+    let rec = anon_record(&mut db, vec![]);
+    assert_eq!(db.render(rec), "{}");
+    // Nested, it is still one token wide.
+    let v = db.vec(rec);
+    assert_eq!(db.render(v), "Vec[{}]");
+}
+
 #[test]
 fn nominal_records_with_same_name_but_distinct_def_ids_do_not_unify() {
     let mut db = TypeDb::new();

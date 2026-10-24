@@ -428,6 +428,18 @@ fn run_pass_arithmetic() {
     assert_passes("arithmetic.px", "7");
 }
 
+/// A record of no fields prints `{}`, not `{  }` — the two pads around a field
+/// list with nothing between them. Output is compared byte for byte, so the
+/// invisible double space was a diff waiting to happen, and it reached
+/// interpolation and a collection's elements as well as `out`.
+#[test]
+fn run_pass_an_empty_record_prints_empty_braces() {
+    assert_passes(
+        "empty_record_prints_empty_braces.px",
+        "{}\n[{}]\n[{}, {}]\n{}",
+    );
+}
+
 // ---- Float (§4.12) ----
 
 #[test]

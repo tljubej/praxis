@@ -160,6 +160,13 @@ unsafe fn record_format(payload: *const u8, out: &mut FormatSink<'_>) {
     // SAFETY: caller guarantees `payload` points at an initialized RecordPayload.
     let p = unsafe { &*(payload as *const RecordPayload) };
     let schema = unsafe { &*p.schema };
+    // `{}` and not `{  }`: the spaces pad the fields away from the braces, and
+    // with no fields there is nothing to pad. An empty `Map` and `Set` print
+    // `{}` too, and output is compared byte for byte.
+    if p.items.is_empty() {
+        let _ = out.write_str("{}");
+        return;
+    }
     let _ = out.write_str("{ ");
     for (i, item) in p.items.iter().enumerate() {
         if i > 0 {
@@ -572,6 +579,40 @@ mod tests {
         let mut h = crate::descriptor::StructHasher::new();
         unsafe { record_hash(r.payload::<u8>() as *const u8, &mut h) };
         h.finish()
+    }
+
+    /// Render a record through its own descriptor's `format`.
+    fn rendered(r: GcRef) -> String {
+        let mut s = String::new();
+        let mut sink = crate::FormatSink::display(&mut s);
+        // SAFETY: `r` is a live record, so its payload is a `RecordPayload`.
+        unsafe { record_format(r.payload::<u8>() as *const u8, &mut sink) };
+        s
+    }
+
+    /// A record of no fields is `{}`, as an empty `Map` and `Set` are — not
+    /// `{  }`, which is the two pads the field list sits between with nothing
+    /// between them. Output is compared byte for byte, so an invisible double
+    /// space is a diff nobody can see.
+    #[test]
+    fn a_record_of_no_fields_renders_as_empty_braces() {
+        let mut rt = crate::Runtime::new();
+        let mut ctx = rt.context();
+        let empty = record_of(
+            &mut ctx,
+            leak_schema(SchemaIdentity::Nominal("S"), &[]),
+            &[],
+        );
+        assert_eq!(rendered(empty), "{}");
+        let anonymous = record_of(&mut ctx, leak_schema(SchemaIdentity::Anonymous, &[]), &[]);
+        assert_eq!(rendered(anonymous), "{}");
+        // …and a record that has fields keeps its pads.
+        let point = record_of(
+            &mut ctx,
+            leak_schema(SchemaIdentity::Nominal("Point"), &["x", "y"]),
+            &[1, 2],
+        );
+        assert_eq!(rendered(point), "{ x: 1, y: 2 }");
     }
 
     /// Two schemas of one anonymous shape, separately allocated — what two JIT

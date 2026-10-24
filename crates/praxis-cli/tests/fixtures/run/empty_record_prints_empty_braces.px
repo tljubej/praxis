@@ -1,0 +1,7 @@
+// A record of no fields prints `{}`, as an empty `Map` and `Set` do — through
+// `out`, through interpolation, and inside a collection.
+struct S {}
+out(S {})
+out("[{S {}}]")
+out([S {}, S {}])
+out(Map())

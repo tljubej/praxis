@@ -219,6 +219,14 @@ diagnostic too.
 **Fix.** Write `{}` when there are no fields, in both. **Gate:** a runtime
 format test and a `pretty` test for the zero-field case.
 
+**Fixed**, in both. `record_format` and the anonymous-record arm of
+`TypeDb::render` write `{}` for no fields and keep their pads otherwise. Gates:
+`records::tests::a_record_of_no_fields_renders_as_empty_braces` (nominal and
+anonymous, and a two-field record still `{ x: 1, y: 2 }`),
+`types_tests::an_anonymous_record_of_no_fields_renders_as_empty_braces` (bare and
+as `Vec[{}]`), and end to end `run_pass_an_empty_record_prints_empty_braces` —
+`out`, interpolation and a `Vec`'s elements, beside an empty `Map`.
+
 ## 5. `enum E { A() }` declares a payload-less `A`
 
 **Severity: low.** The declaration accepts empty parentheses; every use refuses
