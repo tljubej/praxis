@@ -105,8 +105,10 @@ check sonar-draft.px` prints exactly the same report and skips even trying.
 
 Note also what the *first* error did not say. There is no "did you mean `len`?"
 under `length`. A near miss is offered when it is within an edit distance of
-`max(1, n / 3)` for a name of `n` characters — so `length`, at six characters,
-gets a budget of two, and `len` is three edits away. A suggestion that fires too
+`n / 3` for a name of `n` characters — so `length`, at six characters, gets a
+budget of two, and `len` is three edits away. A name shorter than three
+characters gets a budget of zero and is never offered anything, because every
+one-letter name is one edit from every other. A suggestion that fires too
 eagerly is worse than none, because an editor that offers to rewrite `x` as `y`
 teaches you to stop reading the quick-fix list.
 

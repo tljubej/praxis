@@ -465,8 +465,9 @@ fn a_misspelled_parser_constructor_has_a_fix_that_compiles() {
 /// than parsed.
 #[test]
 fn a_misspelled_capture_parser_has_a_fix_too() {
-    let src = "var v = read lines(`{n:it}`)\nout(v.len())\n";
-    assert_fix_makes_it_clean(src, "it}", "did you mean `int`");
+    // Three letters: a two-letter name is never a near miss of anything.
+    let src = "var v = read lines(`{n:imt}`)\nout(v.len())\n";
+    assert_fix_makes_it_clean(src, "imt}", "did you mean `int`");
 }
 
 /// **"…and add missing match arms."**

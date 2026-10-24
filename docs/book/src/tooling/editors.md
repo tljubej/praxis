@@ -394,11 +394,12 @@ praxis: 1 error(s)
 ```
 
 One threshold decides when a near miss is near enough, for all four: an edit
-distance within `max(1, len / 3)`, counted in characters so a non-ASCII
-identifier is not silently excluded. It refuses more than a reader expects —
-`v.lenght()` gets no fix, because `lenght` is three edits from `len` — and that
-is the rule working. At a budget wide enough to catch it, `abc` starts
-suggesting `xyz`.
+distance within `len / 3`, counted in characters so a non-ASCII identifier is
+not silently excluded. It refuses more than a reader expects —
+`v.lenght()` gets no fix, because `lenght` is three edits from `len`, and a
+one- or two-letter name gets no fix at all — and that is the rule working. At a
+budget wide enough to catch it, `abc` starts suggesting `xyz`, and `h` offers
+`e`, the prelude's Euler's number.
 
 Actions are computed from the server's **own** diagnostics at the current
 revision, not from the `context.diagnostics` a client echoes back: those are

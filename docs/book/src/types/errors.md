@@ -220,8 +220,9 @@ The message names the receiver's type *and* the arity, because both are part of
 what selects a method: `v.get(0)` and `v.get()` are different questions about one
 name. The `help:` is a machine-applicable fix — the label is the sentence, the
 indented line under it is the replacement — and it is offered only when what you
-wrote is within an edit distance of `max(1, len / 3)` of a real name. Two short
-names that differ everywhere are not neighbours, so no suggestion appears.
+wrote is within an edit distance of `len / 3` of a real name. Two short names
+that differ everywhere are not neighbours, and a name under three characters
+has no neighbours at all, so no suggestion appears.
 
 When nothing has pinned the receiver there is no type to name, and the message
 says the other true thing instead:

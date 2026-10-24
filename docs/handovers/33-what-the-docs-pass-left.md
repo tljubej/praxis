@@ -314,6 +314,21 @@ suggestion must not do.
 → `Set` (already special-cased by `N009`) and on the two-letter cases in the
 book. **Gate:** `suggest.rs` unit tests for lengths 1, 2 and 3.
 
+**Fixed** with the budget `len / 3` and no floor, and an early return when it is
+zero, so the rule is stated where it is decided
+([ADR-163](../decisions/163-a-name-under-three-characters-has-no-near-misses.md),
+since ADR-132 had written `max(1, len / 3)` down). `let` is three letters and
+still one edit from `Set`, so `N009`'s special case is untouched. The book's one
+two-letter case was `program-and-bindings/let-is-gone.err`, whose two `x` →
+`e` suggestions are gone (the chapter quotes only the first error, which did not
+change); the three chapters that stated the old formula — first-program.md,
+types/errors.md and tooling/editors.md — state the new one. One test leaned on
+the floor: the LSP's `a_misspelled_capture_parser_has_a_fix_too` misspelled `int`
+as `it`, and now misspells it as `imt`. Gate:
+`suggest::tests::a_name_shorter_than_three_characters_suggests_nothing`
+(lengths 1 and 2 refused, a non-ASCII one-character name refused, length 3
+still suggesting, `let` still meeting `Set`).
+
 ## 8. `Y003` is registered and never raised
 
 `DiagCode::AnnotationConflict` (`crates/praxis-source/src/diagnostic.rs:238`,

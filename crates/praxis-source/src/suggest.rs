@@ -13,17 +13,25 @@
 
 /// The most similar candidate to `name`, if any is close enough.
 ///
-/// "Close enough" is an edit distance within `max(1, len / 3)` — rustc's rule,
-/// for rustc's reason: it accepts one typo in a short name and proportionally
-/// more in a long one, while refusing to call two three-letter names neighbours
-/// because they differ everywhere.
+/// "Close enough" is an edit distance within `len / 3`. That is rustc's rule
+/// without its floor of one, for rustc's reason: it accepts one typo in a
+/// three-letter name and proportionally more in a long one, while refusing to
+/// call two three-letter names neighbours because they differ everywhere. The
+/// floor is what this drops. With it, every one-character name was one edit
+/// from every other — `h` offered `e`, the prelude's Euler's number — and a
+/// two-character name from every two-letter name that keeps one of its letters
+/// in place: a rewrite that is noise, which is the one thing a suggestion must not be. So a name
+/// shorter than three characters has no near misses at all.
 ///
 /// Ties go to the **first** candidate, so a caller that passes a closed table in
 /// its own order gets a stable answer rather than one that depends on how the
 /// table was iterated.
 #[must_use]
 pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    let budget = (name.chars().count() / 3).max(1);
+    let budget = name.chars().count() / 3;
+    if budget == 0 {
+        return None;
+    }
     let mut best: Option<(usize, &'a str)> = None;
     for candidate in candidates {
         if candidate == name {
@@ -105,6 +113,22 @@ mod tests {
         assert_eq!(nearest("cww", ["csv"]), None);
         assert_eq!(nearest("sectionz", ["sections"]), Some("sections"));
         assert_eq!(nearest("sektionz", ["sections"]), Some("sections"));
+    }
+
+    /// A one- or two-character name is never a near miss: with a floor of one
+    /// edit, `h` was one edit from the prelude's `e`, and `ab` from every
+    /// two-letter name that keeps one of its letters in place. Three characters is where the budget
+    /// starts, so `let` still finds `Set` — which is why `N009` answers `let`
+    /// before the search runs.
+    #[test]
+    fn a_name_shorter_than_three_characters_suggests_nothing() {
+        assert_eq!(nearest("h", ["e", "g", "x"]), None);
+        assert_eq!(nearest("x", ["xs", "e"]), None);
+        assert_eq!(nearest("ab", ["ac", "abc", "b"]), None);
+        assert_eq!(nearest("é", ["e"]), None, "characters, not bytes");
+        assert_eq!(nearest("abc", ["abd"]), Some("abd"));
+        assert_eq!(nearest("let", ["Set", "var"]), Some("Set"));
+        assert_eq!(nearest("tot", ["total", "toto"]), Some("toto"));
     }
 
     /// The name the user wrote is never the suggestion, even when the table

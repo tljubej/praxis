@@ -19,16 +19,10 @@ error[N001]: `x` is not defined
   1 | let x = 5
     |     ^ `x` is not defined
 
-help: did you mean `e`?
-      e
-
 error[N001]: `x` is not defined
 
   let-is-gone.px:2:5
   2 | out(x)
     |     ^ `x` is not defined
-
-help: did you mean `e`?
-      e
 
 praxis: 4 error(s)
