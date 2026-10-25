@@ -309,6 +309,26 @@ holding a closure. **Gate:** UI test; check `book-verify`, since
 `generalization.md` has an example built on the current behaviour — that example
 becomes an `.err`, and the paragraph is rewritten.
 
+**Fixed** as `N010`, in the Name block beside `N008` — the name resolved, to the
+wrong sort of thing for the position it is in: ``N010: `double` is a function,
+not a binding, so it cannot be assigned; a `var` holding a closure can be``.
+The defect was wider than `fn`: `abs = |n| n` and `A = B` (an enum variant)
+were dropped the same way, and `P = 1` on a struct was a confusing `Y001`. So
+the rule is "a declaration is not a binding": any target whose symbol is not a
+`var` or a parameter — a `fn`, a builtin, an enum variant, a struct, an enum or
+a built-in type — is `N010`, with the closure remedy only for a `fn` or a
+builtin. It is checked in `infer_assign` (`=` and the compound operators) and
+in `infer_name_update` (`min=`/`max=`), before the name is read as a value, so a
+generic `fn` no longer adds `Y018` and a monomorphic one an ordering error
+beside it. Gates: `infer_tests::an_assignment_to_a_declaration_is_refused`
+(every kind and every statement shape, exactly one report each, plus a `var`
+holding a closure, a parameter, a `for` variable, a pattern name and a local
+shadowing a `fn` all still assignable) and the CLI's
+`assigning_to_a_fn_name_is_refused`. `types-a/assigning-a-fn-name` is an `.err`
+now — blessed, the only file in `types-a` that moved — and generalization.md
+quotes it; bindings.md says a declaration is not a binding, and the diagnostic
+index has an `N010` row.
+
 ## 7. "Did you mean" fires for one-character names
 
 ```praxis

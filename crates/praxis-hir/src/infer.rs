@@ -1515,12 +1515,16 @@ impl Inferer {
         let Some(target) = self.refs.get(&at).copied() else {
             return;
         };
+        // Every binding is assignable (ADR-125): a `var`, a parameter, a `for`
+        // binding and a pattern binding are all just names bound to values, and
+        // the only thing assignment has to respect is the binding's *type*. A
+        // declaration is not a binding, and has no storage to write.
+        if self.refuse_non_binding_target(target.symbol, at) {
+            return;
+        }
         let Some(sym) = self.names.get(target.symbol) else {
             return;
         };
-        // Every binding is assignable (ADR-125): a `var`, a parameter, a `for`
-        // binding and a pattern binding are all just names bound to values, and
-        // the only thing assignment has to respect is the binding's *type*.
         let Some(scheme) = sym.scheme.as_ref() else {
             return;
         };
@@ -2318,6 +2322,17 @@ impl Inferer {
         path: &praxis_ast::PathExpr,
         value_ty: Type,
     ) {
+        // A declaration is not a place at all, and that is the one thing to say
+        // about it — asked of resolution's answer *before* the name is read as
+        // a value, because read as one a generic `fn` would add `Y018` and a
+        // monomorphic one an ordering error, both about a write that cannot
+        // happen.
+        if let Some(tok) = path.name()
+            && let Some(target) = self.refs.get(&tok.text_range()).copied()
+            && self.refuse_non_binding_target(target.symbol, tok.text_range())
+        {
+            return;
+        }
         // Through `infer_expr`, so the name resolves, records its reference and
         // reports its own mistakes exactly as it would anywhere else: an
         // undefined name is `N001` here as it is in `out(x)`, not a second
@@ -4085,6 +4100,40 @@ fn is_text_scalar(db: &TypeDb, t: Type) -> bool {
         db.data(db.follow(t)),
         praxis_typeck::TypeData::Scalar(ScalarType::Text)
     )
+}
+
+impl Inferer {
+    /// Whether `symbol` is a declaration — a `fn`, a builtin, an enum variant
+    /// or a type — rather than a binding, the one thing an assignment can write
+    /// (ADR-125).
+    fn is_declaration(&self, symbol: crate::SymbolId) -> bool {
+        self.names
+            .get(symbol)
+            .is_some_and(|sym| !matches!(sym.kind, SymbolKind::Var | SymbolKind::Param))
+    }
+
+    /// Report `N010` and answer `true` when an assignment's target names a
+    /// declaration; answer `false`, reporting nothing, for a binding.
+    fn refuse_non_binding_target(&mut self, symbol: crate::SymbolId, at: TextRange) -> bool {
+        if !self.is_declaration(symbol) {
+            return false;
+        }
+        let Some(sym) = self.names.get(symbol) else {
+            return false;
+        };
+        // A function is what a program swaps by assigning, and a `var` holding
+        // a closure is how it does that. A constructor or a type is not
+        // something one swaps, so the remedy would be noise there.
+        let callable = matches!(sym.kind, SymbolKind::Fn | SymbolKind::Builtin);
+        let diag = crate::diagnostics::not_a_binding(
+            self.file_span(at),
+            &sym.name,
+            describe_binding(sym.kind),
+            callable,
+        );
+        self.diagnostics.push(diag);
+        true
+    }
 }
 
 /// How to name a binding kind in a diagnostic, in the words the source uses.

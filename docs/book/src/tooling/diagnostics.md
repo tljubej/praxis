@@ -138,8 +138,9 @@ stay spent.
 | `N007` | `` `{fn}` cannot use `{name}`: a function does not capture the bindings around it (pass `{name}` as a parameter, or use a closure) ``, `` … (pass `{name}` as a parameter) `` | A `fn` body naming a binding declared outside it. A closure captures; a function does not. When the `fn` is recursive — directly or mutually — the closure half is dropped and a `help:` line says why: a closure cannot name itself, which is `N001`. |
 | `N008` | `` `{name}` is {kind}, so `{name} { … }` does not build a record `` | A record literal whose head names something that is not a `struct` — an `enum`, a value, a builtin. |
 | `N009` | `` `{name}` is not a keyword; a binding is written with `{replacement}` `` | A keyword the language retired, written where a statement starts. `let` is the whole table. It is not a misspelling of anything, so it gets an exact fix rather than the near-miss search that answers `N001`. `let` is still a legal identifier, which is why the position matters. |
+| `N010` | `` `{name}` is {a function\|a built-in name\|an enum variant\|a struct type\|an enum type}, not a binding, so it cannot be assigned `` — with `` ; a `var` holding a closure can be `` for a function or a builtin | An assignment — `=`, a compound operator, `min=` or `max=` — whose target names a declaration. Every *binding* is assignable; a `fn`, a builtin, a variant and a type have no storage to write, so the write would otherwise be dropped. A function that has to change is a `var` holding a closure. |
 
-`N010` is the next free Name code.
+`N011` is the next free Name code.
 
 ## Type — `Y0xx`, the user block
 

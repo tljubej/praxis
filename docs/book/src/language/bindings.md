@@ -178,6 +178,12 @@ rebinds it from the sequence. Writing a parameter changes the callee's binding
 and nothing at the call site; see [the binding and the object](#the-binding-and-the-object)
 below for what *is* shared.
 
+A declaration is not a binding. A `fn`, a builtin such as `abs`, an enum
+variant and a type name have no storage behind them, so writing one is `N010`
+— `` `double` is a function, not a binding, so it cannot be assigned `` — rather
+than a statement that type-checks and is then dropped. A function that has to
+change is a `var` holding a closure, which is a binding like any other.
+
 ## Shadowing
 
 A later `var` may shadow an earlier binding of the same name in the same scope.

@@ -219,15 +219,24 @@ pub enum DiagCode {
     /// chose `var`, so it is the first thing a reader of an old example meets.
     ///
     /// Not `N001`: it is not a name that happens to be missing, and treating it
-    /// as one gives the wrong help. The suggestion budget is `max(1, len/3)`,
-    /// `let` is three characters, so the budget is 1 — and the nearest name in
-    /// scope one edit away is `Set`. The rule is right in general (it is
+    /// as one gives the wrong help. The suggestion budget is `len / 3`
+    /// (ADR-163), `let` is three characters, so the budget is 1 — and the
+    /// nearest name in scope one edit away is `Set`. The rule is right in general (it is
     /// rustc's); the outcome for a retired keyword is not, because the answer is
     /// known exactly and is not a spelling correction.
     ///
     /// `let` stays a legal **identifier** (`var let = 5` compiles), which is why
     /// this is raised where a statement starts rather than in the lexer.
     RetiredKeyword,
+    /// `N010` — an assignment whose target names a **declaration** rather than
+    /// a binding: a `fn`, a builtin, an enum variant, a type.
+    ///
+    /// ADR-125 made every *binding* assignable, and a declaration is not one: it
+    /// has no storage the assignment could write, so the statement used to
+    /// type-check and then be dropped — `double = |n| n * 3` left `double(5)`
+    /// answering `10`. `N008`'s neighbour: the name resolved, to the wrong sort
+    /// of thing for the position it is in.
+    NotABinding,
 
     // --- Type (`Y0xx`), the user block ---
     /// `Y001` — two types that could not be unified.
@@ -455,6 +464,7 @@ impl DiagCode {
             FunctionReadsOuterBinding => DiagnosticCode::new(Name, 7),
             NotARecordLiteralHead => DiagnosticCode::new(Name, 8),
             RetiredKeyword => DiagnosticCode::new(Name, 9),
+            NotABinding => DiagnosticCode::new(Name, 10),
 
             TypeMismatch => DiagnosticCode::new(Type, 1),
             InfiniteType => DiagnosticCode::new(Type, 2),
@@ -545,6 +555,7 @@ impl DiagCode {
             FunctionReadsOuterBinding,
             NotARecordLiteralHead,
             RetiredKeyword,
+            NotABinding,
             TypeMismatch,
             InfiniteType,
             NotEquatable,
@@ -1081,6 +1092,7 @@ mod tests {
                 | FunctionReadsOuterBinding
                 | NotARecordLiteralHead
                 | RetiredKeyword
+                | NotABinding
                 | TypeMismatch
                 | InfiniteType
                 | NotEquatable

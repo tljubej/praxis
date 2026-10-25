@@ -5123,6 +5123,96 @@ fn empty_parentheses_in_a_variant_pattern_are_counted_as_zero() {
     }
 }
 
+/// **A declaration is not a binding**, so an assignment whose target names one
+/// is `N010` — once, and with nothing else beside it — in every statement that
+/// writes a bare name: `=`, a compound operator, `min=` and `max=`.
+///
+/// ADR-125 made every *binding* assignable. A `fn`, a builtin, an enum variant
+/// and a type have no storage, so the write used to type-check and be dropped:
+/// `double = |n| n * 3` left `double(5)` answering `10`.
+#[test]
+fn an_assignment_to_a_declaration_is_refused() {
+    for (src, name, kind, closure) in [
+        (
+            "fn double(n) { n * 2 }\ndouble = |n| n * 3\nout(double(5))\n",
+            "double",
+            "a function",
+            true,
+        ),
+        (
+            "fn f(n) { n }\nf += 1\nout(f(1))\n",
+            "f",
+            "a function",
+            true,
+        ),
+        (
+            "fn f(n) { n }\nf min= 1\nout(f(1))\n",
+            "f",
+            "a function",
+            true,
+        ),
+        (
+            "fn g(n: Int) -> Int { n }\ng max= 1\nout(g(1))\n",
+            "g",
+            "a function",
+            true,
+        ),
+        (
+            "abs = |n| n\nout(abs(0 - 3))\n",
+            "abs",
+            "a built-in name",
+            true,
+        ),
+        (
+            "enum E { A, B }\nA = B\nout(A)\n",
+            "A",
+            "an enum variant",
+            false,
+        ),
+        ("enum E { A, B }\nE = A\n", "E", "an enum type", false),
+        ("struct P { x: Int }\nP = 1\n", "P", "a struct type", false),
+        ("Int = 1\n", "Int", "a built-in name", false),
+        // Inside a function body, where the name is the enclosing scope's.
+        (
+            "fn double(n) { n * 2 }\nfn swap() { double = |n| n }\nswap()\n",
+            "double",
+            "a function",
+            true,
+        ),
+    ] {
+        let diags = analyze(src).diagnostics;
+        assert_eq!(diags.len(), 1, "{src}\nexactly one report: {diags:?}");
+        assert_eq!(diags[0].code().to_string(), "N010", "{src}");
+        let remedy = if closure {
+            "; a `var` holding a closure can be"
+        } else {
+            ""
+        };
+        assert_eq!(
+            diags[0].message(),
+            format!("`{name}` is {kind}, not a binding, so it cannot be assigned{remedy}"),
+            "{src}"
+        );
+    }
+
+    // Every binding is still assignable: a `var` holding a closure (the
+    // remedy), a parameter, a `for` variable and a pattern name.
+    for src in [
+        "var double = |n| n * 2\ndouble = |n| n * 3\nout(double(5))\n",
+        "fn f(x) { x = x + 1\n x }\nout(f(1))\n",
+        "for i in 0..3 { i = i * 10\n out(i) }\n",
+        "for (a, b) in [(1, 2)] { a min= b\n out(a) }\n",
+        // A local that shadows a function's name is a binding.
+        "fn double(n) { n * 2 }\nvar double = 4\ndouble += 1\nout(double)\n",
+    ] {
+        assert!(
+            analyze(src).diagnostics.is_empty(),
+            "{src}: {:?}",
+            analyze(src).diagnostics
+        );
+    }
+}
+
 /// The question a key has to answer is not "can this be hashed" — a `Vec`
 /// hashes fine — it is "can this still be found after the program changes it"
 /// (ADR-057 decision 3). Hashability and key-ness are two predicates, not one.

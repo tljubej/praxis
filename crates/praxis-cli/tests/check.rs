@@ -461,3 +461,27 @@ fn an_unsupported_pattern_is_one_diagnostic() {
     assert_eq!(code, 1, "{stderr}");
     assert!(stderr.contains("praxis: 2 error(s)"), "{stderr}");
 }
+
+/// Assigning to a `fn` name was accepted and **discarded**: the program
+/// type-checked, ran, and printed `10` as if the statement were not there.
+/// It is `N010` now, with the remedy in the message.
+#[test]
+fn assigning_to_a_fn_name_is_refused() {
+    let (code, stderr) = check_source(
+        "fn_assign.px",
+        "fn double(n) { n * 2 }\ndouble = |n| n * 3\nout(double(5))\n",
+    );
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains(
+            "error[N010]: `double` is a function, not a binding, so it cannot be assigned; \
+             a `var` holding a closure can be"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("fn_assign.px:2:1"),
+        "the caret is the target: {stderr}"
+    );
+    assert!(stderr.contains("praxis: 1 error(s)"), "{stderr}");
+}

@@ -1,0 +1,7 @@
+error[N010]: `ident` is a function, not a binding, so it cannot be assigned; a `var` holding a closure can be
+
+  assigning-a-fn-name.px:5:1
+  5 | ident = |n| n + 100
+    | ^^^^^ `ident` is a function, not a binding, so it cannot be assigned; a `var` holding a closure can be
+
+praxis: 1 error(s)

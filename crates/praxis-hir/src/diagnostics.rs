@@ -215,6 +215,26 @@ pub(crate) fn not_a_record_literal_head(at: FileSpan, name: &str, kind: &str) ->
     )
 }
 
+/// `N010` — an assignment to a name that is a declaration, not a binding.
+///
+/// `kind` is inference's `describe_binding` phrase for what the name is. When
+/// the declaration is a function — a `fn` or a builtin — the message names the
+/// one thing that *can* be reassigned to a new function, because that is what
+/// the author was reaching for.
+pub(crate) fn not_a_binding(at: FileSpan, name: &str, kind: &str, callable: bool) -> Diagnostic {
+    let remedy = if callable {
+        "; a `var` holding a closure can be"
+    } else {
+        ""
+    };
+    Diagnostic::new(
+        Severity::Error,
+        DiagCode::NotABinding,
+        format!("`{name}` is {kind}, not a binding, so it cannot be assigned{remedy}"),
+        at,
+    )
+}
+
 /// `` `A` ``, `` `A` and `B` ``, `` `A`, `B` and `C` `` — for a message that
 /// names a cycle's other members.
 fn list_names(names: &[String]) -> String {

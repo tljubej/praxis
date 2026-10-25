@@ -78,8 +78,8 @@ wrong-typed call reaching the backend, not a missing diagnostic.
 
 `fn` declarations generalize too, after their bodies are checked, and the gate
 does not reach them: it is a fact read off a `var` statement, and a `fn` is not
-one. Every binding in the language is assignable, so writing to a `fn` name is
-accepted. It does nothing:
+one. Nor does it need to, because a `fn` name cannot be written at all. Every
+*binding* in the language is assignable, and a declaration is not a binding:
 
 ```praxis
 fn ident(x) {
@@ -92,13 +92,20 @@ out(ident(1))
 out(ident("two"))
 ```
 
-```text
-1
-two
+```console
+$ praxis check assigning-a-fn-name.px --color never
+error[N010]: `ident` is a function, not a binding, so it cannot be assigned; a `var` holding a closure can be
+
+  assigning-a-fn-name.px:5:1
+  5 | ident = |n| n + 100
+    | ^^^^^ `ident` is a function, not a binding, so it cannot be assigned; a `var` holding a closure can be
+
+praxis: 1 error(s)
 ```
 
-The call still runs the declaration, and the scheme is still generic. That the
-write is discarded rather than refused is a rough edge, not a rule to lean on.
+The same goes for a builtin, an enum variant and a type name. A function that
+has to change is a `var` holding a closure — and then it is the gate above that
+keeps the write sound.
 
 ## Levels decide which variables are quantified
 
