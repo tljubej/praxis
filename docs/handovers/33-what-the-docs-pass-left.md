@@ -4,10 +4,10 @@
 **Status:** **Parts A, C and E are closed** — all nine defects, all four
 crash-debugger items and all six gates and tooling fixes are fixed, each keeping
 its reproduction and gaining a **Fixed** line naming the change and the gate, as
-handovers 30 and 31 do. **Part B's items 10, 11 and 12 are decided and fixed**
-— a warning, `P003`; `byte` reads an `Int` and `Byte` is retired; an unused
-binding is a warning, `N011`, silenced by naming it. **Item 13 and all of Part D
-wait on the user's decisions.** The documentation half of the
+handovers 30 and 31 do. **Part B is closed: all four items are decided and
+fixed** — a warning, `P003`; `byte` reads an `Int` and `Byte` is retired; an
+unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
+there is no formatter. **All of Part D waits on the user's decisions.** The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -708,6 +708,19 @@ left the milestone plan as the plan it was.
 nothing. **Recommendation:** the superseding ADR — it is the archive's own
 mechanism and edits no existing record.
 
+**Decided — the superseding ADR — and written**
+([ADR-168](../decisions/168-there-is-no-formatter.md)). It supersedes ADR-005
+in its entirety and says there is no formatter. It cites `47ba04d`, which
+deleted the `fmt` module, and the rule that keeps the server from advertising
+`documentFormattingProvider` and its range and on-type variants. That rule is
+documented on `capabilities` in `praxis-lsp/src/server.rs` and pinned by
+`the_handshake_completes_and_advertises_the_implemented_capabilities` in
+`crates/praxis-cli/tests/lsp.rs`. ADR-005 is left as written. The design
+document's remaining formatter lines (§13.1, §17.4, Milestones 1 and 12, §20.1)
+describe the plan as it was, and the ADR records the deviation from them. No
+code changed, so the gate is the existing capabilities test, which already
+passes.
+
 ---
 
 # Part C — the crash debugger
@@ -918,7 +931,7 @@ new line.
 
 # Part D — language and stdlib additions
 
-Each of these is a proposal: write an ADR first (the next free number is 168; if
+Each of these is a proposal: write an ADR first (the next free number is 169; if
 several land in parallel, reserve numbers in `docs/decisions/README.md` as its
 introduction describes), test it the way `AGENTS.md` asks — every feature,
 extensively, unit and integration — and give it a book example. The
