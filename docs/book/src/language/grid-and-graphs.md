@@ -308,7 +308,7 @@ out(g.count8_where((1, 1), |c| c != wall))
 
 // A neighbour off the grid has no cell, so it is not counted and the closure
 // is never called for it: the corner has two neighbours, not four.
-out(g.count4_where((0, 0), |c| true))
+out(g.count4_where((0, 0), |_| true))
 ```
 
 On the input
@@ -788,7 +788,7 @@ var cost = read matrix(int)
 var goal = (cost.width() - 1, cost.height() - 1)
 
 var step = |p| cost.neighbors4(p)
-var price = |a, b| match b { (x, y) => cost[x, y] }
+var price = |_, b| match b { (x, y) => cost[x, y] }
 
 // `dijkstra` answers a table: the least cost from the start to every state it
 // reaches. The start is in it at 0, and a state it cannot reach is absent
@@ -823,13 +823,13 @@ out(a_star_distance((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
 out(a_star_path((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
 
 // A zero estimate is admissible too; it turns A* back into Dijkstra.
-out(a_star_distance((0, 0), step, price, |p| 0, |p| p == goal))
+out(a_star_distance((0, 0), step, price, |_| 0, |p| p == goal))
 
 // A goal nothing satisfies is `None`, not a fault and not a sentinel — and a
 // `_path` says it the same way, because an empty route would be a route that
 // does not even hold its own start.
-out(a_star_distance((0, 0), step, price, |p| 0, |p| p == (99, 99)))
-out(a_star_path((0, 0), step, price, |p| 0, |p| p == (99, 99)))
+out(a_star_distance((0, 0), step, price, |_| 0, |p| p == (99, 99)))
+out(a_star_path((0, 0), step, price, |_| 0, |p| p == (99, 99)))
 ```
 
 On
@@ -943,7 +943,7 @@ fn steps(n: Int) -> Vec[Int] {
     v
 }
 
-out(dijkstra(0, steps, |a, b| -1).len())
+out(dijkstra(0, steps, |_, _| -1).len())
 ```
 
 ```text
@@ -955,10 +955,10 @@ Backtrace:
   temps:
     <tmp#1: Int> @ "0" = 0
     <tmp#2: (Int) -> Vec[Int]> @ "steps" = <closure:0>
-    <tmp#3: (Int, Int) -> Int> @ "|a, b| -1" = <closure:0>
-    <tmp#4: Map[Int, Int]> @ "dijkstra(0, steps, |a, b| -1)" = <uninit>
-    <tmp#5: Int> @ "dijkstra(0, steps, |a, b| -1).len()" = <uninit>
-    <tmp#6: Unit> @ "out(dijkstra(0, steps, |a, b| -1).len())" = <uninit>
+    <tmp#3: (Int, Int) -> Int> @ "|_, _| -1" = <closure:0>
+    <tmp#4: Map[Int, Int]> @ "dijkstra(0, steps, |_, _| -1)" = <uninit>
+    <tmp#5: Int> @ "dijkstra(0, steps, |_, _| -1).len()" = <uninit>
+    <tmp#6: Unit> @ "out(dijkstra(0, steps, |_, _| -1).len())" = <uninit>
 ```
 
 The full list of stops:

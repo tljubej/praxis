@@ -1,0 +1,9 @@
+// `label` is never read, and `calls` is only ever written: two bindings that
+// cost nothing to run and say something the program does not do.
+fn area(w, h, label) { w * h }
+
+var calls = 0
+for side in [2, 3] {
+    calls += 1
+    out(area(side, side, "square"))
+}

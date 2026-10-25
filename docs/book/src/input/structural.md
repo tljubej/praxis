@@ -654,7 +654,7 @@ var entries = read lines(choice(
 for e in entries {
     match e {
         Number(p) => out(p.value)
-        Pair({ name, left, right }) => out(left + right)
+        Pair({ left, right }) => out(left + right)
     }
 }
 ```

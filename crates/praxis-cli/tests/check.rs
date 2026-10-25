@@ -633,3 +633,55 @@ fn a_byte_is_an_int_whose_range_is_the_parse_rule() {
     assert_eq!(out.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains("expected byte"), "{stderr}");
 }
+
+/// **Handover 33 item 12, ADR-167 — the unused-binding warning.** A binding
+/// nothing reads is `N011`, a warning: `check` reports it and exits 0, `run`
+/// reports it and runs. Naming is the only switch — `_` and `_name` say nothing
+/// — and a file that has an error says nothing about unused bindings until the
+/// error is fixed.
+#[test]
+fn an_unused_binding_is_a_warning_silenced_only_by_naming() {
+    let src = "var total = 0\nfor x in [1, 2] { total += x }\nvar name = \"x\"\nout(1)\n";
+    let (code, stderr) = check_source("unused_binding.px", src);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(
+        stderr.contains("warning[N011]: `total` is assigned but never read"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("warning[N011]: `name` is never read\n"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("help: if it is meant to be unused, name it `_name`\n      _name"),
+        "{stderr}"
+    );
+    assert!(stderr.ends_with("praxis: 2 warning(s)\n"), "{stderr}");
+    let out = Command::new(bin_path())
+        .args(["run", "--color", "never", "--debug", "never"])
+        .arg(scratch_dir().join("unused_binding.px"))
+        .output()
+        .expect("failed to run praxis");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "1\n",
+        "the program ran"
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("warning[N011]"));
+
+    // Named out of it, there is nothing to say.
+    let (code, stderr) = check_source(
+        "unused_binding_named.px",
+        "var _total = 0\nfor _ in [1, 2] { _total += 1 }\nvar _ = \"x\"\nout(1)\n",
+    );
+    assert_eq!((code, stderr.as_str()), (0, ""));
+
+    // An error first, and only the error.
+    let (code, stderr) = check_source(
+        "unused_binding_with_error.px",
+        "var name = \"x\"\nvar n: Int = \"t\"\n",
+    );
+    assert_eq!(code, 1);
+    assert!(!stderr.contains("N011"), "{stderr}");
+}

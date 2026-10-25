@@ -58,7 +58,9 @@ pub fn to_lsp(
         source: Some(SOURCE.to_string()),
         message: message_with_advice(diag),
         related_information: (!related.is_empty()).then_some(related),
-        tags: None,
+        // An unused binding is greyed out where the editor knows how (ADR-167).
+        tags: (diag.kind() == praxis_source::DiagCode::UnusedBinding)
+            .then(|| vec![lsp_types::DiagnosticTag::UNNECESSARY]),
         data: None,
     }
 }

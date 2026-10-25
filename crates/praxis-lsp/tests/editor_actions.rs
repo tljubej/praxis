@@ -554,6 +554,25 @@ fn an_operator_after_a_block_is_a_warning_with_a_fix_for_each_reading() {
     );
 }
 
+/// **Handover 33 item 12, ADR-167.** An unused binding is published as a
+/// warning tagged *unnecessary* — so the editor greys it out — and its quick fix
+/// leaves a file with no diagnostic at all.
+#[test]
+fn an_unused_binding_is_greyed_out_and_its_fix_leaves_the_file_clean() {
+    let src = "var name = \"x\"\nout(1)\n";
+    let s = snap(src);
+    let diagnostics = s.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let lsp = praxis_lsp::diagnostics::to_lsp(&diagnostics[0], &uri(), s.positions(), ENC);
+    assert_eq!(lsp.severity, Some(lsp_types::DiagnosticSeverity::WARNING));
+    assert_eq!(
+        lsp.code,
+        Some(lsp_types::NumberOrString::String("N011".to_string()))
+    );
+    assert_eq!(lsp.tags, Some(vec![lsp_types::DiagnosticTag::UNNECESSARY]));
+    assert_fix_makes_it_clean(src, "name", "name it `_name`");
+}
+
 /// A fix is offered only where the cursor is. A code action list for line 1 of a
 /// file whose mistake is on line 9 is a menu of edits to somewhere else.
 #[test]

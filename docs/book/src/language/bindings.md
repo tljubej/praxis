@@ -224,6 +224,84 @@ become a `Text`.
 Shadowing is the only way to rebind a name at a new type. If you want the
 `Text`, shadow; if you want the same `Int` with a new value, assign.
 
+## A binding nothing reads
+
+A binding that nothing reads is a **warning**, `N011`. That covers a `var`, a
+function or closure parameter, a `for` variable, and a name a pattern binds.
+Like every warning, it stops nothing: `praxis check` still exits 0, and
+`praxis run` prints it to stderr and runs the program.
+
+```praxis
+// `label` is never read, and `calls` is only ever written: two bindings that
+// cost nothing to run and say something the program does not do.
+fn area(w, h, label) { w * h }
+
+var calls = 0
+for side in [2, 3] {
+    calls += 1
+    out(area(side, side, "square"))
+}
+```
+
+```text
+warning[N011]: `label` is never read
+
+  unused-binding.px:3:15
+  3 | fn area(w, h, label) { w * h }
+    |               ^^^^^ `label` is never read
+
+help: if it is meant to be unused, name it `_label`
+      _label
+
+warning[N011]: `calls` is assigned but never read
+
+  unused-binding.px:5:5
+  5 | var calls = 0
+    |     ^^^^^ `calls` is assigned but never read
+
+help: rename it and its assignments to `_calls`, or remove them
+
+praxis: 2 warning(s)
+4
+9
+```
+
+**Reading** means naming the binding anywhere except as the target of an
+assignment. A closure that captures it reads it, and so do an interpolation
+hole, a method call on it and a `:bp` condition. Writing *through* a binding
+also counts as using it — `v[0] = 5` and `p.x = 2` change something the program
+can see. What does not count is writing the **name**: `x = …`, `x += …` and
+`x min= …`. A binding whose only references are those is *assigned but never
+read*, which is `calls` above.
+
+Each binding is judged on its own, so the shadowing program above draws one
+warning: the first `a` is never read before the second replaces it. Dead code
+still counts: a read after a `return` is a read.
+
+**Naming is the only switch.** There is no flag and no setting:
+
+- `_` discards a value in every binding position — `for _ in 0..3`,
+  `|_, b| b`, `Some(_)`, `fn f(_, y)`.
+- A name that begins with `_` is a binding that is never warned about, whether
+  it is read or not. Use it for a parameter a signature must have, or a value
+  kept only so the debugger shows it.
+- A record pattern need not name every field, so `P { x }` takes `x` and
+  ignores the rest.
+
+The warning's fix is the spelling that fits its position:
+
+- a `var` or a `fn` parameter is renamed `_name`;
+- a name in a pattern becomes `_`;
+- a field in a record pattern is dropped from it.
+
+A binding that is also assigned gets advice instead of an edit, because a fix is
+a single edit and the rename would have to touch every assignment. The editor
+shows the binding greyed out and offers the same fix as a quick fix.
+
+A file with an error gets no `N011` at all. A parse error can swallow the very
+expression that reads a binding, so the warning would be wrong exactly while
+the file is half-written.
+
 ## The compiler decides the storage
 
 Removing `let` removed two decisions the programmer used to make by choosing a

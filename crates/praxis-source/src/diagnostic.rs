@@ -243,6 +243,11 @@ pub enum DiagCode {
     /// answering `10`. `N008`'s neighbour: the name resolved, to the wrong sort
     /// of thing for the position it is in.
     NotABinding,
+    /// `N011` — **a warning**: a binding nothing reads (§15.2, ADR-167). A
+    /// `var`, a parameter, a `for` variable or a name a pattern introduces,
+    /// whose every reference — if it has any — writes the name. Silenced by
+    /// naming: `_` discards, and a `_name` is never warned about.
+    UnusedBinding,
 
     // --- Type (`Y0xx`), the user block ---
     /// `Y001` — two types that could not be unified.
@@ -472,6 +477,7 @@ impl DiagCode {
             NotARecordLiteralHead => DiagnosticCode::new(Name, 8),
             RetiredKeyword => DiagnosticCode::new(Name, 9),
             NotABinding => DiagnosticCode::new(Name, 10),
+            UnusedBinding => DiagnosticCode::new(Name, 11),
 
             TypeMismatch => DiagnosticCode::new(Type, 1),
             InfiniteType => DiagnosticCode::new(Type, 2),
@@ -564,6 +570,7 @@ impl DiagCode {
             NotARecordLiteralHead,
             RetiredKeyword,
             NotABinding,
+            UnusedBinding,
             TypeMismatch,
             InfiniteType,
             NotEquatable,
@@ -799,6 +806,19 @@ impl Diagnostic {
         self.suggestions.push(Suggestion {
             span,
             replacement: Some(replacement.into()),
+            label: label.into(),
+        });
+        self
+    }
+
+    /// Attach an advisory `help:` line — no automatic replacement — to an
+    /// already-built diagnostic. [`DiagnosticBuilder::help`]'s operation, for
+    /// [`with_suggestion`](Self::with_suggestion)'s reason.
+    #[must_use]
+    pub fn with_help(mut self, span: FileSpan, label: impl Into<String>) -> Diagnostic {
+        self.suggestions.push(Suggestion {
+            span,
+            replacement: None,
             label: label.into(),
         });
         self
@@ -1116,6 +1136,7 @@ mod tests {
                 | NotARecordLiteralHead
                 | RetiredKeyword
                 | NotABinding
+                | UnusedBinding
                 | TypeMismatch
                 | InfiniteType
                 | NotEquatable

@@ -82,9 +82,12 @@ Reports are published after a 150 ms pause in typing. The debounce is there so a
 half-typed `.` does not flash an error the next keystroke retracts.
 
 Every code the server can publish is listed in
-[Diagnostic codes](diagnostics.md). All of them are errors but one: `P003`, an
-operator beginning a line after a block, is a warning and underlines as one —
-with a quick fix for each reading. Every other underline is an error.
+[Diagnostic codes](diagnostics.md). All of them are errors but two, which
+underline as warnings. `P003`, an operator beginning a line after a block, has a
+quick fix for each reading. `N011`, a binding nothing reads, is also tagged
+*unnecessary*, so the editor greys the binding out, and its quick fix is the
+spelling that silences it: `_name`, `_`, or the field dropped from the pattern.
+Every other underline is an error.
 
 ### Hover
 

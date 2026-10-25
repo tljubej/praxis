@@ -199,3 +199,4 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-164: A missing map key is its own fault, and names the key](./164-a-missing-map-key-is-its-own-fault-and-names-the-key.md)
 - [ADR-165: A line-leading operator after a block is legal and warned about, and the compiler has warnings](./165-a-line-leading-operator-after-a-block-is-legal-and-warned-about.md)
 - [ADR-166: The `byte` atomic reads an `Int`, and `Byte` is retired](./166-the-byte-atomic-reads-an-int-and-byte-is-retired.md)
+- [ADR-167: A binding nothing reads is a warning, silenced by naming it](./167-a-binding-nothing-reads-is-a-warning-silenced-by-naming-it.md)

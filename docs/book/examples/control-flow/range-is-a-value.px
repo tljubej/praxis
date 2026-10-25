@@ -12,7 +12,7 @@ out(names[0..2])
 
 fn width(r: Range) -> Int {
     var n = 0
-    for i in r { n = n + 1 }
+    for _ in r { n = n + 1 }
     n
 }
 out(width(window))

@@ -52,6 +52,9 @@ pub struct Inference {
     /// `refs`/`decls`/`type_refs` maps.
     pub scopes: ScopeTree,
     pub refs: HashMap<TextRange, ResolvedRef>,
+    /// The references that are writes to the name and not reads, carried from
+    /// resolution untouched ([`NameResolution::writes`]).
+    pub writes: std::collections::HashSet<TextRange>,
     pub ref_types: HashMap<TextRange, Type>,
     /// Declaration-site ranges → SymbolId. Carried from resolution so downstream
     /// passes (lowering) can map a `var`/`fn`/param name to its symbol via the
@@ -83,6 +86,7 @@ pub(crate) fn infer_with_tree(
         refs,
         decls,
         type_refs,
+        writes,
         mut diagnostics,
     } = resolution;
 
@@ -116,6 +120,7 @@ pub(crate) fn infer_with_tree(
         names: inferer.names,
         scopes,
         refs: inferer.refs,
+        writes,
         ref_types: inferer.ref_types,
         decls: inferer.decls,
         call_sites: inferer.call_sites,

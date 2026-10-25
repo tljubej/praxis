@@ -2244,7 +2244,9 @@ The server maintains:
 - Type errors.
 - Exhaustiveness errors.
 - Input-parser syntax and type errors.
-- Unused binding warnings, configurable.
+- Unused binding warnings (`N011`), configured by naming and nothing else: `_` discards in every
+  binding position, and a binding whose name begins with `_` is never warned about. There is no
+  flag, setting or per-file switch, and no warning while the file has an error (ADR-167).
 
 Diagnostics should update after a short debounce and must not require a full JIT compile.
 

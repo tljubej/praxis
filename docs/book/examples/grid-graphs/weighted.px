@@ -3,7 +3,7 @@ var cost = read matrix(int)
 var goal = (cost.width() - 1, cost.height() - 1)
 
 var step = |p| cost.neighbors4(p)
-var price = |a, b| match b { (x, y) => cost[x, y] }
+var price = |_, b| match b { (x, y) => cost[x, y] }
 
 // `dijkstra` answers a table: the least cost from the start to every state it
 // reaches. The start is in it at 0, and a state it cannot reach is absent
@@ -38,10 +38,10 @@ out(a_star_distance((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
 out(a_star_path((0, 0), step, price, |p| manhattan(p, goal), |p| p == goal))
 
 // A zero estimate is admissible too; it turns A* back into Dijkstra.
-out(a_star_distance((0, 0), step, price, |p| 0, |p| p == goal))
+out(a_star_distance((0, 0), step, price, |_| 0, |p| p == goal))
 
 // A goal nothing satisfies is `None`, not a fault and not a sentinel — and a
 // `_path` says it the same way, because an empty route would be a route that
 // does not even hold its own start.
-out(a_star_distance((0, 0), step, price, |p| 0, |p| p == (99, 99)))
-out(a_star_path((0, 0), step, price, |p| 0, |p| p == (99, 99)))
+out(a_star_distance((0, 0), step, price, |_| 0, |p| p == (99, 99)))
+out(a_star_path((0, 0), step, price, |_| 0, |p| p == (99, 99)))

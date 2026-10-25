@@ -1,0 +1,20 @@
+warning[N011]: `label` is never read
+
+  unused-binding.px:3:15
+  3 | fn area(w, h, label) { w * h }
+    |               ^^^^^ `label` is never read
+
+help: if it is meant to be unused, name it `_label`
+      _label
+
+warning[N011]: `calls` is assigned but never read
+
+  unused-binding.px:5:5
+  5 | var calls = 0
+    |     ^^^^^ `calls` is assigned but never read
+
+help: rename it and its assignments to `_calls`, or remove them
+
+praxis: 2 warning(s)
+4
+9

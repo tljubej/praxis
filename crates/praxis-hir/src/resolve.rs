@@ -78,6 +78,12 @@ pub struct NameResolution {
     /// resolves through the symbol resolution chose, rather than through a
     /// second scope lookup that could choose a different one.
     pub type_refs: HashMap<TextRange, SymbolId>,
+    /// The references in [`refs`](Self::refs) that are the **target of a write**
+    /// to the name itself — `x = …`, `x += …`, `x min= …` — and not a read. A
+    /// binding every one of whose references is in here is assigned and never
+    /// read, which is `N011` (ADR-167). A place base (`v[i] = …`, `p.f = …`) is
+    /// not a write to the name, and is not in here.
+    pub writes: std::collections::HashSet<TextRange>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -724,6 +730,7 @@ impl Resolver {
             && let Some(sym) = self.out.names.get_mut(symbol)
         {
             sym.reassigned = true;
+            self.out.writes.insert(name_tok.text_range());
         }
     }
 

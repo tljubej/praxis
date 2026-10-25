@@ -30,7 +30,7 @@ Open a `.px` file and the language server attaches.
 
 | | |
 |---|---|
-| **Diagnostics** | Every diagnostic `praxis check` prints, after a 150 ms pause in typing. All are errors but one warning, `P003` — an operator beginning a line after a block — which carries a quick fix for each reading. |
+| **Diagnostics** | Every diagnostic `praxis check` prints, after a 150 ms pause in typing. All are errors but two warnings: `P003`, an operator beginning a line after a block, which carries a quick fix for each reading; and `N011`, a binding nothing reads, which is greyed out and carries the rename that silences it. |
 | **Hover** | The inferred type; a method's signature and what it does; a parser constructor's signature and the type it synthesizes. |
 | **Completion** | Methods and fields after `.`, enum variants in a pattern, parser atomics and constructors inside a `read`, names in scope elsewhere. |
 | **Signature help** | The callee's signature and which parameter the cursor is in. |

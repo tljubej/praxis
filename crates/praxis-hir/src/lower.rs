@@ -936,6 +936,9 @@ pub fn lower(
         // runs `analyze_parser_expr`, which builds and registers a plan from the
         // rowan tree, and never reads a retained AST.
         parser_exprs: _,
+        // The read/write split is a diagnostic's business (`N011`); lowering
+        // treats every reference alike.
+        writes: _,
         diagnostics: _,
     } = analysis;
     // Cache the scalar/unit handles once (these methods need &mut db).

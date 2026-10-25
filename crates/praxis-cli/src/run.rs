@@ -53,8 +53,10 @@ pub fn run(
     // is the shared one either way — `sort_by_position` is the same comparator
     // `Snapshot::diagnostics` sorts with.
     let parsed = praxis_parser::parse(id, &text);
-    let mut diagnostics = parsed.diagnostics;
     let mut analysis = analyze_root(id, &parsed.tree);
+    let mut diagnostics =
+        praxis_hir::unused_bindings(id, &parsed.tree, &analysis, &parsed.diagnostics);
+    diagnostics.extend(parsed.diagnostics);
     diagnostics.extend(analysis.diagnostics.clone());
     sort_by_position(&mut diagnostics);
 

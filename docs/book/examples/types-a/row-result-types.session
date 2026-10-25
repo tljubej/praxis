@@ -1,3 +1,22 @@
+warning[N011]: `text` is never read
+
+  row-result-types.px:1:5
+  1 | var text = "hello"
+    |     ^^^^ `text` is never read
+
+help: if it is meant to be unused, name it `_text`
+      _text
+
+warning[N011]: `v` is never read
+
+  row-result-types.px:3:5
+  3 | var v = [10, 20]
+    |     ^ `v` is never read
+
+help: if it is meant to be unused, name it `_v`
+      _v
+
+praxis: 2 warning(s)
 error: program faulted: panic: stopping here on purpose
 
 Backtrace:

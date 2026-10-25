@@ -6,7 +6,7 @@ Backtrace:
   temps:
     <tmp#1: Int> @ "0" = 0
     <tmp#2: (Int) -> Vec[Int]> @ "steps" = <closure:0>
-    <tmp#3: (Int, Int) -> Int> @ "|a, b| -1" = <closure:0>
-    <tmp#4: Map[Int, Int]> @ "dijkstra(0, steps, |a, b| -1)" = <uninit>
-    <tmp#5: Int> @ "dijkstra(0, steps, |a, b| -1).len()" = <uninit>
-    <tmp#6: Unit> @ "out(dijkstra(0, steps, |a, b| -1).len())" = <uninit>
+    <tmp#3: (Int, Int) -> Int> @ "|_, _| -1" = <closure:0>
+    <tmp#4: Map[Int, Int]> @ "dijkstra(0, steps, |_, _| -1)" = <uninit>
+    <tmp#5: Int> @ "dijkstra(0, steps, |_, _| -1).len()" = <uninit>
+    <tmp#6: Unit> @ "out(dijkstra(0, steps, |_, _| -1).len())" = <uninit>

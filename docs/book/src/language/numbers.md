@@ -327,7 +327,7 @@ out(true || false && false)
 
 var span = 0..3 - 1   // 0..(3 - 1)
 var n = 0
-for i in span { n += 1 }
+for _ in span { n += 1 }
 out(n)
 ```
 

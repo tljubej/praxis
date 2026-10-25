@@ -290,8 +290,9 @@ Otherwise it is a binding — and a binding matches everything.
 enum Tile { Empty, Wall, Number(Int) }
 
 // `Wal` is not a variant of `Tile`, so it is not a variant pattern — it is a
-// binding, and a binding matches everything. The match is exhaustive, nothing
-// is reported, and every tile that is not `Empty` takes the second arm.
+// binding, and a binding matches everything. The match is exhaustive, no error
+// is reported, and every tile that is not `Empty` takes the second arm; the one
+// thing that gives it away is that the arm never reads `Wal`.
 fn cost(t: Tile) -> Int {
     match t {
         Empty => 1
@@ -305,15 +306,28 @@ out(cost(Number(9)))
 ```
 
 ```text
+warning[N011]: `Wal` is never read
+
+  match-bare-name-binds.px:10:9
+  10 |         Wal => 2
+     |         ^^^ `Wal` is never read
+
+help: if the value is not needed, match it with `_`
+      _
+
+praxis: 1 warning(s)
 1
 2
 2
 ```
 
-Nothing is reported, because nothing is wrong: `Wal` is a legal catch-all
-binding. If a `match` you expect to be exhaustive compiles without the arm you
-thought you needed, look for a misspelt payload-less variant. Writing `Wal(_)`
-instead would have been `Y122`.
+No error is reported, because nothing is wrong: `Wal` is a legal catch-all
+binding, and the program runs. What gives it away is the warning: the arm binds
+`Wal` and never reads it, which is `N011` — and a catch-all you meant to write
+would have been `_`. If a `match` you expect to be exhaustive compiles without
+the arm you thought you needed, look for a misspelt payload-less variant, and an
+unused-binding warning on an arm is where to start. Writing `Wal(_)` instead
+would have been `Y122`.
 
 ## A record pattern needs no head
 

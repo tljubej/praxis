@@ -306,7 +306,7 @@ out(names[0..2])
 
 fn width(r: Range) -> Int {
     var n = 0
-    for i in r { n = n + 1 }
+    for _ in r { n = n + 1 }
     n
 }
 out(width(window))
@@ -342,10 +342,10 @@ var down = 5..0
 out(down)
 
 var ran = 0
-for i in 5..0 { ran = ran + 1 }
+for _ in 5..0 { ran = ran + 1 }
 out(ran)
 
-for i in 0..0 { ran = ran + 1 }
+for _ in 0..0 { ran = ran + 1 }
 out(ran)
 
 // Counting down is a reversed range, which is a Vec and not a Range.
@@ -398,7 +398,7 @@ The fallback there is written `0 - 1` and not `-1` on purpose. A block is an
 expression and the expression parser does not stop at a line break, so a `}`
 followed by a line beginning with `-` reads as one subtraction spanning both.
 That is legal, and almost never what was meant, so the compiler **warns** about
-it — `P003`, the language's one warning:
+it — `P003`, a warning and not an error:
 
 ```praxis
 // Meant: work out a label, then answer `-1`. Written: one subtraction, because a

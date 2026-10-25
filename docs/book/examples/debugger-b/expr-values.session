@@ -1,3 +1,22 @@
+warning[N011]: `latest` is never read
+
+  expr-values.px:17:5
+  17 | var latest = Ping(30)
+     |     ^^^^^^ `latest` is never read
+
+help: if it is meant to be unused, name it `_latest`
+      _latest
+
+warning[N011]: `label` is never read
+
+  expr-values.px:18:5
+  18 | var label = "sonar"
+     |     ^^^^^ `label` is never read
+
+help: if it is meant to be unused, name it `_label`
+      _label
+
+praxis: 2 warning(s)
 error: program faulted: index out of bounds
 
 Backtrace:

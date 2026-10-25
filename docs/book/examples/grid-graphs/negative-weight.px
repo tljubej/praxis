@@ -4,4 +4,4 @@ fn steps(n: Int) -> Vec[Int] {
     v
 }
 
-out(dijkstra(0, steps, |a, b| -1).len())
+out(dijkstra(0, steps, |_, _| -1).len())

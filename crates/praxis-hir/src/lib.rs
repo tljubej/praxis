@@ -32,6 +32,7 @@ pub(crate) mod pattern;
 pub mod resolve;
 pub mod scope;
 pub mod symbol;
+pub mod unused;
 
 pub use lower::{
     AssignOp, BinOp, ENTRY_NAME, Lit, TypedBlock, TypedBreakpoint, TypedExpr, TypedFn, TypedItem,
@@ -48,6 +49,7 @@ pub use praxis_input_parser::PlanId;
 pub use resolve::{NameRef, NameResolution, ResolvedRef};
 pub use scope::{ScopeId, ScopeTree};
 pub use symbol::{Symbol, SymbolId, SymbolKind};
+pub use unused::unused_bindings;
 
 use praxis_ast::{AstNode, SourceFile};
 use praxis_source::{Diagnostic, FileId};
@@ -116,6 +118,10 @@ pub struct Analysis {
     /// Each name reference, keyed by its source range, with the symbol it
     /// resolved to and the scope at the reference site.
     pub refs: std::collections::HashMap<rowan::TextRange, ResolvedRef>,
+    /// The references in `refs` that write the name rather than read it (`x =
+    /// …`, `x += …`, `x min= …`) — what tells "assigned but never read" from
+    /// "read" for `N011` (ADR-167).
+    pub writes: std::collections::HashSet<rowan::TextRange>,
     /// The inferred type for each name reference's range (filled by inference).
     pub ref_types: std::collections::HashMap<rowan::TextRange, Type>,
     /// Each *declaration* site, keyed by the name token's source range → the
@@ -208,6 +214,7 @@ pub fn analyze(file: FileId, root: &SourceFile) -> Analysis {
         names: inference.names,
         scopes: inference.scopes,
         refs: inference.refs,
+        writes: inference.writes,
         ref_types: inference.ref_types,
         decls: inference.decls,
         call_sites: inference.call_sites,
@@ -229,6 +236,7 @@ pub fn analyze_root(file: FileId, root: &praxis_syntax::SyntaxNode) -> Analysis 
             names: NameTable::default(),
             scopes: ScopeTree::new(),
             refs: std::collections::HashMap::new(),
+            writes: std::collections::HashSet::new(),
             ref_types: std::collections::HashMap::new(),
             decls: std::collections::HashMap::new(),
             call_sites: std::collections::HashMap::new(),
@@ -266,3 +274,7 @@ mod infer_tests;
 #[cfg(test)]
 #[path = "parser_index_tests.rs"]
 mod parser_index_tests;
+
+#[cfg(test)]
+#[path = "unused_tests.rs"]
+mod unused_tests;

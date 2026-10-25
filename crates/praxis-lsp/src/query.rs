@@ -145,11 +145,21 @@ impl Snapshot {
     ///
     /// Analysis runs even when parsing reported: recovery keeps the tree usable,
     /// and a file with one stray token still deserves its type errors. That
-    /// decision is stated here and nowhere else.
+    /// decision is stated here and nowhere else. The unused-binding warnings
+    /// (`N011`) come last, and only for a file with no errors —
+    /// [`praxis_hir::unused_bindings`] states that rule.
     #[must_use]
     pub fn diagnostics(&self) -> Vec<Diagnostic> {
-        let mut all = self.parse().diagnostics.clone();
-        all.extend(self.analyze().diagnostics.iter().cloned());
+        let parse = self.parse();
+        let analysis = self.analyze();
+        let mut all = parse.diagnostics.clone();
+        all.extend(analysis.diagnostics.iter().cloned());
+        all.extend(praxis_hir::unused_bindings(
+            self.file,
+            self.tree(),
+            analysis,
+            &parse.diagnostics,
+        ));
         sort_by_position(&mut all);
         all
     }

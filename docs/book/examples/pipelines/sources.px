@@ -45,4 +45,4 @@ out(m.map(|kv| kv.1).sum())
 out(m.to_vec())
 
 var tally = ["the", "cat", "the", "dog", "the"].frequencies()
-out(tally.filter(|(word, n)| n > 1).map(|(word, n)| word))
+out(tally.filter(|(_, n)| n > 1).map(|(word, _)| word))

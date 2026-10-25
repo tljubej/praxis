@@ -1,0 +1,13 @@
+warning[N011]: `Wal` is never read
+
+  match-bare-name-binds.px:10:9
+  10 |         Wal => 2
+     |         ^^^ `Wal` is never read
+
+help: if the value is not needed, match it with `_`
+      _
+
+praxis: 1 warning(s)
+1
+2
+2

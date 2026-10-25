@@ -51,7 +51,7 @@ fn uri() -> Uri {
 #[test]
 fn an_edit_publishes_a_code_and_a_span_and_the_fix_retracts_it() {
     let mut server = Server::new(Encoding::Utf16);
-    server.open(uri(), "var x: Int = 1\n".to_string(), 1);
+    server.open(uri(), "var x: Int = 1\nout(x)\n".to_string(), 1);
 
     let clean = server.diagnostics_for(&uri()).expect("an open document");
     assert!(
@@ -61,7 +61,7 @@ fn an_edit_publishes_a_code_and_a_span_and_the_fix_retracts_it() {
     );
 
     // Break it: `Int = "t"`.
-    let text = "var x: Int = \"t\"\n";
+    let text = "var x: Int = \"t\"\nout(x)\n";
     server.documents_mut().open(uri(), text.to_string(), 2);
     let broken = server.diagnostics_for(&uri()).expect("an open document");
     assert_eq!(broken.diagnostics.len(), 1, "{:?}", broken.diagnostics);
@@ -79,7 +79,7 @@ fn an_edit_publishes_a_code_and_a_span_and_the_fix_retracts_it() {
     // Fix it.
     server
         .documents_mut()
-        .open(uri(), "var x: Int = 1\n".to_string(), 3);
+        .open(uri(), "var x: Int = 1\nout(x)\n".to_string(), 3);
     let fixed = server.diagnostics_for(&uri()).expect("an open document");
     assert!(
         fixed.diagnostics.is_empty(),
@@ -152,7 +152,8 @@ fn hover_shows_the_read_result_and_the_inner_constructors_own_type() {
 /// anonymous record with its fields.
 #[test]
 fn hover_renders_an_anonymous_record_with_its_fields() {
-    let src = "var segments = read lines(`{x1:int},{y1:int} -> {x2:int},{y2:int}`)\n";
+    let src =
+        "var segments = read lines(`{x1:int},{y1:int} -> {x2:int},{y2:int}`)\nout(segments)\n";
     let s = snap(src);
     assert!(
         s.diagnostics().is_empty(),
@@ -640,7 +641,7 @@ fn document_symbols_list_the_top_level_declarations() {
 /// types** — asserted as (text, type) pairs, not as "tokens were produced".
 #[test]
 fn the_four_parser_classes_land_on_four_distinct_ranges() {
-    let src = "var v = read lines(`{name:word} {n:int}`)\n";
+    let src = "var v = read lines(`{name:word} {n:int}`)\nout(v)\n";
     let s = snap(src);
     assert!(s.diagnostics().is_empty(), "the fixture is clean");
 
@@ -769,7 +770,8 @@ fn the_encoded_tokens_are_relative_to_their_predecessor() {
 /// element's type, at the literal's offset.
 #[test]
 fn a_list_literal_and_a_texts_loop_variable_hover_as_themselves() {
-    let src = "fn main() -> Unit {\n  var xs = [1, 2, 3]\n  for c in \"ab\" { out(c) }\n}\n";
+    let src =
+        "fn main() -> Unit {\n  var xs = [1, 2, 3]\n  for c in \"ab\" { out(c) }\n  out(xs)\n}\n";
     let s = snap(src);
     assert!(
         s.diagnostics().is_empty(),

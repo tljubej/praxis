@@ -1,3 +1,13 @@
+warning[N011]: `visited` is never read
+
+  nonint-panic.px:3:5
+  3 | var visited = [1, 2]
+    |     ^^^^^^^ `visited` is never read
+
+help: if it is meant to be unused, name it `_visited`
+      _visited
+
+praxis: 1 warning(s)
 error: program faulted: panic: no route from start
 
 Backtrace:

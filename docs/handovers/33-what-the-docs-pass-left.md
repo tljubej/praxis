@@ -4,9 +4,10 @@
 **Status:** **Parts A, C and E are closed** — all nine defects, all four
 crash-debugger items and all six gates and tooling fixes are fixed, each keeping
 its reproduction and gaining a **Fixed** line naming the change and the gate, as
-handovers 30 and 31 do. **Part B's items 10 and 11 are decided and fixed** — a
-warning, `P003`; `byte` reads an `Int` and `Byte` is retired. **Items 12 and 13
-and all of Part D wait on the user's decisions.** The documentation half of the
+handovers 30 and 31 do. **Part B's items 10, 11 and 12 are decided and fixed**
+— a warning, `P003`; `byte` reads an `Int` and `Byte` is retired; an unused
+binding is a warning, `N011`, silenced by naming it. **Item 13 and all of Part D
+wait on the user's decisions.** The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -651,6 +652,48 @@ most of the way built, and the second would have to undo item 10. What is left
 is the item's own question: whether an unused binding earns a warning, and how
 it is configured. Still the user's to decide.
 
+**Decided — add the warning, configured by naming only — and fixed**
+([ADR-167](../decisions/167-a-binding-nothing-reads-is-a-warning-silenced-by-naming-it.md)).
+`N011`, a warning in the Name block: a `var`, a parameter, a `for` variable or a
+pattern's name — punned record fields included — that nothing reads. Writing
+*through* a binding (`v[0] = 5`, `p.x = 2`) uses it; writing the name (`x =`,
+`x +=`, `x min=`) does not, and earns `` `x` is assigned but never read ``.
+Resolution now records which references are those writes
+(`NameResolution::writes`, carried to `Analysis`), which it could not tell from
+reads before. A bare pattern name that is a variant of the scrutinee's enum is
+not a binding, so `None => 0` is silent, and a misspelt variant is warned
+about. `_` and a `_name` are the only switch, and a file with an error gets no
+`N011`. Both are stated once in `praxis_hir::unused_bindings`, which `check`,
+`run` and the editor all call. Fixes by position: a `var` or parameter becomes
+`_name`, a pattern name `_`, and a punned field leaves the pattern with its
+comma. An assigned binding gets advice through the new
+`Diagnostic::with_help`. The editor greys the binding out (`UNNECESSARY`).
+§15.2 says "configured by naming". Gates:
+- `praxis-hir`'s `unused_tests.rs`, seven tests: every binding form; every kind
+  of read; name writes; the opt-outs; shadowing and payload-less variants; the
+  error gate; each position's fix, applied and re-checked clean.
+- the CLI's `an_unused_binding_is_a_warning_silenced_only_by_naming`: `check`
+  exits 0, `run` runs, the named-out file is silent, and an erroneous one has
+  no `N011`.
+- the LSP's `an_unused_binding_is_greyed_out_and_its_fix_leaves_the_file_clean`.
+
+None of these could compile before. Book changes:
+- Renamed to `_` (the chapters' fences with them): `control-flow/descending-range`
+  and `range-is-a-value`, `grid-graphs/around-and-counts`, `negative-weight`
+  (its `.fault` blessed: the source text its temps quote) and `weighted`,
+  `pipelines/sources`, `scalars/precedence`; `input-b/s-choice` drops the
+  unread `name` from its record pattern instead.
+- `records-enums/match-bare-name-binds` is now a `.trace` whose warning is the
+  tell pattern-matching.md describes.
+- Blessed, diffs read and warnings only: `debugger-b/expr-limits`,
+  `expr-purity`, `expr-values`, `nonint-cap` and `nonint-panic`;
+  `types-a/ask-the-compiler` and `row-result-types`.
+- Added: `program-and-bindings/unused-binding`, quoted by a new bindings.md
+  section.
+- diagnostics.md (the `N011` row, two warnings), editors.md, control-flow.md
+  and the extension README say what is true.
+- Four LSP query fixtures read their bindings, so "clean" still means clean.
+
 ## 13. ADR-005 is "accepted" for a formatter that was deleted
 
 `47ba04d` deleted `praxis-parser`'s `fmt` module ("The formatter is gone rather
@@ -875,7 +918,7 @@ new line.
 
 # Part D — language and stdlib additions
 
-Each of these is a proposal: write an ADR first (the next free number is 167; if
+Each of these is a proposal: write an ADR first (the next free number is 168; if
 several land in parallel, reserve numbers in `docs/decisions/README.md` as its
 introduction describes), test it the way `AGENTS.md` asks — every feature,
 extensively, unit and integration — and give it a book example. The

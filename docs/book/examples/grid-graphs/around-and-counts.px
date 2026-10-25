@@ -31,4 +31,4 @@ out(g.count8_where((1, 1), |c| c != wall))
 
 // A neighbour off the grid has no cell, so it is not counted and the closure
 // is never called for it: the corner has two neighbours, not four.
-out(g.count4_where((0, 0), |c| true))
+out(g.count4_where((0, 0), |_| true))

@@ -1,3 +1,22 @@
+warning[N011]: `steps` is never read
+
+  expr-purity.px:6:5
+  6 | var steps = 0
+    |     ^^^^^ `steps` is never read
+
+help: if it is meant to be unused, name it `_steps`
+      _steps
+
+warning[N011]: `double` is never read
+
+  expr-purity.px:7:5
+  7 | var double = |n| n * 2
+    |     ^^^^^^ `double` is never read
+
+help: if it is meant to be unused, name it `_double`
+      _double
+
+praxis: 2 warning(s)
 error: program faulted: index out of bounds
 
 Backtrace:

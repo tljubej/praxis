@@ -34,11 +34,12 @@ praxis: 1 error(s)
 
 Five parts, and only the last two are optional:
 
-- **The severity and the code.** `error` — for every code but one. An error
+- **The severity and the code.** `error` — for every code but two. An error
   stops the program: `praxis check` exits 1, and `praxis run` does not run it.
-  The exception is `P003`, a **warning**: an operator beginning a line after a
-  block, which is legal and almost never meant. A warning stops nothing —
-  `check` still exits 0, and `run` prints it to stderr and runs the program.
+  The exceptions are **warnings**: `P003`, an operator beginning a line after a
+  block, which is legal and almost never meant; and `N011`, a binding nothing
+  reads. A warning stops nothing — `check` still exits 0, and `run` prints it to
+  stderr and runs the program.
   (A `note:` block inside a diagnostic is a second span belonging to it, not a
   diagnostic of its own.)
 - **The location**, as `file:line:column`, one-based.
@@ -126,7 +127,7 @@ stay spent.
 |---|---|---|
 | `P001` | ``expected an expression``, ``expected a pattern``, ``expected a type``, ``expected a parser expression``, `` expected `{` to begin function body ``, ``an interpolated text literal is not a pattern; a pattern tests a constant``, ``unexpected token, skipping to recover``, … | The general "this token cannot appear here". The message names what the grammar wanted; the parser then recovers and keeps going, so one `P001` does not stop the rest of the file being checked. |
 | `P002` | `` expected `;` or a line break between statements ``, `` expected `,` or a line break between match arms ``, `` expected `,` or a line break between … `` | Two things run together with no separator. Statements are separated by a newline or a `;`; list elements and match arms by a newline or a `,`. |
-| `P003` | `` this `{op}` continues the {`if`\|`match`\|`loop`\|`while`\|`for`\|block} above it, so the two lines are one expression `` | **A warning, the only one.** A binary operator begins a line after an expression that ends in a block, so the two lines are one expression: `if c { 1 } else { 2 }` followed by a line `-1` is a subtraction. Legal, so nothing is refused; the two fixes are the two readings — `;` after the `}` to start a statement, or the lines joined to keep the expression. A parenthesized block, a call on one, and an operator on the `}`'s own line are not warned about. |
+| `P003` | `` this `{op}` continues the {`if`\|`match`\|`loop`\|`while`\|`for`\|block} above it, so the two lines are one expression `` | **A warning**, one of two with `N011`. A binary operator begins a line after an expression that ends in a block, so the two lines are one expression: `if c { 1 } else { 2 }` followed by a line `-1` is a subtraction. Legal, so nothing is refused; the two fixes are the two readings — `;` after the `}` to start a statement, or the lines joined to keep the expression. A parenthesized block, a call on one, and an operator on the `}`'s own line are not warned about. |
 
 ## Name — `N0xx`
 
@@ -143,8 +144,9 @@ stay spent.
 | `N008` | `` `{name}` is {kind}, so `{name} { … }` does not build a record `` | A record literal whose head names something that is not a `struct` — an `enum`, a value, a builtin. |
 | `N009` | `` `{name}` is not a keyword; a binding is written with `{replacement}` `` | A keyword the language retired, written where a statement starts. `let` is the whole table. It is not a misspelling of anything, so it gets an exact fix rather than the near-miss search that answers `N001`. `let` is still a legal identifier, which is why the position matters. |
 | `N010` | `` `{name}` is {an enum variant\|a struct type\|an enum type}, not a binding, so it cannot be assigned ``, `` `{name}` is {a function\|a built-in name}, not a binding, so it cannot be assigned; a `var` holding a closure can be `` | An assignment — `=`, a compound operator, `min=` or `max=` — whose target names a declaration. Every *binding* is assignable; a `fn`, a builtin, a variant and a type have no storage to write, so the write would otherwise be dropped. A function that has to change is a `var` holding a closure. |
+| `N011` | `` `{name}` is never read ``, `` `{name}` is assigned but never read `` | **A warning**, one of two with `P003`. A binding — a `var`, a function or closure parameter, a `for` variable, a name a pattern binds — that nothing reads. Writing *through* it (`v[i] = x`, `p.f = x`) counts as using it; writing the name (`x = …`, `x += …`, `x min= …`) does not, and a binding whose only references are those is *assigned but never read*. Silenced by naming and nothing else: `_` discards, and a name beginning with `_` is never warned about. The fix renames a `var` or parameter `_name`, turns a pattern name into `_`, and drops a punned field from a record pattern; an assigned binding gets advice, since the rename would touch every assignment. A file with an error gets none, because a parse error can swallow the expression that reads the binding. See [A binding nothing reads](../language/bindings.md#a-binding-nothing-reads). |
 
-`N011` is the next free Name code.
+`N012` is the next free Name code.
 
 ## Type — `Y0xx`, the user block
 

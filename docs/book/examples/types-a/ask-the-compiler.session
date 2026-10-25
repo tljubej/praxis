@@ -1,3 +1,31 @@
+warning[N011]: `values` is never read
+
+  ask-the-compiler.px:1:12
+  1 | fn inspect(values, total, name) {
+    |            ^^^^^^ `values` is never read
+
+help: if it is meant to be unused, name it `_values`
+      _values
+
+warning[N011]: `total` is never read
+
+  ask-the-compiler.px:1:20
+  1 | fn inspect(values, total, name) {
+    |                    ^^^^^ `total` is never read
+
+help: if it is meant to be unused, name it `_total`
+      _total
+
+warning[N011]: `name` is never read
+
+  ask-the-compiler.px:1:27
+  1 | fn inspect(values, total, name) {
+    |                           ^^^^ `name` is never read
+
+help: if it is meant to be unused, name it `_name`
+      _name
+
+praxis: 3 warning(s)
 error: program faulted: panic: stopping here on purpose
 
 Backtrace:

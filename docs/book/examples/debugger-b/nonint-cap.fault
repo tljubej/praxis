@@ -1,3 +1,112 @@
+warning[N011]: `bravo` is never read
+
+  nonint-cap.px:3:5
+  3 | var bravo = 2
+    |     ^^^^^ `bravo` is never read
+
+help: if it is meant to be unused, name it `_bravo`
+      _bravo
+
+warning[N011]: `charlie` is never read
+
+  nonint-cap.px:4:5
+  4 | var charlie = 3
+    |     ^^^^^^^ `charlie` is never read
+
+help: if it is meant to be unused, name it `_charlie`
+      _charlie
+
+warning[N011]: `delta` is never read
+
+  nonint-cap.px:5:5
+  5 | var delta = 4
+    |     ^^^^^ `delta` is never read
+
+help: if it is meant to be unused, name it `_delta`
+      _delta
+
+warning[N011]: `echo` is never read
+
+  nonint-cap.px:6:5
+  6 | var echo = 5
+    |     ^^^^ `echo` is never read
+
+help: if it is meant to be unused, name it `_echo`
+      _echo
+
+warning[N011]: `foxtrot` is never read
+
+  nonint-cap.px:7:5
+  7 | var foxtrot = 6
+    |     ^^^^^^^ `foxtrot` is never read
+
+help: if it is meant to be unused, name it `_foxtrot`
+      _foxtrot
+
+warning[N011]: `golf` is never read
+
+  nonint-cap.px:8:5
+  8 | var golf = 7
+    |     ^^^^ `golf` is never read
+
+help: if it is meant to be unused, name it `_golf`
+      _golf
+
+warning[N011]: `hotel` is never read
+
+  nonint-cap.px:9:5
+  9 | var hotel = 8
+    |     ^^^^^ `hotel` is never read
+
+help: if it is meant to be unused, name it `_hotel`
+      _hotel
+
+warning[N011]: `india` is never read
+
+  nonint-cap.px:10:5
+  10 | var india = 9
+     |     ^^^^^ `india` is never read
+
+help: if it is meant to be unused, name it `_india`
+      _india
+
+warning[N011]: `juliett` is never read
+
+  nonint-cap.px:11:5
+  11 | var juliett = 10
+     |     ^^^^^^^ `juliett` is never read
+
+help: if it is meant to be unused, name it `_juliett`
+      _juliett
+
+warning[N011]: `kilo` is never read
+
+  nonint-cap.px:12:5
+  12 | var kilo = 11
+     |     ^^^^ `kilo` is never read
+
+help: if it is meant to be unused, name it `_kilo`
+      _kilo
+
+warning[N011]: `lima` is never read
+
+  nonint-cap.px:13:5
+  13 | var lima = 12
+     |     ^^^^ `lima` is never read
+
+help: if it is meant to be unused, name it `_lima`
+      _lima
+
+warning[N011]: `november` is never read
+
+  nonint-cap.px:15:5
+  15 | var november = 14
+     |     ^^^^^^^^ `november` is never read
+
+help: if it is meant to be unused, name it `_november`
+      _november
+
+praxis: 12 warning(s)
 error: program faulted: division by zero
 
 Backtrace:
