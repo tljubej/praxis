@@ -1,0 +1,4 @@
+// `one_of` is a cell parser the compiler does not judge a fill for, so this
+// one meets its fill at run time, and the fault is the fill's.
+var g = parse("ab\nc\n", grid(one_of("abc"), ragged, fill: "x"))
+out(g)

@@ -86,7 +86,7 @@ pub use heap::{
 };
 pub use immortal::Immortals;
 pub use input::{InputReader, clear_input_reader, install_input_reader};
-pub use parse_detail::{ParseDetail, ParseFail};
+pub use parse_detail::{FailSite, ParseDetail, ParseFail};
 pub use records::{RecordField, RecordPayload, RecordSchema, SchemaIdentity};
 pub use repr::{InstanceArg, InstanceRepr, instance_repr};
 pub use repr_c_vec::{ReprCVec, VecMut};

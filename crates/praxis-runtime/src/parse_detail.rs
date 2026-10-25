@@ -34,10 +34,8 @@ use crate::gc::GcRef;
 /// [`ParseFail::here`]; the [`ParseDetail`] slot keeps the most specific one.
 #[derive(Clone, Debug)]
 pub struct ParseFail {
-    /// `[start, end)` byte offsets into the input buffer where the mismatch
-    /// occurred. `end` may equal `start` for a zero-width expectation (e.g.
-    /// "expected a digit, found end-of-input").
-    pub input_span: (usize, usize),
+    /// Where the mismatch is: in the input, or in a ragged grid's `fill:`.
+    pub site: FailSite,
     /// What the parser expected, as a short human description (`"int"`,
     /// `"literal ':'"`, `"section header"`, ``"6 sections for `shapes`"``, …).
     /// A `String` rather than a `&'static str` precisely so a description can
@@ -54,12 +52,34 @@ pub struct ParseFail {
     pub partial: Option<GcRef>,
 }
 
+/// Where a parse mismatch is — one of two places, and never both.
+///
+/// Almost every mismatch is in the input. The one that is not is a ragged
+/// `grid`'s `fill:`, a literal of the *program's* that the cell parser reads
+/// on its own buffer: an offset into it rendered as an input offset pointed at
+/// a perfectly good input byte (handover 33, item 2). The compiler refuses a
+/// fill an atomic cell parser cannot read, so this site is reached only by a
+/// cell parser the compiler cannot judge — and it says so instead of pointing
+/// into the input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FailSite {
+    /// `[start, end)` byte offsets into the input buffer. `end` may equal
+    /// `start` for a zero-width expectation (e.g. "expected a digit, found
+    /// end-of-input").
+    Input { start: usize, end: usize },
+    /// A ragged grid's `fill:` value, which the cell parser could not read.
+    Fill { text: String },
+}
+
 impl ParseFail {
     /// Construct a failure at `offset` (zero-width) expecting `expected`.
     /// Convenience for the common "found X, expected Y at this point" case.
     pub fn here(offset: usize, expected: impl Into<String>) -> Self {
         ParseFail {
-            input_span: (offset, offset),
+            site: FailSite::Input {
+                start: offset,
+                end: offset,
+            },
             expected: expected.into(),
             parser_span: None,
             partial: None,
@@ -69,11 +89,47 @@ impl ParseFail {
     /// With a width: the mismatch span is `[offset, offset + len)`.
     pub fn at(offset: usize, len: usize, expected: impl Into<String>) -> Self {
         ParseFail {
-            input_span: (offset, offset + len),
+            site: FailSite::Input {
+                start: offset,
+                end: offset + len,
+            },
             expected: expected.into(),
             parser_span: None,
             partial: None,
         }
+    }
+
+    /// A ragged grid's `fill:` that its cell parser could not read: what the
+    /// cell parser expected, against the fill's own text and no input offset.
+    pub fn fill(text: impl Into<String>, expected: impl Into<String>) -> Self {
+        ParseFail {
+            site: FailSite::Fill { text: text.into() },
+            expected: expected.into(),
+            parser_span: None,
+            partial: None,
+        }
+    }
+
+    /// `[start, end)` into the input, or `None` for a failure that is not in
+    /// the input at all.
+    pub fn input_span(&self) -> Option<(usize, usize)> {
+        match self.site {
+            FailSite::Input { start, end } => Some((start, end)),
+            FailSite::Fill { .. } => None,
+        }
+    }
+
+    /// Whether this failure is more specific than `other` — the rule that
+    /// picks the one §7.11's detail reports. In the input, the deeper offset is
+    /// the more specific: it is where parsing actually broke. A fill failure
+    /// outranks every input failure, because it is the program's mistake and
+    /// no input could have avoided it. A tie keeps `other`.
+    pub fn outranks(&self, other: &ParseFail) -> bool {
+        let rank = |f: &ParseFail| match f.site {
+            FailSite::Fill { .. } => (true, 0),
+            FailSite::Input { start, .. } => (false, start),
+        };
+        rank(self) > rank(other)
     }
 
     /// Attach the source span of the failing parser expression.
@@ -133,12 +189,16 @@ impl ParseDetail {
     pub fn consider(&mut self, fail: ParseFail, input: &[u8]) {
         let wins = match &self.fail {
             None => true,
-            // Strictly greater: a tie (same offset) keeps the existing failure,
-            // which is the innermost in recording order.
-            Some(existing) => fail.input_span.0 > existing.input_span.0,
+            // Strictly: a tie (same offset) keeps the existing failure, which
+            // is the innermost in recording order.
+            Some(existing) => fail.outranks(existing),
         };
         if wins {
-            self.actual_preview = preview_around(input, fail.input_span.0);
+            // A fill failure has no input to preview: the fill is the program's.
+            self.actual_preview = match fail.input_span() {
+                Some((start, _)) => preview_around(input, start),
+                None => String::new(),
+            };
             self.fail = Some(fail);
         }
     }
@@ -156,9 +216,9 @@ fn preview_around(input: &[u8], offset: usize) -> String {
     // end of the buffer gives `start > end`, and `&input[start..end]` panics on
     // an inverted range — inside `extern "C"`, where the ABI guard turns a panic
     // into an internal fault rather than the preview a total function gives
-    // (ADR-080). Such an offset is reachable: a ragged grid's fill is parsed
-    // against its own buffer, so a failure there carries an offset that means
-    // nothing here.
+    // (ADR-080). A ragged grid's fill used to reach here with an offset into its
+    // own buffer; it is a `FailSite::Fill` now and is never previewed, but the
+    // clamp keeps this function total whatever a caller passes.
     let end = (offset + PREVIEW_RADIUS).min(input.len());
     let start = offset.saturating_sub(PREVIEW_RADIUS).min(end);
     let slice = &input[start..end];
@@ -198,7 +258,7 @@ mod tests {
         let mut d = ParseDetail::new();
         d.consider(ParseFail::here(5, "int"), b"abc123");
         assert!(d.is_set());
-        assert_eq!(d.fail.as_ref().unwrap().input_span, (5, 5));
+        assert_eq!(d.fail.as_ref().unwrap().input_span(), Some((5, 5)));
         assert_eq!(d.fail.as_ref().unwrap().expected, "int");
     }
 
@@ -209,7 +269,7 @@ mod tests {
         d.consider(ParseFail::here(10, "inner"), b"abcdef");
         // The offset-10 failure is deeper → it wins.
         assert_eq!(d.fail.as_ref().unwrap().expected, "inner");
-        assert_eq!(d.fail.as_ref().unwrap().input_span.0, 10);
+        assert_eq!(d.fail.as_ref().unwrap().input_span(), Some((10, 10)));
     }
 
     #[test]
@@ -227,6 +287,24 @@ mod tests {
         d.consider(ParseFail::here(8, "first"), b"abcdef");
         d.consider(ParseFail::here(8, "second"), b"abcdef");
         assert_eq!(d.fail.as_ref().unwrap().expected, "first");
+    }
+
+    /// A fill failure is the program's mistake, so it outranks any input
+    /// failure whatever its offset, has no input span, and previews nothing —
+    /// the input is not where the problem is.
+    #[test]
+    fn a_fill_failure_outranks_the_input_and_previews_nothing() {
+        let mut d = ParseDetail::new();
+        d.consider(ParseFail::here(20, "int"), b"0123456789012345678901234");
+        d.consider(ParseFail::fill("x", "digit"), b"0123456789012345678901234");
+        let fail = d.fail.as_ref().unwrap();
+        assert_eq!(fail.site, FailSite::Fill { text: "x".into() });
+        assert_eq!(fail.input_span(), None);
+        assert_eq!(fail.expected, "digit");
+        assert!(d.actual_preview.is_empty(), "{:?}", d.actual_preview);
+        // …and an input failure does not displace it.
+        d.consider(ParseFail::here(24, "int"), b"0123456789012345678901234");
+        assert_eq!(d.fail.as_ref().unwrap().expected, "digit");
     }
 
     #[test]

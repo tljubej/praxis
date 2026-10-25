@@ -11,6 +11,7 @@ use crate::ast::{
     BlockItem, Constructor, InvalidRepeatCount, ParserAst, RepeatCount, SectionItem, Separator,
     SkipPolicy,
 };
+use crate::lexical::ShortRead;
 use crate::validate::{ArgKind, ValidationError, check_call};
 use praxis_source::{DiagCode, Span};
 
@@ -32,8 +33,14 @@ pub enum CallArg {
     /// A named argument `name: parser_expr`.
     Named { name: String, parser: ParserAst },
     /// A named argument whose value is a keyword rather than a parser:
-    /// `skip: whitespace`, `fill: 0`.
-    Keyword { name: String, value: String },
+    /// `skip: whitespace`, `fill: 0`. `span` is the argument's own, so a value
+    /// the constructor refuses is reported where it was written rather than
+    /// over the whole call.
+    Keyword {
+        name: String,
+        value: String,
+        span: Span,
+    },
     /// A `name: repeated(...)` argument of a named `sections`. `count` is
     /// `Some` for the bounded `repeated(P, N)` and `None` for the greedy
     /// `repeated(P)` — the distinction the position rule below is entirely
@@ -206,7 +213,7 @@ pub fn build_call(
                     // The keyword's name comes from the constructor, not from a
                     // literal here: `Constructor::keyword_arg` is the one place
                     // that says `chars` takes `skip:`.
-                    CallArg::Keyword { name, value }
+                    CallArg::Keyword { name, value, .. }
                         if Some(name.as_str()) == ctor.keyword_arg() =>
                     {
                         // An unrecognized policy is reported rather than left at
@@ -247,9 +254,11 @@ pub fn build_call(
                     // `fill:` is spelled by `Constructor::keyword_arg` and not
                     // here, so the name this arm reads and the name the front
                     // ends mint cannot drift apart.
-                    CallArg::Keyword { name, value }
-                        if Some(name.as_str()) == ctor.keyword_arg() =>
-                    {
+                    CallArg::Keyword {
+                        name,
+                        value,
+                        span: value_span,
+                    } if Some(name.as_str()) == ctor.keyword_arg() => {
                         // The value arrives as raw source text, so the decode
                         // lives here, once, and both front ends agree:
                         // `fill: "-"` reaches the plan as `-` and not as
@@ -271,7 +280,7 @@ pub fn build_call(
                                     .to_string(),
                             }]);
                         }
-                        fill = Some(decoded);
+                        fill = Some((decoded, value_span));
                     }
                     // `ragged` carries nothing: it exists so the shape table
                     // can *require* it beside `fill:`. Matched here rather than
@@ -285,7 +294,36 @@ pub fn build_call(
             }
             let child = Box::new(child.ok_or_else(|| internal("needs a cell parser"))?);
             Ok(match fill {
-                Some(fill) => ParserAst::GridRagged { child, fill, span },
+                Some((fill, fill_span)) => {
+                    // **The cell parser has to read the fill**, because a short
+                    // row is padded with what it reads from it — and the fill
+                    // is a literal, known now. An atomic is judged by the
+                    // runtime's own rule (`AtomicKind::reads_all_of`), so what
+                    // this accepts is what the walk reads; any other cell
+                    // parser is the run time's to judge, and a failure there is
+                    // reported as the fill's, never as an input offset.
+                    if let ParserAst::Atomic { kind, .. } = child.as_ref()
+                        && let Err(short) = kind.reads_all_of(&fill)
+                    {
+                        let cell = kind.keyword();
+                        let message = match short {
+                            ShortRead::Nothing => format!(
+                                "the cell parser `{cell}` cannot read `fill:` {fill:?}, and a \
+                                 short row is padded with what it reads there"
+                            ),
+                            ShortRead::Part => format!(
+                                "`fill:` {fill:?} is more than one `{cell}`: a short row is \
+                                 padded with one cell, read from the whole fill"
+                            ),
+                        };
+                        return Err(vec![ValidationError {
+                            span: fill_span,
+                            code: DiagCode::InvalidConstructorArgument,
+                            message,
+                        }]);
+                    }
+                    ParserAst::GridRagged { child, fill, span }
+                }
                 None => ParserAst::Grid { child, span },
             })
         }

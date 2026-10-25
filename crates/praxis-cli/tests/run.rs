@@ -440,6 +440,29 @@ fn run_pass_an_empty_record_prints_empty_braces() {
     );
 }
 
+/// The two ragged-grid fills that were legal before the compile-time check
+/// stay legal and pad as they did — the book shows the first.
+#[test]
+fn run_pass_a_readable_grid_fill_still_pads() {
+    assert_passes("grid_fill_char_zero.px", "[a, b, c, 0]");
+    assert_passes("grid_fill_int_77.px", "[1, 2, 3, 77]");
+}
+
+/// A cell parser the compiler cannot judge — here `one_of` — still meets its
+/// fill at run time, and the fault names **the fill**, with no input offset
+/// and no input preview: the input is not where the mistake is.
+#[test]
+fn run_fault_an_unreadable_fill_is_the_fills_fault_not_the_inputs() {
+    let (code, _stdout, stderr) = run_fixture("grid_fill_one_of.px");
+    assert_eq!(code, 1, "{stderr}");
+    assert!(
+        stderr.contains("in the grid's fill \"x\", not the input: expected one of \"abc\""),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("input offset"), "{stderr}");
+    assert!(!stderr.contains("actual:"), "{stderr}");
+}
+
 // ---- Float (§4.12) ----
 
 #[test]

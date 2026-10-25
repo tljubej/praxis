@@ -703,6 +703,7 @@ mod tests {
                     CallArg::Keyword {
                         name: "fill".to_string(),
                         value: fill.to_string(),
+                        span: Span::at(0),
                     },
                 ],
                 Span::at(0),
@@ -720,6 +721,82 @@ mod tests {
                 ParserAst::GridRagged { fill, .. } => assert_eq!(fill, decoded),
                 other => panic!("`fill: {written}` built a {other:?}"),
             }
+        }
+    }
+
+    /// **A ragged grid's `fill:` must be readable by its cell parser**, and for
+    /// an atomic that is known when the program is compiled (handover 33,
+    /// item 2). Refused here — in the builder both front ends share — with the
+    /// fill's own span, by the runtime's own rule (`AtomicKind::reads_all_of`).
+    /// It used to fault at run time and blame byte 0 of the *input*.
+    #[test]
+    fn a_fill_its_atomic_cell_parser_cannot_read_is_refused_at_the_fill() {
+        use crate::ast::AtomicKind;
+        use crate::call::{CallArg, build_call};
+
+        let fill_span = Span::new(20, 29);
+        let grid = |kind: AtomicKind, fill: &str| {
+            build_call(
+                Constructor::Grid,
+                vec![
+                    CallArg::Parser(ParserAst::Atomic {
+                        kind,
+                        span: Span::at(0),
+                    }),
+                    CallArg::Flag("ragged".to_string()),
+                    CallArg::Keyword {
+                        name: "fill".to_string(),
+                        value: fill.to_string(),
+                        span: fill_span,
+                    },
+                ],
+                Span::new(0, 40),
+            )
+        };
+
+        // The two the handover names, and a fill one cell is too small for.
+        for (kind, fill, message) in [
+            (
+                AtomicKind::Digit,
+                "\"x\"",
+                "the cell parser `digit` cannot read `fill:` \"x\", and a short row is padded \
+                 with what it reads there",
+            ),
+            (
+                AtomicKind::Int,
+                "\"a\"",
+                "the cell parser `int` cannot read `fill:` \"a\", and a short row is padded \
+                 with what it reads there",
+            ),
+            (
+                AtomicKind::Digit,
+                "\"12\"",
+                "`fill:` \"12\" is more than one `digit`: a short row is padded with one cell, \
+                 read from the whole fill",
+            ),
+        ] {
+            let errs = grid(kind, fill).expect_err(fill);
+            assert_eq!(errs.len(), 1, "{errs:?}");
+            assert_eq!(errs[0].code, DiagCode::InvalidConstructorArgument);
+            assert_eq!(
+                errs[0].span, fill_span,
+                "the caret is the fill, not the call"
+            );
+            assert_eq!(errs[0].message, message);
+        }
+
+        // Legal today, and the book shows the first: they still build.
+        for (kind, fill) in [
+            (AtomicKind::Char, "0"),
+            (AtomicKind::Int, "\"77\""),
+            (AtomicKind::Int, "\" 7 \""),
+            (AtomicKind::Char, "\" \""),
+        ] {
+            assert!(
+                matches!(grid(kind, fill), Ok(ParserAst::GridRagged { .. })),
+                "`grid({}, ragged, fill: {fill})` must build",
+                kind.keyword()
+            );
         }
     }
 

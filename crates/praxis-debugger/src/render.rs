@@ -16,7 +16,7 @@
 
 use std::io::Write;
 
-use praxis_runtime::{CrashSnapshot, DebugLocal, FaultKind, ParseDetail, SnapshotFrame};
+use praxis_runtime::{CrashSnapshot, DebugLocal, FailSite, FaultKind, ParseDetail, SnapshotFrame};
 
 /// The maximum number of locals the noninteractive fallback prints per frame
 /// (§9.6 "up to configured limits"). Keeps the output a useful glance, not a
@@ -91,13 +91,24 @@ pub fn render_noninteractive<W: Write>(
         && let Some(detail) = parse_detail
         && let Some(fail) = &detail.fail
     {
-        writeln!(
-            out,
-            "       at input offset {}..{}: expected {}",
-            fail.input_span.0, fail.input_span.1, fail.expected
-        )?;
-        if !detail.actual_preview.is_empty() {
-            writeln!(out, "       actual: {}", detail.actual_preview)?;
+        match &fail.site {
+            FailSite::Input { start, end } => {
+                writeln!(
+                    out,
+                    "       at input offset {start}..{end}: expected {}",
+                    fail.expected
+                )?;
+                if !detail.actual_preview.is_empty() {
+                    writeln!(out, "       actual: {}", detail.actual_preview)?;
+                }
+            }
+            // The fill is a literal of the program's; there is no input
+            // offset to name and no input to preview.
+            FailSite::Fill { text } => writeln!(
+                out,
+                "       in the grid's fill {text:?}, not the input: expected {}",
+                fail.expected
+            )?,
         }
     }
 
@@ -473,7 +484,16 @@ pub fn render_input_context<W: Write>(
         writeln!(out, "(no input context — not a parse failure)")?;
         return Ok(());
     };
-    let (start, end) = fail.input_span;
+    let (start, end) = match &fail.site {
+        FailSite::Input { start, end } => (*start, *end),
+        FailSite::Fill { text } => {
+            writeln!(
+                out,
+                "the failure is in the grid's fill {text:?}, a literal of the program's — not in the input"
+            )?;
+            return Ok(());
+        }
+    };
     writeln!(out, "input at offset {start}..{end}:")?;
     // The runtime already built a bounded preview; show it (single line).
     if !detail.actual_preview.is_empty() {
@@ -660,6 +680,34 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("expected int"), "expected shown: {text}");
         assert!(text.contains("at input offset 5"), "offset shown: {text}");
+    }
+
+    /// A ragged grid's fill failure names the fill and **no input offset**:
+    /// an offset into the fill's own buffer, rendered as an input offset,
+    /// pointed at an input byte that was fine (handover 33, item 2).
+    #[test]
+    fn noninteractive_names_a_fill_failure_as_the_fill_and_not_the_input() {
+        let mut detail = ParseDetail::new();
+        use praxis_runtime::ParseFail;
+        detail.consider(ParseFail::fill("x", "one of \"abc\""), b"12\n3\n");
+        let mut out = Vec::new();
+        render_noninteractive(
+            &mut out,
+            FaultKind::ParseFailed,
+            None,
+            None,
+            Some(&detail),
+            praxis_source::style::Palette::plain(),
+            &RenderCtx::bare(),
+        )
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains("in the grid's fill \"x\", not the input: expected one of \"abc\""),
+            "{text}"
+        );
+        assert!(!text.contains("input offset"), "no input offset: {text}");
+        assert!(!text.contains("actual:"), "no input preview: {text}");
     }
 
     #[test]

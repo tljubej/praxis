@@ -464,6 +464,7 @@ fn extract_call_args(
                             args.push(CallArg::Keyword {
                                 name,
                                 value: literal,
+                                span: rowan_span(&arg),
                             });
                         } else {
                             diagnostics.push(err_diag(
@@ -502,6 +503,7 @@ fn extract_call_args(
                             args.push(CallArg::Keyword {
                                 name,
                                 value: raw_text,
+                                span: rowan_span(&arg),
                             });
                             continue;
                         }

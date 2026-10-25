@@ -21,6 +21,8 @@ use crate::roots::{NativeScope, RuntimeRoots};
 use crate::scalars;
 use crate::text::TextPayload;
 use cursor::{ByteRegion, Cursor, Input, Walked, split_lines, split_sections, trailing_blank_run};
+use praxis_input_parser::lexical::{AtomicValue, horizontal_ws_run};
+pub(crate) use praxis_input_parser::lexical::{take_float_run, take_int_run};
 use praxis_input_parser::synthesize::AtomicClass;
 use praxis_input_parser::{AtomicKind, ParserPlan, PlanNode, SectionItemNode, TemplateShape};
 
@@ -392,169 +394,32 @@ unsafe fn walk(
 // ---- atomics (§7.4) -------------------------------------------------------
 
 fn walk_atomic(rt: &Rt, i: &Input<'_>, kind: AtomicKind, region: ByteRegion) -> WalkResult {
-    let rest = region.bytes(i);
-    // Every atomic starts by skipping horizontal whitespace; `at` is where the
-    // value itself begins, in the input's own coordinates.
-    let s = trim_leading_ws(rest);
-    let at = region.start().advance(rest.len() - s.len());
+    // What the atomic reads is `AtomicKind::read`'s answer, which the compiler
+    // also asks of a ragged grid's `fill:` — one rule for both, so a fill the
+    // compiler accepts is one this walk reads. This function only places the
+    // answer in the input's coordinates and allocates the value.
+    //
     // The name a failure reports is the atomic's own keyword, taken from the one
     // place that owns those ten strings ([`AtomicKind::keyword`]) rather than
-    // spelled per-arm — arms are shared between kinds, so a per-arm literal
-    // would report a parser the program did not write.
+    // spelled per kind.
     let what = kind.keyword();
-    match kind {
-        AtomicKind::Int => {
-            // Parse a signed decimal integer.
-            let (digits, len) = take_int_run(s);
-            if digits.is_empty() {
-                return Err(ParseFail::at(at.offset(), 0, what));
-            }
-            let value: i64 = digits
-                .parse()
-                .map_err(|_| ParseFail::at(at.offset(), len, what))?;
-            Ok(Walked {
-                value: rt.alloc_int(value),
-                next: at.advance(len),
-            })
-        }
-        AtomicKind::Digit => {
-            let Some(&b) = s.first() else {
-                return Err(ParseFail::at(at.offset(), 0, what));
-            };
-            if !b.is_ascii_digit() {
-                return Err(ParseFail::at(at.offset(), 1, what));
-            }
-            let value = (b - b'0') as i64;
-            Ok(Walked {
-                value: rt.alloc_int(value),
-                next: at.advance(1),
-            })
-        }
-        AtomicKind::Char => {
-            // One Unicode scalar value, stepped by the region.
-            //
-            // **A space is a character**, so `char` reads the scalar at the
-            // cursor and does not trim first. §7.4's "surrounding horizontal
-            // space handled by caller" is a rule for the *numeric* atomics; a
-            // character parser that skipped spaces cannot represent one. That
-            // is not a nicety: a `grid` column is positional, so a trim here
-            // would make `grid(char)` over `"ab\na b\n"` count two cells in
-            // both rows and report a genuinely ragged input as a clean 2x2
-            // grid with `b` shifted into the space's slot.
-            let at = region.start();
-            let Some(next) = region.next_scalar(i, at) else {
-                return Err(ParseFail::at(at.offset(), 0, what));
-            };
-            let text = region
-                .subregion(at, next)
-                .str(i)
-                .ok_or_else(|| ParseFail::at(at.offset(), 0, what))?;
-            let ch = text
-                .chars()
-                .next()
-                .ok_or_else(|| ParseFail::at(at.offset(), 0, what))?;
-            Ok(Walked {
-                value: rt.alloc_char(ch as u32),
-                next,
-            })
-        }
-        AtomicKind::Word => {
-            let (word, len) = take_word_run(s);
-            if word.is_empty() {
-                return Err(ParseFail::at(at.offset(), 0, what));
-            }
-            let slice = rt
-                .alloc_text_slice(i.owner(), i.owner_offset(at.offset()), len)
-                .ok_or_else(|| ParseFail::at(at.offset(), len, what))?;
-            Ok(Walked {
-                value: slice,
-                next: at.advance(len),
-            })
-        }
-        AtomicKind::UInt => {
-            // §7.4's `uint`. Its **type** is `Int` (`ScalarType::UInt` is
-            // reserved and has no runtime object); the non-negativity is this
-            // rule: a leading `-` is not a `uint`, it is a parse failure.
-            if s.first() == Some(&b'-') {
-                return Err(ParseFail::at(at.offset(), 1, what));
-            }
-            let (digits, len) = take_int_run(s);
-            if digits.is_empty() {
-                return Err(ParseFail::at(at.offset(), 0, what));
-            }
-            let value: i64 = digits
-                .parse()
-                .map_err(|_| ParseFail::at(at.offset(), len, what))?;
-            Ok(Walked {
-                value: rt.alloc_int(value),
-                next: at.advance(len),
-            })
-        }
-        AtomicKind::Float => {
-            let (text, len) = take_float_run(s);
-            if text.is_empty() {
-                return Err(ParseFail::at(at.offset(), 0, what));
-            }
-            let value: f64 = text
-                .parse()
-                .map_err(|_| ParseFail::at(at.offset(), len, what))?;
-            Ok(Walked {
-                value: rt.alloc_float(value),
-                next: at.advance(len),
-            })
-        }
-        AtomicKind::Byte => {
-            // A decimal integer in `0..=255`, not a raw input byte: a raw byte
-            // cannot be re-sliced as `Text` without breaking the UTF-8
-            // invariant every source-slice `Text` relies on.
-            let (digits, len) = take_int_run(s);
-            if digits.is_empty() {
-                return Err(ParseFail::at(at.offset(), 0, what));
-            }
-            let value: u8 = digits
-                .parse()
-                .map_err(|_| ParseFail::at(at.offset(), len, what))?;
-            Ok(Walked {
-                value: rt.alloc_byte(value),
-                next: at.advance(len),
-            })
-        }
-        AtomicKind::Identifier => {
-            // §4.1's identifier class, not a local ASCII rule. §7.4 says
-            // "ASCII-like … by default"; accepting fewer names than the
-            // language itself declares would be the narrower mistake.
-            let len = take_ident_run(s);
-            if len == 0 {
-                return Err(ParseFail::at(at.offset(), 0, what));
-            }
-            let slice = rt
-                .alloc_text_slice(i.owner(), i.owner_offset(at.offset()), len)
-                .ok_or_else(|| ParseFail::at(at.offset(), len, what))?;
-            Ok(Walked {
-                value: slice,
-                next: at.advance(len),
-            })
-        }
-        AtomicKind::Text | AtomicKind::Rest => {
-            // `text`/`rest` consume the rest of **the region**, not the rest of
-            // the buffer: running to `bytes.len()` would let a `text` capture
-            // swallow the literal that follows it, making every
-            // `pre{body:text}post` template unmatchable. Leading whitespace is
-            // part of the text.
-            //
-            // The two kinds share a rule but not a name: `what` is the keyword
-            // the program actually wrote.
-            let start = region.start();
-            let len = region.end().delta_from(start);
-            let slice = rt
-                .alloc_text_slice(i.owner(), i.owner_offset(start.offset()), len)
-                .ok_or_else(|| ParseFail::at(start.offset(), len, what))?;
-            Ok(Walked {
-                value: slice,
-                next: region.end(),
-            })
-        }
-    }
+    let read = kind.read(region.bytes(i)).map_err(|miss| {
+        ParseFail::at(region.start().advance(miss.start).offset(), miss.len, what)
+    })?;
+    let at = region.start().advance(read.start);
+    let next = at.advance(read.len);
+    let value = match read.value {
+        AtomicValue::Int(v) => rt.alloc_int(v),
+        AtomicValue::Float(v) => rt.alloc_float(v),
+        AtomicValue::Byte(v) => rt.alloc_byte(v),
+        AtomicValue::Char(ch) => rt.alloc_char(ch as u32),
+        // A slice of the input's own `Text`, not a copy: `word`, `identifier`,
+        // `text` and `rest` are views of what they read.
+        AtomicValue::Text(_) => rt
+            .alloc_text_slice(i.owner(), i.owner_offset(at.offset()), read.len)
+            .ok_or_else(|| ParseFail::at(at.offset(), read.len, what))?,
+    };
+    Ok(Walked { value, next })
 }
 
 // ---- constructors (§7.5) --------------------------------------------------
@@ -1246,7 +1111,7 @@ fn walk_choice(
                 // and point where nothing had gone wrong yet.
                 let deeper = match &deepest {
                     None => true,
-                    Some(best) => inner.input_span.0 > best.input_span.0,
+                    Some(best) => inner.outranks(best),
                 };
                 if deeper {
                     deepest = Some(inner);
@@ -1575,12 +1440,18 @@ fn walk_grid_ragged(
     // share it.
     scope.root(fill_owner);
     // SAFETY: `alloc_text_owned` just produced a live Text.
-    let fill_input = unsafe { Input::new(fill_owner) }
-        .ok_or_else(|| ParseFail::at(region.start().offset(), 0, "grid fill"))?;
+    let fill_input =
+        unsafe { Input::new(fill_owner) }.ok_or_else(|| ParseFail::fill(fill, "grid fill"))?;
     let fill_region = fill_input.whole();
+    // **A fill failure is the fill's**, never the input's. The child reports
+    // offsets into the fill's own buffer, and rendered as input offsets they
+    // pointed at an input byte that was fine (handover 33, item 2). The
+    // compiler refuses a fill an atomic cell parser cannot read, so this is the
+    // cell parser it could not judge, and what it expected is kept.
     // SAFETY: ctx is valid.
     let fill_value =
-        unsafe { walk_exact(rt, &fill_input, plan, child, fill_region, ExactBound::Fill)? };
+        unsafe { walk_exact(rt, &fill_input, plan, child, fill_region, ExactBound::Fill) }
+            .map_err(|f| ParseFail::fill(fill, f.expected))?;
     scope.root(fill_value);
     // Rows are parsed first and padded second: a ragged grid's width is the
     // widest row's **cell count**, which is not known until the cell parser has
@@ -2502,142 +2373,11 @@ fn tuple_schema_for(
 // ---- byte-splitting helpers -----------------------------------------------
 //
 // `split_lines` and `split_sections` live in `cursor.rs`, because they produce
-// positions and positions are that module's business.
+// positions and positions are that module's business. The horizontal-space run
+// and the atomics' own scanners live in `praxis_input_parser::lexical`, because
+// the compiler reads a `fill:` with them too.
 
-/// Skip leading horizontal whitespace (spaces and tabs).
-fn trim_leading_ws(bytes: &[u8]) -> &[u8] {
-    &bytes[horizontal_ws_run(bytes)..]
-}
-
-/// Take a run of integer characters (optional `-` + digits), returning the text
-/// and the byte length consumed.
-///
-/// `pub(crate)` for `Text.int()` (ADR-136), which is the second caller and the
-/// reason this is a shared function rather than a local one: `parse(t, int)` and
-/// `t.int()` are two spellings of "read a number out of text", and a program
-/// that gets different answers from them has found a defect in one of us. The
-/// method requires the run to cover the *whole* trimmed text; the atomic stops
-/// where the run stops and hands the rest to the template.
-pub(crate) fn take_int_run(bytes: &[u8]) -> (&str, usize) {
-    let mut end = 0;
-    if end < bytes.len() && bytes[end] == b'-' {
-        end += 1;
-    }
-    while end < bytes.len() && bytes[end].is_ascii_digit() {
-        end += 1;
-    }
-    // SAFETY: ASCII digits are valid UTF-8.
-    let s = std::str::from_utf8(&bytes[..end]).unwrap_or("");
-    (s, end)
-}
-
-/// Take a run of decimal floating-point characters (optional `-`, digits, an
-/// optional `.` and fraction, an optional `e±NN` exponent), returning the text
-/// and the byte length consumed (§7.4 `float`).
-///
-/// `pub(crate)` for `Text.float()`, for the reason [`take_int_run`] gives.
-///
-/// Note that this accepts a leading `+` and [`take_int_run`] does not. That
-/// asymmetry is §7.4's as implemented, and it is carried into the two methods
-/// rather than papered over there: changing an atomic's accepted set is a
-/// change to the input language, and it wants its own decision.
-pub(crate) fn take_float_run(bytes: &[u8]) -> (&str, usize) {
-    let mut end = 0;
-    if end < bytes.len() && (bytes[end] == b'-' || bytes[end] == b'+') {
-        end += 1;
-    }
-    let int_start = end;
-    while end < bytes.len() && bytes[end].is_ascii_digit() {
-        end += 1;
-    }
-    let mut saw_digit = end > int_start;
-    if end < bytes.len() && bytes[end] == b'.' {
-        let after_dot = end + 1;
-        let mut frac = after_dot;
-        while frac < bytes.len() && bytes[frac].is_ascii_digit() {
-            frac += 1;
-        }
-        // A trailing `.` with no fraction is not part of the number: `1.` in
-        // `1.` is a `1` followed by a literal `.` the template may need.
-        if frac > after_dot {
-            saw_digit = true;
-            end = frac;
-        }
-    }
-    if !saw_digit {
-        return ("", 0);
-    }
-    // An exponent only counts if it is complete; `1e` is `1` followed by `e`.
-    if end < bytes.len() && (bytes[end] == b'e' || bytes[end] == b'E') {
-        let mut exp = end + 1;
-        if exp < bytes.len() && (bytes[exp] == b'-' || bytes[exp] == b'+') {
-            exp += 1;
-        }
-        let digits_start = exp;
-        while exp < bytes.len() && bytes[exp].is_ascii_digit() {
-            exp += 1;
-        }
-        if exp > digits_start {
-            end = exp;
-        }
-    }
-    // SAFETY: every byte accepted above is ASCII.
-    let s = std::str::from_utf8(&bytes[..end]).unwrap_or("");
-    (s, end)
-}
-
-/// Take an identifier run under §4.1's **one** character class, returning the
-/// byte length consumed (§7.4 `identifier`).
-///
-/// Zero if the run does not start one. Invalid UTF-8 simply ends the run —
-/// `identifier` produces a source-slice `Text`, whose invariant is that its
-/// bytes are valid UTF-8.
-fn take_ident_run(bytes: &[u8]) -> usize {
-    // Scan as far as the input decodes; a bad byte simply ends the run.
-    let s = match std::str::from_utf8(bytes) {
-        Ok(s) => s,
-        Err(e) => std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or_default(),
-    };
-    praxis_syntax::ident::ident_run_len(s)
-}
-
-/// Take a run of word characters (non-whitespace, non-delimiter).
-fn take_word_run(bytes: &[u8]) -> (&str, usize) {
-    let mut end = 0;
-    while end < bytes.len()
-        && !is_ws(bytes[end])
-        && bytes[end] != b','
-        && bytes[end] != b'\n'
-        && bytes[end] != b'\r'
-    {
-        end += 1;
-    }
-    let s = std::str::from_utf8(&bytes[..end]).unwrap_or("");
-    (s, end)
-}
-
-/// Horizontal whitespace: space and tab, and nothing else.
-fn is_ws(b: u8) -> bool {
-    b == b' ' || b == b'\t'
-}
-
-/// Length of the leading run of horizontal whitespace in `bytes`.
-///
-/// The one spelling of that run for the whole module — `skip_line_boundary`,
-/// `skip_chars`'s `Whitespace` arm, `skip_capture_ws`, `consume_ws`'s
-/// `SpaceRun` arm and `trim_leading_ws` all ask here. They are one lexical
-/// class, not five policies, and the policies differ only in what they *do*
-/// with the count (advance a cursor, require it non-empty, slice at it).
-///
-/// Byte-wise on purpose: space and tab are single-byte scalars and cannot occur
-/// inside a multi-byte one, so scanning bytes can never land mid-scalar. Every
-/// caller depends on that. (The cell and scan loops step by scalar because
-/// *they* can.)
-fn horizontal_ws_run(bytes: &[u8]) -> usize {
-    bytes.iter().take_while(|&&b| is_ws(b)).count()
-}
-
-/// Length of the leading run of ASCII whitespace in `bytes` — [`is_ws`]'s class
+/// Length of the leading run of ASCII whitespace in `bytes` — `is_ws`'s class
 /// *plus* line endings, and so always at least [`horizontal_ws_run`].
 ///
 /// That inclusion is the point: `SkipPolicy::Newlines` is the broader policy and
@@ -3281,7 +3021,8 @@ mod tests {
             "the deepest case's own expectation, not \"any choice case\""
         );
         assert_eq!(
-            fail.input_span.0, 2,
+            fail.input_span().map(|(start, _)| start),
+            Some(2),
             "byte 2 is where the case that got furthest actually broke"
         );
     }
@@ -3314,8 +3055,8 @@ mod tests {
             .expect_err("a zero-token row is not two tokens wide");
         assert_eq!(fail.expected, "rectangular matrix row");
         assert_eq!(
-            fail.input_span,
-            (4, 6),
+            fail.input_span(),
+            Some((4, 6)),
             "the blank line's own bytes, not the region matrix was handed"
         );
 
@@ -3339,7 +3080,11 @@ mod tests {
             fail.expected,
             "a grid row of the same cell count as the first"
         );
-        assert_eq!(fail.input_span, (3, 5), "the blank line's own bytes");
+        assert_eq!(
+            fail.input_span(),
+            Some((3, 5)),
+            "the blank line's own bytes"
+        );
     }
 
     /// **The `chars` skip policies, ordered by what they skip.**

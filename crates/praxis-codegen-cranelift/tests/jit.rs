@@ -5174,8 +5174,8 @@ fn m9_matrix_uniformity_faults_on_ragged() {
         .expect("a parse failure records its detail (§7.11)");
     assert_eq!(fail.expected, "rectangular matrix row");
     assert_eq!(
-        fail.input_span,
-        (6, 9),
+        fail.input_span(),
+        Some((6, 9)),
         "the short row `4 5`, not the whole input"
     );
 }
@@ -5209,7 +5209,10 @@ fn m10ws1_parse_failed_records_expected_and_preview() {
         .expect("ParseDetail should record the failure");
     assert_eq!(fail.expected, "int", "expected field should be populated");
     // The input span is within the buffer.
-    assert!(fail.input_span.0 <= "not a number".len());
+    assert!(
+        fail.input_span()
+            .is_some_and(|(start, _)| start <= "not a number".len())
+    );
     // The actual preview is populated and contains the offending text.
     assert!(
         !detail.actual_preview.is_empty(),

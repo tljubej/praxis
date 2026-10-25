@@ -15,6 +15,7 @@
 pub mod ast;
 pub mod body;
 pub mod call;
+pub mod lexical;
 pub mod plan;
 pub mod scan;
 pub mod synthesize;

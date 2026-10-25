@@ -1,0 +1,3 @@
+// `fill: 0` is a `char` the cell parser reads, so a short row pads with it.
+var g = parse("ab\nc\n", grid(char, ragged, fill: 0))
+out(g)

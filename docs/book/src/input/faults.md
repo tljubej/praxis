@@ -127,6 +127,7 @@ its own wording, and the wording tells you which one bounded the region:
 | `expected the rest of the token` | `ws`, `sep`, `matrix` |
 | `expected the rest of the capture` | a template capture |
 | `expected a grid row of the same cell count as the first` | `grid` |
+| `in the grid's fill "…", not the input: expected …` | a ragged `grid` whose cell parser cannot read its `fill:` — reached only by a cell parser that is not an atomic, since an atomic one is `I014` at compile time; it names no input offset, because the fill is the program's |
 | `expected rectangular matrix row` | `matrix`'s width check |
 | `expected section header` | a named `sections` with too few sections |
 | ``expected 6 sections for `shapes` `` | a `repeated(P, 6)` group with too few sections |

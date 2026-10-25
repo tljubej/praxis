@@ -1,0 +1,3 @@
+// `fill: "77"` is one `int`, so a short row pads with one cell holding 77.
+var g = parse("1 2\n3\n", grid(int, ragged, fill: "77"))
+out(g)

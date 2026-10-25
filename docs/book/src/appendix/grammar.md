@@ -666,8 +666,10 @@ the `repeated(P)` marker below the table:
 
 `skip:` takes `none`, `whitespace` or `newlines`. `fill:` takes a non-empty
 literal, which is read by the cell parser wherever a short row is padded — so
-`grid(char, ragged, fill: 0)` pads with the character `0`, and a fill the cell
-parser cannot read is a parse fault at run time rather than a compile error.
+`grid(char, ragged, fill: 0)` pads with the character `0`. When the cell parser
+is an atomic, a fill it cannot read is `I014` at the fill; any other cell
+parser meets its fill at run time, and a fill it cannot read is a parse fault
+that names the fill rather than an input offset.
 `repeated(...)` is not a parser in its own right: outside a named argument of a
 `sections` call it is `I028`. The uncounted `repeated(P)` is greedy, so it is
 also `I028` anywhere but last; `repeated(P, N)` is bounded and may be followed.

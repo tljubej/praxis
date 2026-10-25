@@ -449,8 +449,15 @@ f
 ```
 
 The fill value is parsed by the cell parser, so it has to be something that
-parser can read: `"."` for `grid(char, …)`, `0` for `grid(int, …)`. An empty
-fill is refused, for the same reason an empty separator is.
+parser can read: `"."` for `grid(char, …)`, `0` for `grid(int, …)` — and one
+cell's worth of it, since a short row is padded with one cell read from the
+whole fill. The fill is a literal, so for an atomic cell parser this is checked
+when the program is compiled: `grid(digit, ragged, fill: "x")` is `I014`,
+under the `fill: "x"`, and so is `grid(digit, ragged, fill: "12")`. A cell
+parser that is not an atomic — a `one_of`, a template — meets its fill when the
+grid is read, and a fill it cannot read faults with ``in the grid's fill "x",
+not the input``, because the input is not where the mistake is. An empty fill
+is refused, for the same reason an empty separator is.
 
 ## `matrix(P)`
 

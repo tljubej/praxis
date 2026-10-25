@@ -232,8 +232,10 @@ fn parse_arg(
         // the constructor and not to the name, so a `block` item or a
         // `sections` field called `fill` stays an ordinary named parser.
         if Some(name.as_str()) == ctor.keyword_arg() {
+            let value_start = cur.pos();
             let value = take_keyword_value(cur);
-            return Ok(CallArg::Keyword { name, value });
+            let span = Span::new((base + value_start) as u32, (base + cur.pos()) as u32);
+            return Ok(CallArg::Keyword { name, value, span });
         }
         // `name: repeated(P)` / `name: repeated(P, N)` is the named-sections
         // group marker (§7.5): the field's parser is the `P`, and `repeated`

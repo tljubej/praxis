@@ -170,6 +170,37 @@ and `grid(int, ragged, fill: "77")` still compile and run (both are legal today
 and the book shows the first). **Docs:** the grammar appendix's `fill:` sentence
 and [structural.md](../book/src/input/structural.md) "`grid(P, ragged, fill: value)`".
 
+**Fixed**, both halves. (a) The atomics' readers moved from the runtime into
+`praxis_input_parser::lexical`, verbatim, and `AtomicKind::read` is now the one
+rule: the runtime's `walk_atomic` places its answer and allocates the value, and
+`grid`'s builder in `call.rs` — shared by both front ends — asks
+`AtomicKind::reads_all_of` of the fill, so a fill the compiler accepts is one the
+walk reads. An atomic cell parser that cannot read its fill is `I014` under the
+`fill:` argument (which now carries its own span): ``the cell parser `digit`
+cannot read `fill:` "x", and a short row is padded with what it reads there``,
+and for a fill one cell is too small for, `` `fill:` "12" is more than one
+`digit` …``. (b) A cell parser that is not an atomic — `one_of`, a template —
+still meets its fill at run time, and that failure is now a
+`FailSite::Fill { text }` rather than an input span: `ParseFail::site` is an
+enum, so a failure is in the input or in the fill and never both. It outranks
+every input failure (no input could have avoided it), previews no input, and
+renders as `in the grid's fill "x", not the input: expected one of "abc"`; the
+crash debugger's `input` command says the same. Gates:
+`lexical::tests::a_fill_is_judged_by_its_cell_parsers_own_rule` and
+`a_read_reports_where_its_value_starts_and_ends`,
+`validate::tests::a_fill_its_atomic_cell_parser_cannot_read_is_refused_at_the_fill`
+(the two named fills and `"12"` refused at the fill's span; `fill: 0` for `char`
+and `"77"` for `int` still build), `parse_detail`'s
+`a_fill_failure_outranks_the_input_and_previews_nothing`, the debugger's
+`noninteractive_names_a_fill_failure_as_the_fill_and_not_the_input`, and end to
+end the CLI's `an_unreadable_grid_fill_is_refused_at_compile_time`,
+`run_pass_a_readable_grid_fill_still_pads` and
+`run_fault_an_unreadable_fill_is_the_fills_fault_not_the_inputs`. The CLI
+gates fail against a binary built from the previous commit: `check` exits 0 on
+both fills, and the `one_of` fault says `at input offset 0..1`. The grammar
+appendix, structural.md, the faults chapter's table and the `I014` row say what
+happens now.
+
 ## 3. A multi-line snippet's gutter is one column short below line 10
 
 **Severity: low.** Visible in the book: the `Y120` example in

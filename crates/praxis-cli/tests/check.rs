@@ -485,3 +485,40 @@ fn assigning_to_a_fn_name_is_refused() {
     );
     assert!(stderr.contains("praxis: 1 error(s)"), "{stderr}");
 }
+
+/// A ragged grid's `fill:` its atomic cell parser cannot read is a compile
+/// error at the fill. It was a run-time fault that blamed byte 0 of the
+/// **input** — a good digit — for a mistake in the program's own literal.
+#[test]
+fn an_unreadable_grid_fill_is_refused_at_compile_time() {
+    for (name, src, cell, fill, col) in [
+        (
+            "fill_digit.px",
+            "var g = parse(\"12\\n3\\n\", grid(digit, ragged, fill: \"x\"))\nout(g)\n",
+            "digit",
+            "\"x\"",
+            "1:46",
+        ),
+        (
+            "fill_int.px",
+            "var g = parse(\"12\\n3\\n\", grid(int, ragged, fill: \"a\"))\nout(g)\n",
+            "int",
+            "\"a\"",
+            "1:44",
+        ),
+    ] {
+        let (code, stderr) = check_source(name, src);
+        assert_eq!(code, 1, "{stderr}");
+        assert!(
+            stderr.contains(&format!(
+                "error[I014]: the cell parser `{cell}` cannot read `fill:` {fill}"
+            )),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains(&format!("{name}:{col}")),
+            "the caret is the fill: {stderr}"
+        );
+        assert!(stderr.contains("praxis: 1 error(s)"), "{stderr}");
+    }
+}
