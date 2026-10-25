@@ -171,6 +171,12 @@ pub enum DiagCode {
     UnexpectedToken,
     /// `P002` — two statements with no `;` and no line break between them.
     ExpectedStatementSeparator,
+    /// `P003` — **a warning**: a binary operator that begins a line continues
+    /// an expression ending in a block on the line above, so
+    /// `if c { 1 } else { 2 }` followed by a line `-1` is one subtraction and
+    /// not two statements (ADR-165, handover 33 item 10). Legal, and almost
+    /// never what was meant; the fixes say which reading to write.
+    OperatorContinuesBlock,
 
     // --- Name (`N0xx`) ---
     /// `N000` — internal: the parse tree's root is not a `SOURCE_FILE`.
@@ -453,6 +459,7 @@ impl DiagCode {
 
             UnexpectedToken => DiagnosticCode::new(Parse, 1),
             ExpectedStatementSeparator => DiagnosticCode::new(Parse, 2),
+            OperatorContinuesBlock => DiagnosticCode::new(Parse, 3),
 
             InternalNotASourceFile => DiagnosticCode::new(Name, 0),
             UnknownName => DiagnosticCode::new(Name, 1),
@@ -545,6 +552,7 @@ impl DiagCode {
             CharLiteralIsNotOneCharacter,
             UnexpectedToken,
             ExpectedStatementSeparator,
+            OperatorContinuesBlock,
             InternalNotASourceFile,
             UnknownName,
             UnknownType,
@@ -696,6 +704,20 @@ impl Diagnostic {
     #[inline]
     pub fn severity(&self) -> Severity {
         self.severity
+    }
+
+    /// Whether this diagnostic stops the program: an error, and not a warning
+    /// or anything lesser (ADR-165).
+    ///
+    /// **The one question every gate asks.** `praxis check` exits 1, `praxis
+    /// run` refuses to compile, and the crash debugger's `reload` and `p`
+    /// refuse, on an error — and on nothing else. A gate that asked "is there a
+    /// diagnostic" instead would turn every warning into an error at that one
+    /// door, which is how a program `run` accepts could fail to `reload`.
+    #[inline]
+    #[must_use]
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
     }
 
     /// The rendered `T012`-style code.
@@ -1082,6 +1104,7 @@ mod tests {
                 | CharLiteralIsNotOneCharacter
                 | UnexpectedToken
                 | ExpectedStatementSeparator
+                | OperatorContinuesBlock
                 | InternalNotASourceFile
                 | UnknownName
                 | UnknownType

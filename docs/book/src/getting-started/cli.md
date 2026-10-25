@@ -260,6 +260,9 @@ where stderr *is* a terminal and you want plain text anyway.
 | `1` | the file has errors and was not run, **or** it ran and faulted |
 | `2` | usage or I/O — bad flag, unknown subcommand, missing argument, unreadable source or `--input` file |
 
+A warning never changes the status: `check` prints it and exits `0`, and
+`run` prints it to stderr and runs the program.
+
 `1` covers both "did not compile" and "compiled and then died", which are
 distinguishable from the output but not from the status. If you need to tell
 them apart in a script, run `praxis check` first: it returns `1` for exactly the

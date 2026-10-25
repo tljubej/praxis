@@ -158,17 +158,17 @@ impl DebugSession {
         let path_str = self.source_path.to_string_lossy();
         let file = map.intern(&*path_str, &text);
         let parsed = praxis_parser::parse(file, &text);
-        if let Some(d) = parsed.diagnostics.first() {
+        if let Some(d) = parsed.diagnostics.iter().find(|d| d.is_error()) {
             return Err(format!("parse error: {}", d.message()));
         }
         let mut analysis = praxis_hir::analyze_root(file, &parsed.tree);
-        if let Some(d) = analysis.diagnostics.first() {
+        if let Some(d) = analysis.diagnostics.iter().find(|d| d.is_error()) {
             return Err(format!("type error: {}", d.message()));
         }
         let root = praxis_ast::SourceFile::cast(parsed.tree.clone())
             .ok_or_else(|| "internal: parse tree root is not a SOURCE_FILE".to_string())?;
         let module = praxis_hir::lower(file, &root, &mut analysis);
-        if let Some(d) = module.diagnostics.first() {
+        if let Some(d) = module.diagnostics.iter().find(|d| d.is_error()) {
             return Err(format!("lowering error: {}", d.message()));
         }
         let module = praxis_hir::mono::monomorphize(module, &analysis.names, &mut analysis.db);

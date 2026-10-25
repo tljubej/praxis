@@ -59,10 +59,14 @@ pub fn run(
     sort_by_position(&mut diagnostics);
 
     // Honesty gate: never JIT malformed input. If any language errors exist
-    // (parse / type / lowering), report them and stop.
+    // (parse / type / lowering), report them and stop. Warnings are reported
+    // and the program runs (ADR-165): they go to stderr before any output, so
+    // what the program prints on stdout is unchanged by them.
     let rendered = diagnostic_render::render_all(&source, &diagnostics, color.palette());
-    if rendered.has_errors() {
+    if rendered.has_errors() || rendered.warnings > 0 {
         diagnostic_render::write_to(&mut std::io::stderr(), &rendered)?;
+    }
+    if rendered.has_errors() {
         return Ok(exit_code::FAILED);
     }
 

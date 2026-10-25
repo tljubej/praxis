@@ -34,10 +34,13 @@ praxis: 1 error(s)
 
 Five parts, and only the last two are optional:
 
-- **The severity and the code.** Always `error`. The compiler emits no warnings
-  and no diagnostic of any lesser severity — every diagnostic in this chapter is
-  fatal to the run. (A `note:` block inside one is a second span belonging to
-  that error, not a diagnostic of its own.)
+- **The severity and the code.** `error` — for every code but one. An error
+  stops the program: `praxis check` exits 1, and `praxis run` does not run it.
+  The exception is `P003`, a **warning**: an operator beginning a line after a
+  block, which is legal and almost never meant. A warning stops nothing —
+  `check` still exits 0, and `run` prints it to stderr and runs the program.
+  (A `note:` block inside a diagnostic is a second span belonging to it, not a
+  diagnostic of its own.)
 - **The location**, as `file:line:column`, one-based.
 - **The snippet**, with a caret run under the primary span.
 - **Related spans**, when inference connects two distant expressions. They render
@@ -123,6 +126,7 @@ stay spent.
 |---|---|---|
 | `P001` | ``expected an expression``, ``expected a pattern``, ``expected a type``, ``expected a parser expression``, `` expected `{` to begin function body ``, ``an interpolated text literal is not a pattern; a pattern tests a constant``, ``unexpected token, skipping to recover``, … | The general "this token cannot appear here". The message names what the grammar wanted; the parser then recovers and keeps going, so one `P001` does not stop the rest of the file being checked. |
 | `P002` | `` expected `;` or a line break between statements ``, `` expected `,` or a line break between match arms ``, `` expected `,` or a line break between … `` | Two things run together with no separator. Statements are separated by a newline or a `;`; list elements and match arms by a newline or a `,`. |
+| `P003` | `` this `{op}` continues the {`if`\|`match`\|`loop`\|`while`\|`for`\|block} above it, so the two lines are one expression `` | **A warning, the only one.** A binary operator begins a line after an expression that ends in a block, so the two lines are one expression: `if c { 1 } else { 2 }` followed by a line `-1` is a subtraction. Legal, so nothing is refused; the two fixes are the two readings — `;` after the `}` to start a statement, or the lines joined to keep the expression. A parenthesized block, a call on one, and an operator on the `}`'s own line are not warned about. |
 
 ## Name — `N0xx`
 

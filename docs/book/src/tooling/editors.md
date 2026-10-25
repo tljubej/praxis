@@ -82,8 +82,9 @@ Reports are published after a 150 ms pause in typing. The debounce is there so a
 half-typed `.` does not flash an error the next keystroke retracts.
 
 Every code the server can publish is listed in
-[Diagnostic codes](diagnostics.md). All of them are errors: the compiler emits
-no warnings, so an underline in your editor is never advisory.
+[Diagnostic codes](diagnostics.md). All of them are errors but one: `P003`, an
+operator beginning a line after a block, is a warning and underlines as one —
+with a quick fix for each reading. Every other underline is an error.
 
 ### Hover
 

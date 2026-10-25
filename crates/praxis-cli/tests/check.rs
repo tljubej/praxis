@@ -522,3 +522,80 @@ fn an_unreadable_grid_fill_is_refused_at_compile_time() {
         assert!(stderr.contains("praxis: 1 error(s)"), "{stderr}");
     }
 }
+
+/// **Handover 33 item 10, ADR-165 — the language's first warning.** A line
+/// beginning with an operator after an expression that ends in a block is one
+/// expression, which the author of this program did not mean: it prints `0`,
+/// not `-1`. It stays legal, so `check` reports it and **exits 0**, and `run`
+/// reports it on stderr and runs the program — its stdout is the program's
+/// alone.
+#[test]
+fn an_operator_beginning_a_line_after_a_block_is_a_warning_that_does_not_stop_the_run() {
+    let src = "fn f(n) {\n    if n > 0 { 1 } else { 2 }\n    -1\n}\nout(f(5))\n";
+    let (code, stderr) = check_source("operator_after_block.px", src);
+    assert_eq!(code, 0, "a warning does not fail `check`: {stderr}");
+    assert!(
+        stderr.contains(
+            "warning[P003]: this `-` continues the `if` above it, so the two lines are one \
+             expression"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("help: if this line starts a statement of its own, end the one above with `;`\n      if n > 0 { 1 } else { 2 };"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("help: if it is one expression, write it on one line\n      if n > 0 { 1 } else { 2 } -1"),
+        "{stderr}"
+    );
+    assert!(stderr.ends_with("praxis: 1 warning(s)\n"), "{stderr}");
+
+    let out = Command::new(bin_path())
+        .args(["run", "--color", "never", "--debug", "never"])
+        .arg(scratch_dir().join("operator_after_block.px"))
+        .output()
+        .expect("failed to run praxis");
+    let run_stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "a warning does not stop `run`: {run_stderr}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "0\n",
+        "the program ran, as written"
+    );
+    assert!(
+        run_stderr.contains("warning[P003]"),
+        "and said so: {run_stderr}"
+    );
+
+    // The `;` fix is the reading the author meant.
+    let (code, stderr) = check_source(
+        "operator_after_block_fixed.px",
+        "fn f(n) {\n    if n > 0 { 1 } else { 2 };\n    -1\n}\nout(f(5))\n",
+    );
+    assert_eq!(
+        (code, stderr.as_str()),
+        (0, ""),
+        "no warning once the statement is ended"
+    );
+
+    // Beside an error, both are counted, and the error is what fails the run.
+    let (code, stderr) = check_source(
+        "operator_after_for.px",
+        "fn h(xs) {\n    for x in xs { out(x) }\n    -1\n}\nout(h([7]))\n",
+    );
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("error[Y001]"), "{stderr}");
+    assert!(
+        stderr.contains("warning[P003]: this `-` continues the `for` above it"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.ends_with("praxis: 1 error(s), 1 warning(s)\n"),
+        "{stderr}"
+    );
+}

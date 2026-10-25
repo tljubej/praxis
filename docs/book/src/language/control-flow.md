@@ -370,8 +370,7 @@ reverse.
 **The countdown is `(0..n).reversed()`**, a [pipeline barrier](pipelines.md#barriers)
 that answers a `Vec[Int]`. It does not make a descending `Range` — there is no
 such value, and the clamp above is why. Writing `5..0` still earns no
-diagnostic: it is a legal empty collection, and the language has no warnings to
-give it.
+diagnostic, not even a warning: it is a legal empty collection.
 
 The bounds are `Int` and nothing else. A `Float` range would need a step to
 yield anything at all — `0.0..1.0` has no elements without one — and a range
@@ -398,4 +397,41 @@ A `return` inside a loop leaves the *function*, not the loop, which is why a
 The fallback there is written `0 - 1` and not `-1` on purpose. A block is an
 expression and the expression parser does not stop at a line break, so a `}`
 followed by a line beginning with `-` reads as one subtraction spanning both.
-Parenthesize, or write the negation so it cannot start a line.
+That is legal, and almost never what was meant, so the compiler **warns** about
+it — `P003`, the language's one warning:
+
+```praxis
+// Meant: work out a label, then answer `-1`. Written: one subtraction, because a
+// line that begins with an operator continues the expression above it.
+fn fallback(n) {
+    if n > 0 { 1 } else { 2 }
+    -1
+}
+
+out(fallback(5))
+```
+
+```text
+warning[P003]: this `-` continues the `if` above it, so the two lines are one expression
+
+  operator-after-block.px:5:5
+  5 |     -1
+    |     ^ this `-` continues the `if` above it, so the two lines are one expression
+
+help: if this line starts a statement of its own, end the one above with `;`
+      if n > 0 { 1 } else { 2 };
+
+help: if it is one expression, write it on one line
+      if n > 0 { 1 } else { 2 } -1
+
+praxis: 1 warning(s)
+0
+```
+
+The program still runs, and answers `0`: `1 - 1`. A warning goes to stderr and
+changes nothing else — `praxis check` exits 0 on it, and the program's output is
+its own. The two fixes are the two readings. A `;` after the `}` ends the
+statement, so `-1` is one of its own and the answer is `-1`; joining the lines
+says the subtraction was meant, and the warning goes away either way. In
+`first_even` above the block is a `for`, which produces `Unit`, so a `-1` there
+would be a type error as well as the warning.

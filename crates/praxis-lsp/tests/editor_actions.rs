@@ -489,6 +489,71 @@ fn a_misspelled_name_and_method_have_fixes() {
     );
 }
 
+/// **Handover 33 item 10, ADR-165.** The language's first warning reaches the
+/// editor as a warning — the one underline that is advisory — and carries a
+/// quick fix for each reading: ending the statement above, or joining the two
+/// lines. Applying either leaves a file with no diagnostic at all, and the two
+/// files mean different things.
+#[test]
+fn an_operator_after_a_block_is_a_warning_with_a_fix_for_each_reading() {
+    let src = "fn f(n) {\n    if n > 0 { 1 } else { 2 }\n    -1\n}\nout(f(5))\n";
+    let s = snap(src);
+    let diagnostics = s.diagnostics();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let lsp = praxis_lsp::diagnostics::to_lsp(&diagnostics[0], &uri(), s.positions(), ENC);
+    assert_eq!(lsp.severity, Some(lsp_types::DiagnosticSeverity::WARNING));
+    assert_eq!(
+        lsp.code,
+        Some(lsp_types::NumberOrString::String("P003".to_string()))
+    );
+
+    let offset = at(src, "-1");
+    let position = s.positions().position(offset, ENC);
+    let actions = praxis_lsp::code_action::actions(
+        &s,
+        Range {
+            start: position,
+            end: position,
+        },
+        &uri(),
+        ENC,
+    );
+    let mut fixed = Vec::new();
+    for action in &actions {
+        let CodeActionOrCommand::CodeAction(action) = action else {
+            panic!("a quick fix is a CodeAction");
+        };
+        let edits = action
+            .edit
+            .clone()
+            .expect("an edit")
+            .changes
+            .expect("per-URI")
+            .remove(&uri())
+            .expect("this file");
+        assert_eq!(edits.len(), 1, "one edit per reading");
+        let span = s.positions().span(edits[0].range, ENC);
+        let mut edited = src.to_string();
+        edited.replace_range(
+            span.start().to_usize()..span.end().to_usize(),
+            &edits[0].new_text,
+        );
+        assert!(
+            snap(&edited).diagnostics().is_empty(),
+            "`{}` must leave a clean file:\n{edited}",
+            action.title
+        );
+        fixed.push(edited);
+    }
+    assert_eq!(
+        fixed,
+        [
+            "fn f(n) {\n    if n > 0 { 1 } else { 2 };\n    -1\n}\nout(f(5))\n",
+            "fn f(n) {\n    if n > 0 { 1 } else { 2 } -1\n}\nout(f(5))\n",
+        ]
+    );
+}
+
 /// A fix is offered only where the cursor is. A code action list for line 1 of a
 /// file whose mistake is on line 9 is a menu of edits to somewhere else.
 #[test]

@@ -1,0 +1,14 @@
+warning[P003]: this `-` continues the `if` above it, so the two lines are one expression
+
+  operator-after-block.px:5:5
+  5 |     -1
+    |     ^ this `-` continues the `if` above it, so the two lines are one expression
+
+help: if this line starts a statement of its own, end the one above with `;`
+      if n > 0 { 1 } else { 2 };
+
+help: if it is one expression, write it on one line
+      if n > 0 { 1 } else { 2 } -1
+
+praxis: 1 warning(s)
+0

@@ -5,8 +5,9 @@
 — all nine defects, all four crash-debugger items, and five of the six gates and
 tooling fixes are fixed, each keeping its reproduction and gaining a **Fixed**
 line naming the change and the gate, as handovers 30 and 31 do. Item 38 is two
-comments that say what `Byte` does, and waits on item 11's answer. **Parts B and
-D are open and wait on the user's decisions.** The documentation half of the
+comments that say what `Byte` does, and waits on item 11's answer. **Part B's
+item 10 is decided — a warning, `P003` — and fixed; items 11 to 13 and all of
+Part D wait on the user's decisions.** The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -546,6 +547,35 @@ line-leading brackets"), for the same kind of reason.
 statement"). Gate: the program above prints `-1`, and `1 +\n2` and a
 `.method()` chain across lines are unaffected.
 
+**Decided and fixed — by none of the four.** The user's answer was to keep the
+program legal and **warn** ([ADR-165](../decisions/165-a-line-leading-operator-after-a-block-is-legal-and-warned-about.md)),
+which makes `P003` the language's first warning. The parser's infix loop raises
+it where it folds the operator in: the operator is the first token on its line,
+and the expression to its left ends in an `if`, `match`, `loop`, `while`, `for`
+or bare block — through the right spine of binary, range and unary expressions,
+and not through a parenthesis, a call or a record literal. Every binary operator
+counts. ``warning[P003]: this `-` continues the `if` above it, so the two lines
+are one expression``, with a fix per reading: `;` after the `}` (a statement of
+its own) or the lines joined (one expression, said so), each shown as the edited
+line; the join is not offered across a comment. The parse is unchanged — the
+program above still prints `0`. A warning stops nothing, at every door, through
+one new question, `Diagnostic::is_error`: `check` exits 0 and counts it, `run`
+prints it to stderr before running, the debugger's `reload` and `p` refuse only
+on an error (they used to stop on the first diagnostic of any kind), and the
+editor shows it as a warning. Gates: the parser's
+`an_operator_beginning_a_line_after_a_block_is_a_warning` (six constructs, five
+operators, nested and unary operands, a closure body),
+`an_operator_continuing_anything_but_a_block_is_not_warned_about`,
+`the_warning_offers_each_reading_as_a_fix`; the CLI's
+`an_operator_beginning_a_line_after_a_block_is_a_warning_that_does_not_stop_the_run`;
+the LSP's `an_operator_after_a_block_is_a_warning_with_a_fix_for_each_reading`
+(both fixes applied, each file clean, the two different); the debugger's
+`a_warning_does_not_refuse_the_expression`. No program in the book or the corpus
+had the shape. The new `control-flow/operator-after-block` (a `.trace`: the
+warning on stderr, `0` on stdout) is quoted by control-flow.md where it used to
+recommend `0 - 1`, and diagnostics.md, editors.md, cli.md and the extension
+README no longer say the compiler has no warnings.
+
 ## 11. `Byte` is half a type
 
 The `byte` input atomic produces a `Byte`
@@ -588,6 +618,14 @@ the LSP's publish path, `check`'s exit code and the book's "always `error`"
 sentences); or amend §15.2 to say the language has no warnings and why.
 **Recommendation:** amend the design. The no-warnings rule is load-bearing in
 three chapters and in the extension README.
+
+**The premise has changed** (ADR-165, item 10): the language has a warning now,
+and the severity, the renderer's summary, `check`'s exit code, `run`'s and the
+debugger's gates and the editor path all handle one and are tested, and the
+chapters that said "no warnings" have been rewritten. So the first option is
+most of the way built, and the second would have to undo item 10. What is left
+is the item's own question: whether an unused binding earns a warning, and how
+it is configured. Still the user's to decide.
 
 ## 13. ADR-005 is "accepted" for a formatter that was deleted
 

@@ -495,17 +495,17 @@ fn build_pipeline(source: &str) -> Result<Built, String> {
     let map = praxis_source::SourceMap::new();
     let file = map.intern("p_expr.px", source);
     let parsed = praxis_parser::parse(file, source);
-    if let Some(d) = parsed.diagnostics.first() {
+    if let Some(d) = parsed.diagnostics.iter().find(|d| d.is_error()) {
         return Err(format!("parse error: {}", d.message()));
     }
     let mut analysis = analyze_root(file, &parsed.tree);
-    if let Some(d) = analysis.diagnostics.first() {
+    if let Some(d) = analysis.diagnostics.iter().find(|d| d.is_error()) {
         return Err(format!("type error: {}", d.message()));
     }
     let root = praxis_ast::SourceFile::cast(parsed.tree.clone())
         .ok_or_else(|| "internal: parse tree root is not a SOURCE_FILE".to_string())?;
     let module = lower(file, &root, &mut analysis);
-    if let Some(d) = module.diagnostics.first() {
+    if let Some(d) = module.diagnostics.iter().find(|d| d.is_error()) {
         return Err(format!("lowering error: {}", d.message()));
     }
     let typed_fn = module
@@ -1433,5 +1433,24 @@ mod tests {
             assert!(err.contains(says), "{source}: {err}");
             assert!(!err.contains("user function"), "{source}: {err}");
         }
+    }
+
+    /// **ADR-165.** A warning is not an error, so it does not refuse the
+    /// expression: `p` — like `run`, and like `reload`, which asks the same
+    /// question — stops on an error and on nothing else. Before warnings
+    /// existed, "the first diagnostic" and "the first error" were the same
+    /// thing, and every gate here asked for the first.
+    #[test]
+    fn a_warning_does_not_refuse_the_expression() {
+        let source = "fn __p_expr(n: Int) { if n > 0 { 1 } else { 2 }\n    - 1 }";
+        let parsed = praxis_parser::parse(
+            praxis_source::SourceMap::new().intern("p.px", source),
+            source,
+        );
+        assert!(
+            parsed.diagnostics.iter().any(|d| !d.is_error()),
+            "the fixture carries a warning"
+        );
+        assert!(build_pipeline(source).is_ok(), "and still builds");
     }
 }

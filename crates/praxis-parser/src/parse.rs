@@ -254,6 +254,39 @@ struct Parser<'t> {
     cursor: usize,
     builder: GreenNodeBuilder<'static>,
     diagnostics: Vec<Diagnostic>,
+    /// The kinds of the nodes now open, innermost last — what
+    /// [`finish_node`](Self::finish_node) needs to know which node it closed,
+    /// since the green builder will not say.
+    open: Vec<SyntaxKind>,
+    /// The span of the last meaningful token taken.
+    last_token: Option<Span>,
+    /// The block-like expression the expression just finished **ends in**, if
+    /// it ends in one: `if c { 1 } else { 2 }` does, and so does `x + if …`; a
+    /// `(…)` around one does not, and nor does a call on one. It is what decides
+    /// [`DiagCode::OperatorContinuesBlock`] (ADR-165).
+    ends_in_block: Option<BlockEnd>,
+}
+
+/// A block-like expression an operand ends in, and where its closing `}` is.
+#[derive(Clone, Copy)]
+struct BlockEnd {
+    kind: SyntaxKind,
+    close: Span,
+}
+
+impl BlockEnd {
+    /// How the warning names the construct: `` `if` ``, or "block" for a bare
+    /// `{ … }`.
+    fn name(self) -> &'static str {
+        match self.kind {
+            SyntaxKind::IF_EXPR => "`if`",
+            SyntaxKind::MATCH_EXPR => "`match`",
+            SyntaxKind::LOOP_EXPR => "`loop`",
+            SyntaxKind::WHILE_EXPR => "`while`",
+            SyntaxKind::FOR_EXPR => "`for`",
+            _ => "block",
+        }
+    }
 }
 
 impl<'t> Parser<'t> {
@@ -265,6 +298,9 @@ impl<'t> Parser<'t> {
             cursor: 0,
             builder: GreenNodeBuilder::new(),
             diagnostics: Vec::new(),
+            open: Vec::new(),
+            last_token: None,
+            ends_in_block: None,
         }
     }
 
@@ -605,6 +641,9 @@ impl<'t> Parser<'t> {
         }
         self.emit_token(token);
         self.cursor += 1;
+        // Anything taken after a node means the expression no longer ends in it.
+        self.last_token = Some(token.span);
+        self.ends_in_block = None;
     }
 
     /// The index of the current *meaningful* token (skipping trivia). Used to
@@ -702,6 +741,7 @@ impl<'t> Parser<'t> {
     fn start_node(&mut self, kind: SyntaxKind) {
         self.eat_trivia();
         self.builder.start_node(PraxisLanguage::kind_to_raw(kind));
+        self.open.push(kind);
     }
 
     /// Open the root node. The only node opened *before* its leading trivia,
@@ -709,15 +749,36 @@ impl<'t> Parser<'t> {
     /// a file's leading trivia goes.
     fn start_root_node(&mut self, kind: SyntaxKind) {
         self.builder.start_node(PraxisLanguage::kind_to_raw(kind));
+        self.open.push(kind);
     }
 
     fn finish_node(&mut self) {
         self.builder.finish_node();
+        let kind = self.open.pop();
+        // What the expression just finished ends in. A block-like expression
+        // ends in itself; an operator node ends in its right operand, which
+        // finished just before it and already said; anything else — a call, a
+        // parenthesis, a record literal — ends in something that is not a block.
+        self.ends_in_block = match kind {
+            Some(
+                kind @ (SyntaxKind::IF_EXPR
+                | SyntaxKind::MATCH_EXPR
+                | SyntaxKind::LOOP_EXPR
+                | SyntaxKind::WHILE_EXPR
+                | SyntaxKind::FOR_EXPR
+                | SyntaxKind::BLOCK_EXPR),
+            ) => self.last_token.map(|close| BlockEnd { kind, close }),
+            Some(SyntaxKind::BIN_EXPR | SyntaxKind::RANGE_EXPR | SyntaxKind::UNARY_EXPR) => {
+                self.ends_in_block
+            }
+            _ => None,
+        };
     }
 
     fn start_node_at(&mut self, cp: rowan::Checkpoint, kind: SyntaxKind) {
         self.builder
             .start_node_at(cp, PraxisLanguage::kind_to_raw(kind));
+        self.open.push(kind);
     }
 
     // --- diagnostics ---
@@ -733,6 +794,60 @@ impl<'t> Parser<'t> {
             message,
             FileSpan::new(self.file, span),
         ));
+    }
+
+    /// [`DiagCode::OperatorContinuesBlock`]: the operator at the cursor begins a
+    /// line and continues an expression that ends in `end` (ADR-165).
+    ///
+    /// A warning, with a fix for each reading. Ending the statement above with
+    /// `;` makes the operator's line a statement of its own; joining the two
+    /// lines keeps the one expression and says so. Each replacement is the
+    /// edited line, so the `help:` text shows what the code becomes. The join is
+    /// offered only when nothing but whitespace stands between the `}` and the
+    /// operator: a comment there would be deleted by it.
+    fn warn_operator_continues_block(&mut self, end: BlockEnd) {
+        let Some(op) = self.nth_index(0).map(|i| self.tokens[i].span) else {
+            return;
+        };
+        let text = self.text;
+        let at = |pos: BytePos| pos.to_u32() as usize;
+        let close_end = at(end.close.end());
+        // The start of the `}`'s line, past its indentation.
+        let line_start = text[..at(end.close.start())]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
+        let tail_start =
+            line_start + (text[line_start..].len() - text[line_start..].trim_start().len());
+        let tail = &text[tail_start..close_end];
+        let op_text = &text[at(op.start())..at(op.end())];
+
+        let mut diagnostic = Diagnostic::new(
+            Severity::Warning,
+            DiagCode::OperatorContinuesBlock,
+            format!(
+                "this `{op_text}` continues the {} above it, so the two lines are one expression",
+                end.name()
+            ),
+            FileSpan::new(self.file, op),
+        )
+        .with_suggestion(
+            FileSpan::new(self.file, Span::new(tail_start as u32, close_end as u32)),
+            format!("{tail};"),
+            "if this line starts a statement of its own, end the one above with `;`",
+        );
+        if text[close_end..at(op.start())].trim().is_empty() {
+            let op_line_end = text[at(op.start())..]
+                .find('\n')
+                .map_or(text.len(), |i| at(op.start()) + i);
+            let rest = text[at(op.start())..op_line_end].trim_end();
+            let joined_end = at(op.start()) + rest.len();
+            diagnostic = diagnostic.with_suggestion(
+                FileSpan::new(self.file, Span::new(tail_start as u32, joined_end as u32)),
+                format!("{tail} {rest}"),
+                "if it is one expression, write it on one line",
+            );
+        }
+        self.diagnostics.push(diagnostic);
     }
 
     /// Consume `self` to produce the green node and the parse diagnostics.
@@ -1113,6 +1228,16 @@ impl<'t> Parser<'t> {
                 && self.nth_kind(2) == SyntaxKind::FAT_ARROW
             {
                 break;
+            }
+            // An operator that begins a line still continues the expression
+            // above — a newline ends a statement only where the expression could
+            // not go on (ADR-049) — and after a block that is almost never what
+            // was meant: `if … { 1 } else { 2 }` then `-1` is one subtraction.
+            // It stays legal and gets a warning saying so (ADR-165).
+            if self.newline_before()
+                && let Some(end) = self.ends_in_block
+            {
+                self.warn_operator_continues_block(end);
             }
             // Wrap the already-emitted lhs + operator + rhs in a BIN_EXPR (or a
             // RANGE_EXPR), retroactively opening the node at the checkpoint taken
@@ -3408,6 +3533,162 @@ mod tests {
         let pair = construct_names(&parse_text("(1, 2)").tree);
         assert!(pair.contains(&SyntaxKind::TUPLE_EXPR));
         assert!(!pair.contains(&SyntaxKind::PAREN_EXPR));
+    }
+
+    /// The `P003` warnings in `src`, each asserted to be a warning — and every
+    /// other diagnostic asserted absent, so a test can be about the warning
+    /// alone.
+    fn block_warnings(src: &str) -> Vec<Diagnostic> {
+        let parsed = parse_text(src);
+        let (warnings, others): (Vec<_>, Vec<_>) = parsed
+            .diagnostics
+            .into_iter()
+            .partition(|d| d.kind() == DiagCode::OperatorContinuesBlock);
+        assert!(others.is_empty(), "{src}\n{others:?}");
+        for w in &warnings {
+            assert_eq!(w.severity(), Severity::Warning, "a warning, not an error");
+            assert!(!w.is_error());
+        }
+        warnings
+    }
+
+    /// **Handover 33 item 10, ADR-165.** An operator that begins a line after an
+    /// expression ending in a block is warned about — for every block-like
+    /// expression, every binary operator, and wherever the block sits in the
+    /// operand — and the parse is unchanged: still one expression.
+    #[test]
+    fn an_operator_beginning_a_line_after_a_block_is_a_warning() {
+        for (src, op, construct) in [
+            (
+                "fn f(n) {\n    if n > 0 { 1 } else { 2 }\n    -1\n}\n",
+                "-",
+                "`if`",
+            ),
+            ("fn f(n) {\n    if n > 0 { 1 }\n    -1\n}\n", "-", "`if`"),
+            (
+                "fn f(n) {\n    match n { 0 => 1, _ => 2 }\n    -1\n}\n",
+                "-",
+                "`match`",
+            ),
+            ("fn f() {\n    loop { break 1 }\n    -1\n}\n", "-", "`loop`"),
+            ("fn f() {\n    while false { }\n    -1\n}\n", "-", "`while`"),
+            ("fn f(v) {\n    for x in v { }\n    -1\n}\n", "-", "`for`"),
+            ("fn f() {\n    { 1 }\n    -1\n}\n", "-", "block"),
+            (
+                "var a = 1 + if true { 1 } else { 2 }\n    - 1\n",
+                "-",
+                "`if`",
+            ),
+            ("var a = -if true { 1 } else { 2 }\n    - 1\n", "-", "`if`"),
+            ("var g = |x| { x }\n    - 1\n", "-", "block"),
+            ("var a = if true { 1 } else { 2 }\n    + 1\n", "+", "`if`"),
+            ("var a = if true { 1 } else { 2 }\n    * 3\n", "*", "`if`"),
+            ("var a = if true { 1 } else { 2 }\n    == 3\n", "==", "`if`"),
+            (
+                "var a = if true { true } else { false }\n    && false\n",
+                "&&",
+                "`if`",
+            ),
+            ("var a = if true { 1 } else { 2 }\n    ..5\n", "..", "`if`"),
+        ] {
+            let warnings = block_warnings(src);
+            assert_eq!(warnings.len(), 1, "exactly one warning:\n{src}");
+            let message = warnings[0].message();
+            assert_eq!(
+                message,
+                format!(
+                    "this `{op}` continues the {construct} above it, so the two lines are one expression"
+                ),
+                "{src}"
+            );
+            // The caret is the operator.
+            let at = src.rfind(&format!("\n    {op}")).unwrap() as u32 + 5;
+            assert_eq!(
+                warnings[0].primary().span,
+                Span::new(at, at + op.len() as u32),
+                "{src}"
+            );
+        }
+
+        // Still one expression: the warning changes nothing about the tree.
+        let parsed = parse_text("fn f(n) {\n    if n > 0 { 1 } else { 2 }\n    -1\n}\n");
+        assert!(construct_names(&parsed.tree).contains(&SyntaxKind::BIN_EXPR));
+    }
+
+    /// …and nothing else is: a line-leading operator after an operand that does
+    /// not end in a block, a block followed by an operator on its own line, a
+    /// parenthesized or called block, a record literal, a method chain, and the
+    /// `-1 =>` that ends a match arm.
+    #[test]
+    fn an_operator_continuing_anything_but_a_block_is_not_warned_about() {
+        for src in [
+            "var b = 10\n    - 3\n",
+            "var a = 1 +\n    2\n",
+            "var a = if true { 1 } else { 2 } - 1\n",
+            "var a = (if true { 1 } else { 2 })\n    - 1\n",
+            "var a = if true { [1] } else { [2] }.len()\n    - 1\n",
+            "struct P { x: Int }\nvar p = P { x: 1 }\n    == P { x: 2 }\n",
+            "var c = [3, 1, 2]\n    .sorted()\n    .len()\n",
+            "var r = match 1 {\n    1 => if true { 1 } else { 2 }\n    -1 => 0\n    _ => 3\n}\n",
+            "var a = if true { 1 } else { 2 }\n    - 1 - 2\n    - 3\n",
+        ] {
+            // Only the warning is counted: the `-1 =>` arm is refused on its
+            // own account (`P001`), which is not this test's business.
+            let warnings: Vec<Diagnostic> = parse_text(src)
+                .diagnostics
+                .into_iter()
+                .filter(|d| d.kind() == DiagCode::OperatorContinuesBlock)
+                .collect();
+            let expected = usize::from(src.ends_with("- 1 - 2\n    - 3\n"));
+            assert_eq!(warnings.len(), expected, "{src}\n{warnings:?}");
+        }
+    }
+
+    /// The two fixes are the two readings, each shown as the edited line: end
+    /// the statement above with `;`, or write the expression on one line. The
+    /// join is not offered across a comment, which it would delete.
+    #[test]
+    fn the_warning_offers_each_reading_as_a_fix() {
+        let src = "fn f(n) {\n    if n > 0 { 1 } else { 2 }\n    -1\n}\n";
+        let w = &block_warnings(src)[0];
+        let fixes: Vec<(&str, Option<&str>)> = w
+            .suggestions()
+            .iter()
+            .map(|s| {
+                (
+                    &src[s.span.span.start().to_usize()..s.span.span.end().to_usize()],
+                    s.replacement.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            fixes,
+            [
+                (
+                    "if n > 0 { 1 } else { 2 }",
+                    Some("if n > 0 { 1 } else { 2 };")
+                ),
+                (
+                    "if n > 0 { 1 } else { 2 }\n    -1",
+                    Some("if n > 0 { 1 } else { 2 } -1")
+                ),
+            ]
+        );
+
+        // A multi-line block's last line is what the `;` fix shows.
+        let src = "fn f(n) {\n    match n {\n        0 => 1\n        _ => 2\n    }\n    -1\n}\n";
+        let w = &block_warnings(src)[0];
+        assert_eq!(w.suggestions()[0].replacement.as_deref(), Some("};"));
+        assert_eq!(w.suggestions()[1].replacement.as_deref(), Some("} -1"));
+
+        // A comment between the two lines: only the `;` fix.
+        let src = "fn f(n) {\n    if n > 0 { 1 } else { 2 } // two\n    -1\n}\n";
+        let w = &block_warnings(src)[0];
+        assert_eq!(w.suggestions().len(), 1, "{:?}", w.suggestions());
+        assert_eq!(
+            w.suggestions()[0].replacement.as_deref(),
+            Some("if n > 0 { 1 } else { 2 };")
+        );
     }
 
     /// **A pattern has no operators**, so `-1` is one `P001` over both tokens

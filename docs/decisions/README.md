@@ -197,3 +197,4 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-162: A keyed table hashes with fixed keys, so a lookup answers the same way on every run](./162-a-keyed-table-hashes-with-fixed-keys.md)
 - [ADR-163: A name under three characters has no near misses](./163-a-name-under-three-characters-has-no-near-misses.md)
 - [ADR-164: A missing map key is its own fault, and names the key](./164-a-missing-map-key-is-its-own-fault-and-names-the-key.md)
+- [ADR-165: A line-leading operator after a block is legal and warned about, and the compiler has warnings](./165-a-line-leading-operator-after-a-block-is-legal-and-warned-about.md)
