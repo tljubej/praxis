@@ -78,7 +78,12 @@ pub use praxis_stdlib::abi::{AbiKind, AbiRet, AbiSig, Effect, RuntimeSymbol};
 /// build, so several packages landing in the same round share a single bump,
 /// owned by one of them, rather than taking four bumps in four worktrees that a
 /// merge would silently reduce to the last.
-pub const RUNTIME_ABI_VERSION: u32 = 20;
+///
+/// v21 is [`FaultKind::MissingKey`](crate::FaultKind::MissingKey) (ADR-164): no
+/// layout moves and generated code still only tests the kind word for zero,
+/// but `praxis_map_index` now writes a kind value a host of v20 has no variant
+/// for — the second class above.
+pub const RUNTIME_ABI_VERSION: u32 = 21;
 
 /// Assert that the compiler's expected ABI version matches this build's.
 ///
@@ -100,7 +105,7 @@ pub fn assert_abi_version() {
 
 /// The ABI version the compiler front end assumes when generating code. Kept in
 /// lockstep with [`RUNTIME_ABI_VERSION`] within a single build.
-const COMPILER_EXPECTED_ABI_VERSION: u32 = 20;
+const COMPILER_EXPECTED_ABI_VERSION: u32 = 21;
 
 // ---------------------------------------------------------------------------
 // The runtime symbol table.
@@ -4317,10 +4322,11 @@ pub unsafe extern "C" fn praxis_map_get(ctx: *mut RuntimeContext, map: GcRef, ke
 /// between explicit absence with `.get` and assertion-like access with
 /// indexing". Sharing one wrapper would take that choice away from the user.
 ///
-/// The fault is [`FaultKind::IndexOutOfBounds`](crate::FaultKind::IndexOutOfBounds)
-/// — an index the collection does not hold, which is what its doc already
-/// describes. A dedicated `MissingKey` kind would read better, and adding one is
-/// a `#[repr(C)]` change that costs an ABI bump (ADR-075).
+/// The fault is [`FaultKind::MissingKey`](crate::FaultKind::MissingKey), and
+/// the key goes into the fault message rendered as the debugger renders a value
+/// — a `Text` quoted — so the report reads `missing key: "zebra"` (ADR-164).
+/// It borrowed `IndexOutOfBounds` until then, which names a position, and a
+/// `Map` has none.
 ///
 /// # Safety
 /// `ctx` must be live and wired; `map` must be a valid `Map` `GcRef`; `key`
@@ -4336,7 +4342,10 @@ pub unsafe extern "C" fn praxis_map_index(
         match p.entries.get(&DynamicKey::new(key)) {
             Some(v) => *v,
             None => {
-                unsafe { set_fault(ctx, RaisedFault::INDEX_OUT_OF_BOUNDS) };
+                let mut message = String::new();
+                key.format_debug(&mut message);
+                unsafe { set_fault_message(ctx, message) };
+                unsafe { set_fault(ctx, RaisedFault::MISSING_KEY) };
                 unsafe { unit_sentinel(ctx) }
             }
         }
@@ -7721,8 +7730,8 @@ mod tests {
     /// number, so a layout change and the version that declares it cannot drift
     /// apart.
     #[test]
-    fn version_is_twenty_for_the_batch_this_build_ships() {
-        assert_eq!(RUNTIME_ABI_VERSION, 20);
+    fn version_is_twenty_one_for_the_batch_this_build_ships() {
+        assert_eq!(RUNTIME_ABI_VERSION, 21);
     }
 
     #[test]
@@ -10768,6 +10777,29 @@ mod tests {
         assert_eq!(rt.fault(), FaultKind::None);
     }
 
+    /// **Handover 33 item 17.** A missing key is named
+    /// the way the debugger shows a value, so a `Text` key reads quoted — `""`
+    /// and `"36"` are not mistaken for nothing and for a number — and the kind
+    /// says "key", not "index".
+    #[test]
+    fn a_missing_key_fault_names_the_key_as_the_debugger_shows_it() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        for (key, shown) in [("zebra", "\"zebra\""), ("", "\"\""), ("36", "\"36\"")] {
+            unsafe {
+                let map = praxis_map_new(ctx, &crate::text::TEXT as *const _);
+                let present = praxis_alloc_text(ctx, "ada".as_ptr(), 3);
+                praxis_map_insert(ctx, map, present, praxis_alloc_int(ctx, 1));
+                praxis_map_index(ctx, map, praxis_alloc_text(ctx, key.as_ptr(), key.len()));
+            }
+            assert_eq!(rt.fault(), FaultKind::MissingKey, "{key:?}");
+            assert_eq!(rt.fault_message(), Some(shown), "{key:?}");
+            assert_eq!(FaultKind::MissingKey.to_string(), "missing key");
+            rt.take_fault();
+        }
+        unsafe { drop_ctx(ctx) };
+    }
+
     /// `map[key]` faults on an absent key where `.get` answers, and
     /// `praxis_counter_set` replaces a count where `praxis_counter_inc` only
     /// adds one.
@@ -10802,9 +10834,10 @@ mod tests {
         );
         assert_eq!(
             rt.fault(),
-            FaultKind::IndexOutOfBounds,
-            "§4.7: indexing a missing key faults"
+            FaultKind::MissingKey,
+            "§4.7: indexing a missing key faults, as a missing key (ADR-164)"
         );
+        assert_eq!(rt.fault_message(), Some("2"), "and the fault names the key");
         unsafe { drop_ctx(ctx) };
 
         // The counter half: `set` replaces, where `inc` adds one.

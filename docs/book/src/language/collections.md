@@ -277,7 +277,7 @@ out(lookup(ages, "grace"))
 ```
 
 ```text
-error: program faulted: index out of bounds
+error: program faulted: missing key: "grace"
 
 Backtrace:
 #0   lookup
@@ -290,10 +290,9 @@ Backtrace:
     <tmp#3: Int> @ "m[k]" = <uninit>
 ```
 
-The fault kind is `IndexOutOfBounds` — an index the collection does not hold.
-A dedicated `MissingKey` would read better and does not exist. Run without
-`--debug never` and that snapshot becomes an interactive session; see
-[the fault model](../debugger/faults.md).
+The fault is `missing key`, and it names the key, quoted as the debugger shows
+a value. Run without `--debug never` and that snapshot becomes an interactive
+session; see [the fault model](../debugger/faults.md).
 
 A `Counter` read never faults, which is the whole point of the type: an absent
 key reads as zero, and that is what makes `counts[k] += 1` work on a key never

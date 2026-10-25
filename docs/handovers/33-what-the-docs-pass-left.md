@@ -784,6 +784,29 @@ an ABI-visible change if generated code compares kinds by value — check
 `map-missing-key` book examples change their first line; `book-bless
 collections debugger-a` and read the diff.
 
+**Fixed** ([ADR-164](../decisions/164-a-missing-map-key-is-its-own-fault-and-names-the-key.md)),
+with the key: `error: program faulted: missing key: "zebra"`.
+`FaultKind::MissingKey = 16` is appended, so nothing is renumbered, and
+`praxis_map_index` is its one producer; it renders the key into the
+`FaultMessage` slot `panic` already uses, in the debugger's form (`format_debug`),
+so a `Text` key is quoted and `""` or `"36"` cannot be misread. **The bump is
+owed, and taken: `RUNTIME_ABI_VERSION` 20 → 21.** Generated code only tests the
+kind word for zero (ADR-102) and no `Effect` row changes, but the doc's second
+class is about what generated code *or a host* can observe, and a v20 host
+would read a kind value it has no variant for; nothing else this round spends a
+bump, so this one owns it, and the two tests that pin the numeral moved with it
+(the folded payload offset beside it is re-confirmed at 16). Gates: the
+runtime's `a_map_index_faults_where_get_answers_and_a_counter_set_replaces`,
+which pinned `IndexOutOfBounds` and went red, now asserts `MissingKey` and the
+key; `a_missing_key_fault_names_the_key_as_the_debugger_shows_it` covers
+`"zebra"`, `""` and `"36"`. Blessed `collections/map-missing-key`,
+`debugger-a/missing-key`, and two the item did not list —
+`debugger-a/heap-cmd` and `stdlib/catalog-map-index-fault`, both map
+subscripts — each diff the first line alone. The faults chapter's table has a
+`missing key: <key>` row and sixteen kinds, its section shows the key and stops
+apologizing, and collections.md and the catalog's subscript example quote the
+new line.
+
 ---
 
 # Part D — language and stdlib additions

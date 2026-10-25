@@ -44,13 +44,15 @@ what raises it, and the exact words it says.
 ## The kinds
 
 The fault line is always `error: program faulted: ` followed by one of these.
-`panic` is the only kind that appends a message.
+`panic` and `missing key` are the two kinds that append something: the
+program's message, and the key.
 
 | message | raised by |
 |---|---|
 | `integer overflow` | `+`, `-`, `*`, `/`, `%`, unary `-` and the prelude's `abs` on `Int`, when the true result does not fit 64 signed bits |
 | `division by zero` | `/` and `%` on `Int` with a zero divisor |
-| `index out of bounds` | `xs[i]` past the end or negative, and `m[k]` for a key the map does not hold |
+| `index out of bounds` | `xs[i]` past the end or negative |
+| `missing key: <key>` | `m[k]` for a key the map does not hold |
 | `input parse mismatch` | a `read` or `parse` whose input does not match the parser |
 | `empty collection` | an operation that needs at least one element: `min`, `max`, `pop`, `peek` on an empty one |
 | `stack overflow (recursion limit)` | recursion that exhausts the native-stack budget |
@@ -63,7 +65,7 @@ The fault line is always `error: program faulted: ` followed by one of these.
 | `empty range` | `clamp(v, low, high)` with `low > high` |
 | `an argument this algorithm has no answer for` | a negative edge weight or a negative heuristic in a `dijkstra` or `a_star_` walk |
 
-`invalid UTF-8 in Text` is the fifteenth and last kind. `praxis run` rejects
+`invalid UTF-8 in Text` is the sixteenth and last kind. `praxis run` rejects
 input that is not UTF-8 with `error: failed to read input from stdin: stream did
 not contain valid UTF-8` and exit 2, so that fault is unreachable from the CLI;
 it exists for an embedder that hands the runtime bytes it did not check.
@@ -110,7 +112,7 @@ language lets it. Only the narrowing `Float.to_int()` can, and it does so as
 the one pair that has no answer: the most negative `Int` divided or remaindered
 by `-1`.
 
-## Index out of bounds — and the missing key
+## Index out of bounds, and the missing key
 
 `xs[i]` past the end raises it:
 
@@ -140,8 +142,9 @@ Backtrace:
     <tmp#11: Unit> @ "out(xs[3])" = <uninit>
 ```
 
-Indexing a map with a key it does not hold raises **the same kind**, in the same
-words:
+Indexing a map with a key it does not hold is a kind of its own, because a map
+has keys and not positions — and the fault line names the key, quoted the way
+`p` would show it:
 
 ```praxis
 var ages = Map[Text, Int]()
@@ -150,7 +153,7 @@ out(ages["alan"])
 ```
 
 ```text
-error: program faulted: index out of bounds
+error: program faulted: missing key: "alan"
 
 Backtrace:
 #0   <entry>
@@ -167,9 +170,8 @@ Backtrace:
     <tmp#8: Unit> @ "out(ages["alan"])" = <uninit>
 ```
 
-The words do not say "key", which is the one place the fault line is less
-specific than it could be. The `temps` block is what tells you which access it
-was: the faulting expression is named there, as `@ "ages["alan"]"`.
+The key says *what* was missing; the `temps` block says *where*: the faulting
+expression is named there, as `@ "ages["alan"]"`.
 
 Indexing a map is the *assertive* read. `Map.get` is the other one — it answers
 `Option[V]` and never faults. Choosing between them is choosing whether absence

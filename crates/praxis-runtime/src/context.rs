@@ -319,6 +319,14 @@ pub enum FaultKind {
     /// [`TypeMismatch`](Self::TypeMismatch) fits: an answer the walk cannot
     /// compute is a fault, not a wrong number (ADR-060).
     NoAnswer = 15,
+    /// A `Map` was subscripted with a key it does not hold: `m[key]`, which §4.7
+    /// makes the assertion-like spelling beside `m.get(key)`'s `Option`. The
+    /// key is rendered into the runtime's [`FaultMessage`] slot, so the fault
+    /// says which key (ADR-164).
+    ///
+    /// It used to borrow [`IndexOutOfBounds`](Self::IndexOutOfBounds), which
+    /// a reader takes to mean a position, and a `Map` has none.
+    MissingKey = 16,
 }
 
 /// The message a [`FaultKind::Panic`] or [`FaultKind::AssertFailed`] carries.
@@ -406,6 +414,8 @@ impl RaisedFault {
     pub const EMPTY_RANGE: RaisedFault = RaisedFault(FaultKind::EmptyRange);
     /// An argument this algorithm has no answer for (ADR-060).
     pub const NO_ANSWER: RaisedFault = RaisedFault(FaultKind::NoAnswer);
+    /// A `Map` subscripted with a key it does not hold (§4.7, ADR-164).
+    pub const MISSING_KEY: RaisedFault = RaisedFault(FaultKind::MissingKey);
 
     /// The raisable fault `kind` names, or `None` for [`FaultKind::None`] —
     /// which is the *absence* of a fault and cannot be raised.
@@ -444,6 +454,7 @@ impl std::fmt::Display for FaultKind {
             FaultKind::AssertFailed => write!(f, "assertion failed"),
             FaultKind::EmptyRange => write!(f, "empty range"),
             FaultKind::NoAnswer => write!(f, "an argument this algorithm has no answer for"),
+            FaultKind::MissingKey => write!(f, "missing key"),
         }
     }
 }
@@ -1117,8 +1128,9 @@ impl Runtime {
         }
     }
 
-    /// The message a `panic`/`assert` fault carried (§9.1), or `None` for a
-    /// fault kind that carries none. The host renders it beside the fault line.
+    /// The message a fault carried — `panic`'s value (§9.1), or the key a
+    /// `missing key` fault was about (ADR-164) — or `None` for a fault kind
+    /// that carries none. The host renders it beside the fault line.
     #[must_use]
     pub fn fault_message(&self) -> Option<&str> {
         self.fault_message.get()

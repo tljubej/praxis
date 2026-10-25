@@ -1088,7 +1088,7 @@ out(m["b"])
 ```
 
 ```text
-error: program faulted: index out of bounds
+error: program faulted: missing key: "b"
 
 Backtrace:
 #0   <entry>

@@ -196,3 +196,4 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-161: An updating store orders by the value's own type, and every place has one](./161-an-updating-store-orders-by-the-values-own-type.md)
 - [ADR-162: A keyed table hashes with fixed keys, so a lookup answers the same way on every run](./162-a-keyed-table-hashes-with-fixed-keys.md)
 - [ADR-163: A name under three characters has no near misses](./163-a-name-under-three-characters-has-no-near-misses.md)
+- [ADR-164: A missing map key is its own fault, and names the key](./164-a-missing-map-key-is-its-own-fault-and-names-the-key.md)

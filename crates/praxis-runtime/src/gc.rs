@@ -488,7 +488,7 @@ mod tests {
         );
         assert_eq!(
             crate::abi::RUNTIME_ABI_VERSION,
-            20,
+            21,
             "the offset above last moved at v19 and is 16 at this version; a \
              bump must re-confirm it here rather than orphan this test"
         );
