@@ -739,4 +739,5 @@ def main() -> None:
     print(f"wrote {HERE / 'REPORT.md'}")
 
 
-main()
+if __name__ == "__main__":
+    main()

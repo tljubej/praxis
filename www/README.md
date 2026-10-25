@@ -38,7 +38,7 @@ just build --release   # or pass --praxis to point at another binary
 python3 www/tools/capture.py
 ```
 
-That one command does four things:
+That one command does five things:
 
 - runs the demo programs and inlines their real diagnostics and fault reports
   into the `<script id="demo-data">` block, along with the debugger recording;
@@ -49,11 +49,31 @@ That one command does four things:
 - runs each one-liner under `tools/demos/parsers/` and generates the parser
   vocabulary list from them, checking that the constructor spelled on the page
   is the one the program reads;
-- counts the book's chapters and examples and fills in the `data-stat` spans.
+- counts the book's chapters and examples and fills in the `data-stat` spans;
+- renders the speed section from `benchmarks/results.json` — the table into
+  `<tbody data-bench="rows">`, and the figures above it and the fixed-cost
+  percentages below it into the `data-bench` spans — with `benchmarks/report.py`'s
+  order and time format, so the page and `REPORT.md` say the same thing about the
+  same sweep.
 
 **A program that stops working stops the build.** `capture.py` exits nonzero
 without writing the page, so a broken sample cannot ship. Adding a sample means
-adding the `.px`, its `.out`, and a `<pre data-snippet="name">` for it.
+adding the `.px`, its `.out`, and a `<pre data-snippet="name">` for it. The same
+goes for a sweep that falsifies a figure's label: the page says Praxis is faster
+than CPython and slower than Rust, and a sweep that says otherwise stops the
+build rather than printing a number under a label that contradicts it.
+
+**After a benchmark sweep, or any change that only moves a count**, run
+
+```sh
+python3 www/tools/capture.py --stats-only
+```
+
+which does the last three and records nothing — so the diff is the counts, and
+not a fresh debugger recording that changed for no reason. `cargo test` holds
+the page to the sweep (`book::the_sites_benchmark_figures_are_the_sweeps`), so a
+sweep that was not carried onto the page fails CI; the book's counts are not
+gated, because every new example would then have to touch the site.
 
 Review the diff the way you would review `just book-bless` — it is the same
 hazard, since a regression in the output would be recorded rather than caught.
@@ -103,6 +123,7 @@ adjusted, and no frame is edited.
 ```text
 index.html              the page (the site is this plus the book at book/)
 tools/capture.py        re-records, re-runs, re-counts, and inlines (start here)
+                        --stats-only: re-runs and re-counts, records nothing
 tools/record.py         pty driver
 tools/vt.py             VT emulator: raw stream -> row diffs
 tools/pack.py           attribute interning and the final blob

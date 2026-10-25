@@ -712,20 +712,21 @@ you read    fn foo(a: Int, b: Int)</pre>
   <div class="rule"><span class="rule-label">speed</span><i class="rule-line"></i><span class="rule-note">three implementations, byte-identical output</span></div>
 
   <h2>Fast enough that the puzzle is the slow part.</h2>
-  <p class="lead" style="max-width:74ch">Eight benchmarks, each written three times — in Praxis, in Rust
-  and in Python — with byte-identical output enforced. Wall clock, whole process, best of five.</p>
+  <p class="lead" style="max-width:74ch">Each of the suite's <span data-bench="count">eight</span> benchmarks
+  is written three times — in Praxis, in Rust and in Python — with byte-identical output enforced. Wall
+  clock, whole process, best of <span data-bench="reps">five</span>.</p>
 
   <div class="stats">
-    <div class="stat"><span class="n">5×</span><span class="l">faster than CPython 3.14, geomean</span></div>
-    <div class="stat"><span class="n">8 / 8</span><span class="l">benchmarks faster than Python</span></div>
-    <div class="stat"><span class="n">7×</span><span class="l">slower than Rust, geomean</span></div>
-    <div class="stat"><span class="n">1.09×</span><span class="l">CPython's peak resident set</span></div>
+    <div class="stat"><span class="n" data-bench="faster-than-python">5.7×</span><span class="l">faster than CPython <span data-bench="python">3.14</span>, geomean</span></div>
+    <div class="stat"><span class="n" data-bench="faster-count">8 / 8</span><span class="l">benchmarks faster than Python</span></div>
+    <div class="stat"><span class="n" data-bench="slower-than-rust">7×</span><span class="l">slower than Rust, geomean</span></div>
+    <div class="stat"><span class="n" data-bench="rss-vs-python">1.01×</span><span class="l">CPython's peak resident set, geomean</span></div>
   </div>
 
   <div class="scroll-x">
     <table class="bench">
       <thead><tr><th>benchmark</th><th>Rust</th><th>Python</th><th>Praxis</th><th>vs Rust</th><th>vs Python</th></tr></thead>
-      <tbody>
+      <tbody data-bench="rows">
         <tr><td>primes</td><td>67 ms</td><td>3.45 s</td><td class="px">225 ms</td><td>3×</td><td>0.1×</td></tr>
         <tr><td>mandelbrot</td><td>62 ms</td><td>2.49 s</td><td class="px">257 ms</td><td>4×</td><td>0.1×</td></tr>
         <tr><td>collatz</td><td>43 ms</td><td>2.68 s</td><td class="px">123 ms</td><td>3×</td><td>0.0×</td></tr>
@@ -740,7 +741,7 @@ you read    fn foo(a: Int, b: Int)</pre>
   </div>
   <p style="margin-top:1rem;font-size:.9rem">Read the last two columns as <em>how many times longer
   than</em>: below 1.0 means Praxis was faster. The JIT is not hiding in these numbers — the whole fixed
-  cost of <code>praxis run</code>, lexing through Cranelift codegen, is between 0.32% and 3.62% of each
+  cost of <code>praxis run</code>, lexing through Cranelift codegen, is between <span data-bench="floor-min">0.32%</span> and <span data-bench="floor-max">3.62%</span> of each
   measured run.</p>
 </section>
 

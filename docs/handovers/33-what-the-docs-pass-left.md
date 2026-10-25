@@ -839,6 +839,26 @@ unrelated change, because the recording changes every time). Add a
 `--stats-only` mode that runs `book_stats` and `check_snippets` and nothing else.
 It also runs `main()` at import, so nothing can reuse its functions; guard it.
 
+**Fixed**, all three, and the four figures above the table with them: they were
+typed too, and two were stale — `5×` faster than CPython where the sweep says
+5.7, and `1.09×` its peak resident set, ADR-129's figure, where this sweep says
+1.01. `capture.py`'s `bench_stats` computes every number in the speed section
+the way `report.py` does, with its `ORDER` and `fmt_time` (imported, so
+`report.py`'s `main()` is guarded too), and writes the table into
+`<tbody data-bench="rows">` and the figures, the Python version, the benchmark
+and repetition counts and the fixed-cost percentages into `data-bench` spans —
+the `data-stat` mechanism, now one `fill` helper for both. Two figures are
+claims as well as numbers (faster than CPython, slower than Rust), and a sweep
+that falsifies either stops the capture. `--stats-only` re-runs the snippets
+and re-counts the book and the sweep, and records nothing; `main()` is guarded.
+Run against the current sweep, the table came out byte-identical to the
+hand-written one. Gate: `book::the_sites_benchmark_figures_are_the_sweeps`
+recomputes every figure from `results.json` in Rust and compares the page, so a
+sweep nobody carried onto the page fails `cargo test`; it fails on the page as
+`f2ae255` left it (no markers), and on each stale figure put back. The book's
+counts are deliberately not gated — every new example would have to touch the
+site. `www/README.md` and `benchmarks/README.md` say when to run `--stats-only`.
+
 ## 37. `verify.sh` fails with a relative `PRAXIS`
 
 ```console

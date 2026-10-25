@@ -19,6 +19,11 @@ cargo build --release && python3 benchmarks/run.py && python3 benchmarks/report.
 from it, so the report can be regenerated without re-running the suite and
 every number in it is read rather than transcribed.
 
+The site's speed section is rendered from the same file. After a sweep,
+`python3 www/tools/capture.py --stats-only` carries it onto `www/index.html`;
+until then `cargo test` fails, because
+`book::the_sites_benchmark_figures_are_the_sweeps` holds the page to the sweep.
+
 ### The knobs
 
 `--pilot` runs every benchmark at a tiny size (correctness only, a few seconds
