@@ -43,6 +43,8 @@ use std::sync::Mutex;
 
 use bumpalo::Bump;
 
+use praxis_source::Span;
+
 use crate::ast::{AtomicKind, ParserAst, SkipPolicy, TemplatePart, WsPolicy};
 
 // ===========================================================================
@@ -271,6 +273,24 @@ pub struct ParserPlan {
     pub literals: &'static [&'static str],
     /// The root node index (entry point).
     pub root: u32,
+    /// The program-source span of each node's parser expression, by the same
+    /// index as `nodes`: what a parse failure names as the parser that failed
+    /// (§7.11's "parser span").
+    ///
+    /// The builder pushes a node and its span in one call, so a lowered plan
+    /// has one for every node. A plan assembled by hand — the runtime's own
+    /// tests build them — may leave this empty, and [`ParserPlan::span_of`]
+    /// then answers `None`.
+    pub spans: &'static [Span],
+}
+
+impl ParserPlan {
+    /// The program-source span of `node`'s parser expression, if the plan
+    /// carries one.
+    #[must_use]
+    pub fn span_of(&self, node: u32) -> Option<Span> {
+        self.spans.get(node as usize).copied()
+    }
 }
 
 impl std::fmt::Debug for ParserPlan {
@@ -293,6 +313,8 @@ impl std::fmt::Debug for ParserPlan {
 struct PlanBuilder<'a> {
     arena: &'a Bump,
     nodes: Vec<PlanNode>,
+    /// One per node, pushed with it by [`PlanBuilder::push_node`].
+    spans: Vec<Span>,
     template_parts: Vec<TemplatePartNode>,
     literals: Vec<&'static str>,
     order: &'a mut dyn FieldOrder,
@@ -303,6 +325,7 @@ impl<'a> PlanBuilder<'a> {
         PlanBuilder {
             arena,
             nodes: Vec::new(),
+            spans: Vec::new(),
             template_parts: Vec::new(),
             literals: Vec::new(),
             order,
@@ -322,10 +345,13 @@ impl<'a> PlanBuilder<'a> {
         self.alloc_slice(entries)
     }
 
-    /// Push a node and return its index.
-    fn push_node(&mut self, node: PlanNode) -> u32 {
+    /// Push a node with the source span of the parser expression it was
+    /// lowered from, and return its index. The one place either is pushed, so
+    /// the two stay index for index.
+    fn push_node(&mut self, node: PlanNode, span: Span) -> u32 {
         let idx = self.nodes.len() as u32;
         self.nodes.push(node);
+        self.spans.push(span);
         idx
     }
 
@@ -352,6 +378,7 @@ impl<'a> PlanBuilder<'a> {
         let PlanBuilder {
             arena,
             nodes,
+            spans,
             template_parts,
             literals,
             order: _,
@@ -361,6 +388,7 @@ impl<'a> PlanBuilder<'a> {
             template_parts: alloc_slice(arena, template_parts),
             literals: alloc_slice(arena, literals),
             root,
+            spans: alloc_slice(arena, spans),
         });
         // SAFETY: see `alloc_str`.
         unsafe { &*(plan as *const ParserPlan) }
@@ -613,6 +641,8 @@ pub unsafe fn retire_all_plans() {
 
 /// Lower one node, returning its index in the plan arena.
 fn lower_node(b: &mut PlanBuilder<'_>, ast: &ParserAst) -> u32 {
+    // Every node this lowers is `ast`'s own, so they all carry its span.
+    let span = ast.span();
     /// Lower the one child and wrap it — the entire body of every constructor
     /// whose plan node is `{ child }` and nothing else, and whose plan variant
     /// shares its name with the AST variant.
@@ -630,12 +660,12 @@ fn lower_node(b: &mut PlanBuilder<'_>, ast: &ParserAst) -> u32 {
     macro_rules! unary {
         ($node:ident, $child:expr_2021) => {{
             let c = lower_node(b, $child);
-            b.push_node(PlanNode::$node { child: c })
+            b.push_node(PlanNode::$node { child: c }, span)
         }};
     }
 
     match ast {
-        ParserAst::Atomic { kind, .. } => b.push_node(PlanNode::Atomic { kind: *kind }),
+        ParserAst::Atomic { kind, .. } => b.push_node(PlanNode::Atomic { kind: *kind }, span),
         ParserAst::Lines { child, .. } => unary!(Lines, child),
         ParserAst::Sections { child, .. } => unary!(Sections, child),
         ParserAst::SectionsNamed {
@@ -677,11 +707,14 @@ fn lower_node(b: &mut PlanBuilder<'_>, ast: &ParserAst) -> u32 {
             }
             let field_order = b.canonical_order(&names);
             let field_slice = b.alloc_slice(field_entries);
-            b.push_node(PlanNode::SectionsNamed {
-                fields: field_slice,
-                repeated_tail: tail_entry,
-                field_order,
-            })
+            b.push_node(
+                PlanNode::SectionsNamed {
+                    fields: field_slice,
+                    repeated_tail: tail_entry,
+                    field_order,
+                },
+                span,
+            )
         }
         ParserAst::Csv { child, .. } => unary!(Csv, child),
         ParserAst::Ws { child, .. } => unary!(Ws, child),
@@ -691,10 +724,13 @@ fn lower_node(b: &mut PlanBuilder<'_>, ast: &ParserAst) -> u32 {
             let sep_static: &'static str = b.alloc_str(separator.as_str());
             let sep_idx = b.intern_literal(sep_static);
             let c = lower_node(b, child);
-            b.push_node(PlanNode::Sep {
-                separator_index: sep_idx,
-                child: c,
-            })
+            b.push_node(
+                PlanNode::Sep {
+                    separator_index: sep_idx,
+                    child: c,
+                },
+                span,
+            )
         }
         ParserAst::Grid { child, .. } => unary!(Grid, child),
         ParserAst::Block { items, .. } => {
@@ -725,10 +761,13 @@ fn lower_node(b: &mut PlanBuilder<'_>, ast: &ParserAst) -> u32 {
                 })
                 .collect();
             let items_slice = b.alloc_slice(item_nodes);
-            b.push_node(PlanNode::Block {
-                items: items_slice,
-                field_order,
-            })
+            b.push_node(
+                PlanNode::Block {
+                    items: items_slice,
+                    field_order,
+                },
+                span,
+            )
         }
         ParserAst::Choice { cases, .. } => {
             let case_entries: Vec<(&'static str, u32)> = cases
@@ -740,33 +779,39 @@ fn lower_node(b: &mut PlanBuilder<'_>, ast: &ParserAst) -> u32 {
                 })
                 .collect();
             let cases_slice = b.alloc_slice(case_entries);
-            b.push_node(PlanNode::Choice { cases: cases_slice })
+            b.push_node(PlanNode::Choice { cases: cases_slice }, span)
         }
         ParserAst::Optional { child, .. } => unary!(Optional, child),
         ParserAst::Scan { child, .. } => unary!(Scan, child),
         ParserAst::OneOf { chars, .. } => {
             let chars_static = b.alloc_str(chars);
             let idx = b.intern_literal(chars_static);
-            b.push_node(PlanNode::OneOf { chars_index: idx })
+            b.push_node(PlanNode::OneOf { chars_index: idx }, span)
         }
         ParserAst::Characters { child, skip, .. } => {
             let c = lower_node(b, child);
-            b.push_node(PlanNode::Characters {
-                child: c,
-                skip: *skip,
-            })
+            b.push_node(
+                PlanNode::Characters {
+                    child: c,
+                    skip: *skip,
+                },
+                span,
+            )
         }
         ParserAst::Matrix { child, .. } => unary!(Matrix, child),
         ParserAst::GridRagged { child, fill, .. } => {
             let c = lower_node(b, child);
             let fill_static = b.alloc_str(fill);
             let fill_idx = b.intern_literal(fill_static);
-            b.push_node(PlanNode::GridRagged {
-                child: c,
-                fill_index: fill_idx,
-            })
+            b.push_node(
+                PlanNode::GridRagged {
+                    child: c,
+                    fill_index: fill_idx,
+                },
+                span,
+            )
         }
-        ParserAst::Template { parts, .. } => lower_template(b, parts),
+        ParserAst::Template { parts, .. } => lower_template(b, parts, span),
     }
 }
 
@@ -780,7 +825,7 @@ fn lower_node(b: &mut PlanBuilder<'_>, ast: &ParserAst) -> u32 {
 /// these same parts by the interpreter; this function does not decide it.
 /// `captures` is collected only for the field indices [`lower_template_parts`]
 /// assigns.
-fn lower_template(b: &mut PlanBuilder<'_>, parts: &[TemplatePart]) -> u32 {
+fn lower_template(b: &mut PlanBuilder<'_>, parts: &[TemplatePart], span: Span) -> u32 {
     // Capture positions, which is what assigns each capture its field index in
     // the resulting record or tuple.
     let captures: Vec<(usize, &TemplatePart)> = parts
@@ -798,10 +843,13 @@ fn lower_template(b: &mut PlanBuilder<'_>, parts: &[TemplatePart]) -> u32 {
         b.canonical_order(&names)
     };
     let part_indices = lower_template_parts(b, parts, &captures);
-    b.push_node(PlanNode::Template {
-        parts: part_indices,
-        field_order,
-    })
+    b.push_node(
+        PlanNode::Template {
+            parts: part_indices,
+            field_order,
+        },
+        span,
+    )
 }
 
 /// The field names a *template* parser contributes to a record, in source
@@ -888,6 +936,33 @@ mod tests {
                 kind: AtomicKind::Int
             }
         ));
+    }
+
+    /// **Handover 33 item 15.** Every node carries the span of the parser
+    /// expression it was lowered from, index for index — which is what a parse
+    /// failure names as the parser that broke.
+    #[test]
+    fn every_node_carries_its_parser_expressions_span() {
+        // `lines(csv(int))`, as it would sit at the start of a file.
+        let ast = ParserAst::Lines {
+            child: Box::new(ParserAst::Csv {
+                child: Box::new(ParserAst::Atomic {
+                    kind: AtomicKind::Int,
+                    span: Span::new(10, 13),
+                }),
+                span: Span::new(6, 14),
+            }),
+            span: Span::new(0, 15),
+        };
+        let compiled = lower_to_plan(&ast, &mut SourceOrder);
+        let plan = compiled.plan();
+        assert_eq!(plan.spans.len(), plan.nodes.len(), "one span per node");
+        assert!(matches!(plan.nodes[0], PlanNode::Atomic { .. }));
+        assert_eq!(plan.span_of(0), Some(Span::new(10, 13)));
+        assert!(matches!(plan.nodes[1], PlanNode::Csv { .. }));
+        assert_eq!(plan.span_of(1), Some(Span::new(6, 14)));
+        assert_eq!(plan.span_of(plan.root), Some(Span::new(0, 15)));
+        assert_eq!(plan.span_of(9), None, "no node, no span");
     }
 
     #[test]

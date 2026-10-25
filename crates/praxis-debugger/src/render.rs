@@ -528,19 +528,28 @@ pub fn render_parser_context<W: Write>(
         return Ok(());
     };
     writeln!(out, "expected: {}", fail.expected)?;
-    if let Some((pstart, pend)) = fail.parser_span {
-        let (ps, pe) = (pstart as usize, pend as usize);
-        if ps < source_text.len() && pe <= source_text.len() && ps <= pe {
-            writeln!(out, "parser expression (source {pstart}..{pend}):")?;
-            writeln!(out, "  {}", &source_text[ps..pe])?;
-        } else {
-            writeln!(
-                out,
-                "parser expression span: {pstart}..{pend} (outside source)"
-            )?;
-        }
-    } else {
+    let Some((pstart, pend)) = fail.parser_span else {
         writeln!(out, "parser expression: <unknown parser>")?;
+        return Ok(());
+    };
+    let Some(text) = source_text.get(pstart as usize..pend as usize) else {
+        writeln!(
+            out,
+            "parser expression span: {pstart}..{pend} (outside source)"
+        )?;
+        return Ok(());
+    };
+    // The line is what tells two `read`s apart; a byte offset into the program
+    // is not something a reader can find.
+    let line = source_text[..pstart as usize].matches('\n').count() + 1;
+    let last = line + text.matches('\n').count();
+    if line == last {
+        writeln!(out, "parser expression (line {line}): {text}")?;
+    } else {
+        writeln!(out, "parser expression (lines {line}-{last}):")?;
+        for part in text.lines() {
+            writeln!(out, "  {part}")?;
+        }
     }
     Ok(())
 }
@@ -1156,8 +1165,34 @@ mod tests {
         let mut out = Vec::new();
         render_parser_context(&mut out, Some(&detail), "read int").unwrap();
         let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("expected: int"), "expected shown: {text}");
-        assert!(text.contains("int"), "parser expression shown: {text}");
+        assert_eq!(text, "expected: int\nparser expression (line 1): int\n");
+    }
+
+    /// **Handover 33 item 15.** The expression is named by its text and its
+    /// line, which is what tells two `read`s apart — and one written across
+    /// lines is shown across them.
+    #[test]
+    fn parser_context_names_the_line_of_the_failing_expression() {
+        use praxis_runtime::ParseFail;
+        let source = "var a = read lines(int)\nvar b = read lines(\n    csv(int),\n)\n";
+        let render = |span: (u32, u32)| {
+            let mut detail = ParseDetail::new();
+            detail.consider(ParseFail::at(0, 0, "int").with_parser_span(Some(span)), b"");
+            let mut out = Vec::new();
+            render_parser_context(&mut out, Some(&detail), source).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let second = source.find("csv(int)").unwrap() as u32;
+        assert_eq!(
+            render((second, second + 8)),
+            "expected: int\nparser expression (line 3): csv(int)\n"
+        );
+        let open = source.rfind("lines(").unwrap() as u32;
+        assert_eq!(
+            render((open, source.len() as u32 - 1)),
+            "expected: int\nparser expression (lines 2-4):\n  lines(\n      csv(int),\n  )\n"
+        );
+        assert!(render((90, 95)).contains("outside source"));
     }
 
     #[test]

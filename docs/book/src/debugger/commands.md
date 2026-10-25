@@ -375,8 +375,9 @@ Show the input around the point an input parser stopped. It answers for an
 
 ## `parser`
 
-Show what the parser wanted at that point. Same rule: it answers for a parse
-fault and otherwise prints `(no parser context — not a parse failure)`.
+Show what the parser wanted at that point, and which parser expression wanted
+it. Same rule: it answers for a parse fault and otherwise prints
+`(no parser context — not a parse failure)`.
 
 Both against the parse-fault program from [the fault model](faults.md):
 
@@ -392,15 +393,15 @@ input at offset 12..12:
   ada 36⏎alan oops⏎
 Praxis crash> parser
 expected: int
-parser expression: <unknown parser>
+parser expression (line 1): int
 Praxis crash> quit
 ```
 
-`parser expression: <unknown parser>` is what you get for every parse failure:
-the failing parser's source span is not threaded through to the runtime, so
-there is no expression text to print in its place. What the command gives you is
-the `expected` description. [Inspecting the input parser](parser.md) goes into
-the detail.
+`parser` prints what the failing parser expected and which parser expression it
+was: its source text and the line it is on — the innermost one whose own rule
+broke, here the `int` inside the template. In a program with several `read`s it
+is what says which one failed. [Inspecting the input parser](parser.md) goes
+into the detail.
 
 ## `restart`
 

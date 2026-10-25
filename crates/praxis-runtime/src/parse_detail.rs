@@ -42,8 +42,10 @@ pub struct ParseFail {
     /// name the thing that came up short.
     pub expected: String,
     /// The source span of the failing parser expression (byte offsets into the
-    /// program source). `None` when no span was threaded (an internal-only
-    /// plan node); the renderer falls back to `<unknown parser>`.
+    /// program source): the innermost plan node whose own rule broke, written by
+    /// the interpreter's `walk` as the failure comes back through it. `None`
+    /// only for a plan that carries no spans — one assembled by hand in a test —
+    /// and the renderer then falls back to `<unknown parser>`.
     pub parser_span: Option<(u32, u32)>,
     /// The best-effort partial root value built before the failure (the deepest
     /// successfully-assembled sub-value), or `None` when no partial value was

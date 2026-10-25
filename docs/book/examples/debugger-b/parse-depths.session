@@ -16,5 +16,5 @@ Entered crash debugger. 1 frame(s). Type `help` for commands.
 Praxis crash> input at offset 49..51:
   06⏎107⏎108⏎109⏎110⏎111⏎1O2⏎113⏎114⏎115⏎116⏎117⏎1
 Praxis crash> expected: the rest of the line
-parser expression: <unknown parser>
+parser expression (line 2): lines(int)
 Praxis crash> 

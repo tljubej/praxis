@@ -20,6 +20,6 @@ Praxis crash> #0   shipping
 Praxis crash> input at offset 4..4:
   1⏎2⏎three⏎4⏎
 Praxis crash> expected: int
-parser expression: <unknown parser>
+parser expression (line 3): int
 Praxis crash> 25
 Praxis crash> 

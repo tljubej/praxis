@@ -16,5 +16,5 @@ Entered crash debugger. 1 frame(s). Type `help` for commands.
 Praxis crash> input at offset 12..12:
   ada 36⏎alan oops⏎
 Praxis crash> expected: int
-parser expression: <unknown parser>
+parser expression (line 1): int
 Praxis crash> 

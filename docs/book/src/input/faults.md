@@ -347,7 +347,7 @@ input at offset 4..4:
   1⏎2⏎three⏎4⏎
 Praxis crash> parser
 expected: int
-parser expression: <unknown parser>
+parser expression (line 3): int
 Praxis crash> p limit
 25
 Praxis crash> quit
@@ -358,10 +358,10 @@ waiting on is what failed. Everything bound *before* the `read` is live and
 readable — `p limit` answers `25` — which is often enough to tell whether the
 parser is wrong or the input is.
 
-`parser expression: <unknown parser>` is not a defect in your program. A parse
-fault carries what the failing parser expected, not the source text of the
-parser that raised it, so `parser` answers with the expectation and reports the
-expression itself as unknown. The full command list is in [inspecting the input
+`parser` names the parser expression that failed — the innermost one whose own
+rule broke, here the `int` in `lines(int)` on line 3 — beside what it expected.
+With several `read`s in a program, that line is what says which one it was. The
+full command list is in [inspecting the input
 parser](../debugger/parser.md).
 
 ## Compile-time errors

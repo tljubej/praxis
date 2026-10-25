@@ -689,6 +689,30 @@ two `read`s where the second fails, asserting `parser` names it; update
 [input/faults.md](../book/src/input/faults.md), which both quote the current
 line.
 
+**Fixed** as proposed. `ParserPlan` gained `spans`, one per node by the same
+index, and `PlanBuilder::push_node` takes a node and its AST span together, so
+a lowered plan cannot have one without the other; a plan built by hand (the
+runtime's tests) may leave it empty, and `span_of` answers `None`. The runtime's
+`walk` is now a wrapper around the old dispatch (`walk_node`) that writes the
+node's span onto a failure coming back through it *if it has none*, so the name
+is the innermost node whose own rule broke and no enclosing node renames it:
+`int` when a token is not a number, `lines(int)` when a line has text left over,
+the template when a literal between captures is missing — the choice and
+deepest-failure rules are untouched, since they pick among failures that are
+already named. `parser` prints the expression's text and its line —
+`parser expression (line 4): lines(int)` — and a multi-line expression across
+its lines; `<unknown parser>` is left only for a span-less plan. Gates:
+`plan::tests::every_node_carries_its_parser_expressions_span`, the runtime's
+`a_failure_names_the_parser_expression_whose_rule_broke` (both cases, and
+`None` for a span-less plan), the renderer's
+`parser_context_names_the_line_of_the_failing_expression`, and the new
+`debugger-b/parse-which-read` — two `read`s of one input, the second failing,
+and `parser` naming line 4. Blessed `debugger-a/parse-cmd`,
+`debugger-b/parse-{depths,points,sections}` and `input-b/f-debugger`: each diff
+is the one `parser expression` line. parser.md (the paragraph that explained
+`<unknown parser>` away is the two-`read` example now, and "three limits" are
+two), commands.md and input/faults.md say what `parser` names.
+
 ## 16. A `var` that a closure captures and writes is missing from `locals`
 
 ```praxis

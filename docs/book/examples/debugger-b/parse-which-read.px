@@ -1,0 +1,5 @@
+// Two reads of the same input: every line as text, then every line as a
+// number. Only the second can fail, and `parser` says which one did.
+var labels = read lines(rest)
+var depths = read lines(int)
+out(labels.len() + depths.len())

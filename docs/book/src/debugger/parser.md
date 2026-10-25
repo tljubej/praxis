@@ -51,19 +51,41 @@ input at offset 10..11:
   12,7⏎5,3⏎9;1⏎4,4⏎
 Praxis crash> parser
 expected: literal ","
-parser expression: <unknown parser>
+parser expression (line 2): `{x:int},{y:int}`
 Praxis crash> bt
 #0   <entry>
   (frame 0 selected)
 Praxis crash> quit
 ```
 
-`parser expression: <unknown parser>` is what that command prints for every
-parse failure. The input-parser interpreter does not carry a parser expression's
-source span into the failure, so there is no source text to name there. What
-`parser` actually gives you is the `expected` description, which is the same one
-the fault line printed. Treat it as a shorthand, not as a second source of
-information.
+`parser` adds the one thing the fault line does not say: **which parser
+expression failed**, as its source text and the line it is on. It is the
+innermost one whose own rule broke — the template here, because the literal `,`
+between its captures is what was missing. A bare `int` names itself when a token
+is not a number, and `lines(int)` names itself when a line has text left over
+after its number, as in the next example.
+
+With one `read` that is confirmation. With several it is the answer: two
+`read`s of the same input fail with the same kind of fault, and only `parser`
+says which one it was.
+
+```praxis
+// Two reads of the same input: every line as text, then every line as a
+// number. Only the second can fail, and `parser` says which one did.
+var labels = read lines(rest)
+var depths = read lines(int)
+out(labels.len() + depths.len())
+```
+
+```text
+Praxis crash> parser
+expected: the rest of the line
+parser expression (line 4): lines(int)
+Praxis crash> input
+input at offset 9..11:
+  199⏎200⏎2O8⏎210⏎
+Praxis crash> quit
+```
 
 ## Walking it back to the byte
 
@@ -86,7 +108,7 @@ input at offset 49..51:
   06⏎107⏎108⏎109⏎110⏎111⏎1O2⏎113⏎114⏎115⏎116⏎117⏎1
 Praxis crash> parser
 expected: the rest of the line
-parser expression: <unknown parser>
+parser expression (line 2): lines(int)
 Praxis crash> quit
 ```
 
@@ -164,7 +186,7 @@ input at offset 17..17:
   1,2,3⏎4,5,6⏎⏎7,8,x⏎
 Praxis crash> parser
 expected: int
-parser expression: <unknown parser>
+parser expression (line 2): int
 Praxis crash> quit
 ```
 
@@ -217,7 +239,7 @@ debugger — `bt`, `locals`, [`p`](expressions.md) — is where you go next.
 
 ## What the fault does not tell you
 
-Three limits, stated plainly so you do not go looking.
+Two limits, stated plainly so you do not go looking.
 
 There is no partial value. A parse either produces its whole result or produces
 nothing, so the binding is `<uninit>` and there is no half-built structure
@@ -225,7 +247,3 @@ behind it. You cannot ask for the two lines that did parse.
 
 There is no caret. The compiler underlines a span in your source; `input`
 prints an offset and a preview, and you locate the column yourself.
-
-And there is no parser span, as above — `parser expression: <unknown parser>`,
-every time. For a program with one `read` this costs nothing. For a program with
-several, the `expected` description is what tells them apart.

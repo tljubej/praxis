@@ -346,6 +346,31 @@ unsafe fn walk(
     node: u32,
     region: ByteRegion,
 ) -> WalkResult {
+    // A failure names the parser expression that produced it (§7.11's parser
+    // span): the first `walk` it returns through is the node whose own code
+    // made it, and that one's span is written; every enclosing node finds it
+    // already named and leaves it alone.
+    // SAFETY: the caller's obligations are `walk_node`'s.
+    unsafe { walk_node(ctx, i, plan, node, region) }.map_err(|fail| match fail.parser_span {
+        Some(_) => fail,
+        None => fail.with_parser_span(
+            plan.span_of(node)
+                .map(|s| (s.start().to_u32(), s.end().to_u32())),
+        ),
+    })
+}
+
+/// [`walk`]'s dispatch, before the failure is named.
+///
+/// # Safety
+/// `ctx` must be live and wired.
+unsafe fn walk_node(
+    ctx: *mut RuntimeContext,
+    i: &Input<'_>,
+    plan: &ParserPlan,
+    node: u32,
+    region: ByteRegion,
+) -> WalkResult {
     let rt = Rt { ctx };
     let node = &plan.nodes[node as usize];
     match node {
@@ -2497,6 +2522,7 @@ mod tests {
             template_parts: &[],
             literals: &[],
             root,
+            spans: &[],
         }
     }
 
@@ -2890,6 +2916,7 @@ mod tests {
             template_parts: &[],
             literals,
             root: 0,
+            spans: &[],
         };
 
         let before = rt.heap().stats().live_count;
@@ -3025,6 +3052,63 @@ mod tests {
             Some(2),
             "byte 2 is where the case that got furthest actually broke"
         );
+    }
+
+    /// **Handover 33 item 15.** A failure names the parser expression whose own
+    /// rule broke — the innermost node it came back through — and no enclosing
+    /// node renames it.
+    ///
+    /// `lines(int)` over `"1\nx\n"` fails in `int` (no digits at `x`), so it
+    /// names `int`'s span. Over `"1x\n"` the `int` reads `1` and succeeds, and it
+    /// is `lines`' rule — a line is consumed whole — that breaks, so it names the
+    /// `lines(int)` span. Before the plan carried spans, both were `None`, and
+    /// the debugger printed `<unknown parser>` for every parse fault.
+    #[test]
+    fn a_failure_names_the_parser_expression_whose_rule_broke() {
+        use praxis_source::Span;
+        // `read lines(int)`: `int` is bytes 11..14, `lines(int)` bytes 5..15.
+        let spans: &'static [Span] =
+            Box::leak(vec![Span::new(11, 14), Span::new(5, 15)].into_boxed_slice());
+        let plan = ParserPlan {
+            spans,
+            ..test_plan(
+                vec![
+                    PlanNode::Atomic {
+                        kind: AtomicKind::Int,
+                    },
+                    PlanNode::Lines { child: 0 },
+                ],
+                1,
+            )
+        };
+        let mut rt = crate::Runtime::new();
+        for (text, expected, span) in [
+            ("1\nx\n", "int", (11, 14)),
+            ("1x\n", "the rest of the line", (5, 15)),
+        ] {
+            let input = rt.alloc_text(text);
+            let mut ctx = rt.context();
+            ctx.input_source = input;
+            let fail = unsafe { run_root(&mut ctx, &plan, input) }.expect_err(text);
+            assert_eq!(fail.expected, expected, "{text:?}");
+            assert_eq!(fail.parser_span, Some(span), "{text:?}");
+        }
+
+        // A plan built without spans names nothing, rather than a wrong node.
+        let bare = test_plan(
+            vec![
+                PlanNode::Atomic {
+                    kind: AtomicKind::Int,
+                },
+                PlanNode::Lines { child: 0 },
+            ],
+            1,
+        );
+        let input = rt.alloc_text("x\n");
+        let mut ctx = rt.context();
+        ctx.input_source = input;
+        let fail = unsafe { run_root(&mut ctx, &bare, input) }.expect_err("x is not an int");
+        assert_eq!(fail.parser_span, None);
     }
 
     /// A ragged row's fault names *the row that broke it*, in both constructors
@@ -3292,6 +3376,7 @@ mod tests {
             template_parts: &[],
             literals,
             root: 1,
+            spans: &[],
         };
 
         let result = unsafe { run_root(&mut ctx, &plan, input) }.expect("scan never fails");
@@ -3368,6 +3453,7 @@ mod tests {
             template_parts: &[],
             literals: &[],
             root: 1,
+            spans: &[],
         };
 
         assert_eq!(
@@ -3424,6 +3510,7 @@ mod tests {
             template_parts: &[],
             literals: &[],
             root: 2,
+            spans: &[],
         };
 
         assert_eq!(
