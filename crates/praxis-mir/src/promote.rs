@@ -44,10 +44,7 @@
 //!   from another loop variable resolves to its class instead of collapsing. That
 //!   is the shape this pass exists for; a pessimistic analysis would find nothing.
 //!
-//! # Why `Byte` and `Char` are not promoted
-//!
-//! `Byte` has no descriptor at all ([`ScalarKind::BYTE_HAS_NO_WRAPPER`]), so
-//! [`DescriptorClass::of_scalar`] answers `None` and there is nothing to prove.
+//! # Why `Char` is not promoted
 //!
 //! `Char` is excluded by a gate rather than by name, and the gate is the one
 //! [`crate::forward`] draws in the same place: **no definition of a promoted slot

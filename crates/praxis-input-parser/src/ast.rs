@@ -30,11 +30,14 @@ pub enum AtomicKind {
     UInt,
     /// Decimal floating-point number → `Float`.
     Float,
-    /// A decimal integer in `0..=255` → `Byte`.
+    /// A decimal integer in `0..=255` → `Int`, as `uint` is (ADR-166).
     ///
     /// A decimal integer and not a raw input byte: a raw byte cannot be
     /// re-sliced as `Text` without breaking the UTF-8 invariant every
-    /// source-slice `Text` relies on.
+    /// source-slice `Text` relies on. The range is the *parse rule* — `256`
+    /// and `-1` are misses — and the value is an ordinary `Int`: a `Byte` type
+    /// existed once and could be printed, compared and stored, but not named,
+    /// converted or added, so it was retired rather than finished.
     Byte,
     /// One Unicode scalar value → `Char`.
     Char,

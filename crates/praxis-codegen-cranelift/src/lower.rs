@@ -2229,12 +2229,11 @@ fn lower_inst<M: Module>(
                         imports,
                     )?;
                 }
-                ScalarKind::Char | ScalarKind::Float | ScalarKind::Byte => {
+                ScalarKind::Char | ScalarKind::Float => {
                     // A scalar payload re-boxed: Char → praxis_alloc_char, Float
                     // → praxis_alloc_float. The mapping is
                     // `ScalarKind::alloc_symbol`, for `ExtractScalar`'s reason
-                    // above — and it is what refuses `Byte`, which is reserved
-                    // and unwired, rather than this match deciding it.
+                    // above.
                     let result = call_symbol(
                         builder,
                         ctx_val,
@@ -3031,8 +3030,7 @@ fn emit_prove_int_payload(
     on_ok: Block,
     on_fail: Block,
 ) -> Value {
-    let (int_id, int_align, _) = inline_scalar_load_of(praxis_mir::ScalarKind::Int)
-        .expect("`Int` has an inline payload form; `emit_scalar_load` reads the same row");
+    let (int_id, int_align, _) = inline_scalar_load_of(praxis_mir::ScalarKind::Int);
 
     let is_int = prove_descriptor(builder, ctx_val, obj, int_id);
     builder.ins().brif(is_int, on_ok, &[], on_fail, &[]);
@@ -3971,8 +3969,9 @@ enum ScalarLoad {
     BoolByte,
 }
 
-/// The built-in id, payload alignment and load width for a scalar kind whose
-/// payload generated code may read inline — or `None` for one it may not.
+/// The built-in id, payload alignment and load width for a scalar kind's
+/// payload, which generated code reads inline. Total: every kind has an inline
+/// form (the reserved `Byte`, which had none, was retired by ADR-166).
 ///
 /// A new [`praxis_mir::ScalarKind`] variant fails to compile here, which is the
 /// point: this is the second statement of a mapping whose first is
@@ -3989,11 +3988,11 @@ enum ScalarLoad {
 /// prologue has already touched.
 fn inline_scalar_load_of(
     scalar: praxis_mir::ScalarKind,
-) -> Option<(praxis_runtime::descriptor::BuiltinTypeId, usize, ScalarLoad)> {
+) -> (praxis_runtime::descriptor::BuiltinTypeId, usize, ScalarLoad) {
     use praxis_mir::ScalarKind;
     use praxis_runtime::descriptor::BuiltinTypeId;
     use praxis_runtime::scalars;
-    Some(match scalar {
+    match scalar {
         ScalarKind::Int => (
             BuiltinTypeId::Int,
             core::mem::align_of::<scalars::IntPayload>(),
@@ -4014,14 +4013,7 @@ fn inline_scalar_load_of(
             core::mem::align_of::<scalars::FloatPayload>(),
             ScalarLoad::Word,
         ),
-        // `Byte` is reserved and unwired, and it has no wrapper to inline: its
-        // `load_symbol()` and `alloc_symbol()` both refuse rather than answering
-        // `IntLoad`/`AllocInt`, which would be an eight-byte read of a one-byte
-        // payload. Returning `None` here is the same refusal one layer up, and
-        // an inline form could not be right anyway: the descriptor check would
-        // prove `INT` of a value that is not one.
-        ScalarKind::Byte => return None,
-    })
+    }
 }
 
 /// Read a scalar payload out of `src_val` into `dst`: an inline load guarded by
@@ -4074,11 +4066,7 @@ fn emit_scalar_load<M: Module>(
     imports: &mut HashMap<RuntimeSymbol, FuncRef>,
 ) -> Result<()> {
     let sym = scalar.load_symbol();
-    let Some((builtin, payload_align, load)) = inline_scalar_load_of(scalar) else {
-        let result = call_symbol(builder, ctx_val, &[src_val], sym, module, imports)?;
-        builder.def_var(dst, result);
-        return Ok(());
-    };
+    let (builtin, payload_align, load) = inline_scalar_load_of(scalar);
 
     // `MemFlags::trusted()` is `notrap + aligned`, which is what the prologue's
     // context reads use and all this needs: the header is live and its fields
@@ -4889,7 +4877,6 @@ const fn debug_slot_kind_of(kind: ScalarKind) -> DebugSlotKind {
         ScalarKind::Bool => DebugSlotKind::Bool,
         ScalarKind::Float => DebugSlotKind::Float,
         ScalarKind::Char => DebugSlotKind::Char,
-        ScalarKind::Byte => DebugSlotKind::Byte,
     }
 }
 
@@ -5564,7 +5551,7 @@ mod tests {
                 let src = b.ins().iconst(GC, 0x1000);
                 emit_scalar_load(b, ctx, src, dst, kind, m, &mut HashMap::new())
             });
-            let (builtin, _, _) = inline_scalar_load_of(kind).expect("a wired scalar");
+            let (builtin, _, _) = inline_scalar_load_of(kind);
             let slot = format!("v0+{}", RuntimeContext::descriptor_offset(builtin));
             assert!(
                 entry.split_whitespace().any(|t| t == slot),
@@ -5590,8 +5577,8 @@ mod tests {
 
         // And the four slots are four different slots, so no two kinds can be
         // proved by the same load. `Bool`, `Int`, `Char`, `Float` are ids 1, 2,
-        // 4 and 5 (`Byte` sits between and has no inline form), which is the
-        // registry's order and not a list this file keeps.
+        // 3 and 4, which is the registry's order and not a list this file
+        // keeps.
         let mut offsets: Vec<usize> = [
             BuiltinTypeId::Int,
             BuiltinTypeId::Bool,
@@ -5604,30 +5591,6 @@ mod tests {
         offsets.sort_unstable();
         offsets.dedup();
         assert_eq!(offsets.len(), 4, "each wired scalar has its own slot");
-    }
-
-    /// `ScalarKind::Byte` has no inline form, and that is not an oversight.
-    #[test]
-    fn a_reserved_byte_scalar_keeps_its_call() {
-        assert!(
-            inline_scalar_load_of(praxis_mir::ScalarKind::Byte).is_none(),
-            "`Byte` has no wrapper to inline — `load_symbol()` refuses rather \
-             than answering `IntLoad`, which would be an eight-byte read of a \
-             one-byte payload. This arm must return `None` before that refusal \
-             is reached, and inlining anything here would be REP-37 by \
-             construction."
-        );
-        for wired in [
-            praxis_mir::ScalarKind::Int,
-            praxis_mir::ScalarKind::Bool,
-            praxis_mir::ScalarKind::Char,
-            praxis_mir::ScalarKind::Float,
-        ] {
-            assert!(
-                inline_scalar_load_of(wired).is_some(),
-                "{wired:?} is wired and must have an inline form"
-            );
-        }
     }
 
     /// The inline check proves **exactly** what the wrapper would prove.
@@ -5657,8 +5620,7 @@ mod tests {
             (ScalarKind::Char, scalars::CHAR_PAYLOAD.descriptor()),
             (ScalarKind::Float, scalars::FLOAT_PAYLOAD.descriptor()),
         ] {
-            let (builtin, align, _) =
-                inline_scalar_load_of(kind).expect("a wired scalar has an inline form");
+            let (builtin, align, _) = inline_scalar_load_of(kind);
             let inline_descriptor = builtin.descriptor();
             assert!(
                 core::ptr::eq(inline_descriptor, handle_descriptor),
@@ -6410,9 +6372,7 @@ mod tests {
         // The block that reads the `Int` payload, found by its displacement as
         // a whole address token — a substring match would let `"+168"` satisfy
         // `"+16"`.
-        let int_align = inline_scalar_load_of(praxis_mir::ScalarKind::Int)
-            .expect("`Int` has an inline payload form")
-            .1;
+        let int_align = inline_scalar_load_of(praxis_mir::ScalarKind::Int).1;
         let payload_disp = format!(
             "+{}",
             praxis_runtime::GcHeader::payload_offset_for(int_align)

@@ -599,3 +599,37 @@ fn an_operator_beginning_a_line_after_a_block_is_a_warning_that_does_not_stop_th
         "{stderr}"
     );
 }
+
+/// **Handover 33 item 11, ADR-166.** The `byte` atomic reads an `Int`, as
+/// `uint` does: its `0..=255` is the parse rule, not a type. So a `byte` can be
+/// annotated `Int`, added to, summed and compared with an `Int` — every one of
+/// which was a type error while it produced a `Byte`, a type a program could
+/// print, compare and store and do nothing else with — and `256` is still not
+/// one.
+#[test]
+fn a_byte_is_an_int_whose_range_is_the_parse_rule() {
+    let src = "var b: Int = parse(\"200\", byte)\nout(b + 56)\nvar bs = parse(\"1,2,255\", \
+               csv(byte))\nout(bs.sum())\nout(bs.max() == 255)\n";
+    let (code, stderr) = check_source("byte_is_int.px", src);
+    assert_eq!((code, stderr.as_str()), (0, ""), "a `byte` is an `Int`");
+    let out = Command::new(bin_path())
+        .args(["run", "--color", "never", "--debug", "never"])
+        .arg(scratch_dir().join("byte_is_int.px"))
+        .output()
+        .expect("failed to run praxis");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "256\n258\ntrue\n");
+
+    let (code, _) = check_source("byte_out_of_range.px", "out(parse(\"256\", byte))\n");
+    assert_eq!(
+        code, 0,
+        "out of range is the input's problem, not the program's"
+    );
+    let out = Command::new(bin_path())
+        .args(["run", "--color", "never", "--debug", "never"])
+        .arg(scratch_dir().join("byte_out_of_range.px"))
+        .output()
+        .expect("failed to run praxis");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("expected byte"), "{stderr}");
+}

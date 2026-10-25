@@ -2153,10 +2153,6 @@ fn compare_kind(b: &Builder<'_>, ty: praxis_typeck::Type) -> CompareVia {
         TypeData::Scalar(ScalarType::Bool) => CompareVia::Scalar(ScalarKind::Bool),
         TypeData::Scalar(ScalarType::Char) => CompareVia::Scalar(ScalarKind::Char),
         TypeData::Scalar(ScalarType::Int | ScalarType::UInt) => CompareVia::Scalar(ScalarKind::Int),
-        // `Byte` has no `praxis_byte_load`; the scalar channel would read it as
-        // an `Int`, eight bytes from a one-byte payload. The descriptor reads
-        // it at its own width.
-        TypeData::Scalar(ScalarType::Byte) => CompareVia::Descriptor,
         _ => CompareVia::Descriptor,
     }
 }

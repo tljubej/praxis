@@ -208,12 +208,10 @@ fn synth_inner(
 /// may answer — is not nameable here at all. See [`AtomicClass::of`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtomicClass {
-    /// `int`, `uint`, `digit`.
+    /// `int`, `uint`, `digit`, `byte`.
     Int,
     /// `float`.
     Float,
-    /// `byte`.
-    Byte,
     /// `char`.
     Char,
     /// `word`, `identifier`, `text`, `rest`.
@@ -230,11 +228,15 @@ impl AtomicClass {
     /// capture as `UInt` would make every program containing one fail to
     /// compile under D9. The non-negativity is the *parse rule*, in
     /// `walk_atomic`.
+    ///
+    /// `byte` is `Int` for the same reason and with the same kind of rule: its
+    /// `0..=255` is what it accepts, not what it produces (ADR-166).
     pub fn of(kind: AtomicKind) -> AtomicClass {
         match kind {
-            AtomicKind::Int | AtomicKind::UInt | AtomicKind::Digit => AtomicClass::Int,
+            AtomicKind::Int | AtomicKind::UInt | AtomicKind::Digit | AtomicKind::Byte => {
+                AtomicClass::Int
+            }
             AtomicKind::Float => AtomicClass::Float,
-            AtomicKind::Byte => AtomicClass::Byte,
             AtomicKind::Char => AtomicClass::Char,
             AtomicKind::Word | AtomicKind::Identifier | AtomicKind::Text | AtomicKind::Rest => {
                 AtomicClass::Text
@@ -249,7 +251,6 @@ fn atomic_type(kind: AtomicKind, db: &mut TypeDb) -> Type {
     match AtomicClass::of(kind) {
         AtomicClass::Int => db.int(),
         AtomicClass::Float => db.float(),
-        AtomicClass::Byte => db.scalar(praxis_typeck::ScalarType::Byte),
         AtomicClass::Char => db.char(),
         AtomicClass::Text => db.text(),
     }
@@ -361,9 +362,10 @@ mod tests {
         for kind in AtomicKind::ALL {
             let t = synthesize(&atom(*kind), &mut db).expect("an atomic synthesizes");
             let expected = match kind {
-                AtomicKind::Int | AtomicKind::UInt | AtomicKind::Digit => ScalarType::Int,
+                AtomicKind::Int | AtomicKind::UInt | AtomicKind::Digit | AtomicKind::Byte => {
+                    ScalarType::Int
+                }
                 AtomicKind::Float => ScalarType::Float,
-                AtomicKind::Byte => ScalarType::Byte,
                 AtomicKind::Char => ScalarType::Char,
                 AtomicKind::Word | AtomicKind::Identifier | AtomicKind::Text | AtomicKind::Rest => {
                     ScalarType::Text

@@ -665,10 +665,7 @@ fn check_fault_observed(
 /// **`None` is not an error, in either position.** An absence of proof about the
 /// source is the honest answer for a parameter, a capture, and every value the
 /// runtime minted; a "proof required" rule would refuse `primes`, whose
-/// `is_prime(n)` extracts twice from a parameter. And
-/// [`DescriptorClass::of_scalar`] is `None` only for [`ScalarKind::Byte`], which
-/// has no descriptor at all ([`ScalarKind::BYTE_HAS_NO_WRAPPER`]) and therefore
-/// contradicts nothing.
+/// `is_prime(n)` extracts twice from a parameter.
 #[cfg(not(feature = "unproved-extract-scalar"))]
 fn check_proved_descriptor(
     f: &Function,
@@ -681,10 +678,10 @@ fn check_proved_descriptor(
     let Inst::ExtractScalar { src, scalar, .. } = inst else {
         return;
     };
-    let (Some(proved), Some(wanted)) = (provable.class(*src), DescriptorClass::of_scalar(*scalar))
-    else {
+    let Some(proved) = provable.class(*src) else {
         return;
     };
+    let wanted = DescriptorClass::of_scalar(*scalar);
     if proved != wanted {
         errs.push(VerifyError::ProvedDescriptorMismatch {
             func: f.name.clone(),

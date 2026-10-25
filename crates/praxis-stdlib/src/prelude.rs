@@ -195,9 +195,9 @@ pub const PRELUDE: &[PreludeEntry] = &[
 /// so a type name the checker accepts and a type name the editor can describe
 /// are the same list.
 ///
-/// `UInt` and `Byte` are deliberately absent: §4.2 reserves them and neither is
-/// implemented, so either one in an annotation is an `N002` rather than a name
-/// with a doc string.
+/// `UInt` is deliberately absent: §4.2 reserves it and it is not implemented,
+/// so it is an `N002` in an annotation rather than a name with a doc string.
+/// `Byte` is not a type at all (ADR-166) and is absent for that reason.
 pub const BUILTIN_TYPES: &[TypeEntry] = &[
     TypeEntry::seeded("Int", "Signed 64-bit integer. Written `42` or `1_000_000`."),
     TypeEntry::seeded(

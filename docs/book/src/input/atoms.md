@@ -10,7 +10,7 @@ There are ten of them and the list is closed.
 | `int` | an optional `-`, then decimal digits | `Int` |
 | `uint` | decimal digits; a leading `-` is refused | `Int` |
 | `float` | an optional sign, digits, an optional `.` fraction, an optional exponent | `Float` |
-| `byte` | a decimal integer in `0..=255` | `Byte` |
+| `byte` | a decimal integer in `0..=255` | `Int` |
 | `char` | one Unicode scalar value, whatever it is | `Char` |
 | `digit` | one decimal digit | `Int` |
 | `word` | a non-empty run up to a space, tab, comma, CR or LF | `Text` |
@@ -89,12 +89,13 @@ leading `+`: `parse("+1", int)` is a mismatch at offset 0. `uint` is the same
 run with the sign refused — the type is still `Int`, and the non-negativity is
 enforced by the parse rule rather than by a separate integer type.
 
-`byte` is a decimal integer in `0..=255` producing a `Byte`. It is a number, not
-a raw input byte: `parse("255", byte)` reads three characters. `300` is a
-mismatch (`expected byte`), not a wraparound.
+`byte` is a decimal integer in `0..=255`, and its type is `Int`, as `uint`'s is:
+the range is the parse rule. It is a number, not a raw input byte:
+`parse("255", byte)` reads three characters. `300` is a mismatch
+(`expected byte`), not a wraparound, and a value it does read is an ordinary
+`Int` — it adds, sums and compares with any other.
 
-`digit` is exactly one decimal digit, and its type is `Int`, not `Byte` or
-`Char`. It exists so a dense digit grid has a cell parser:
+`digit` is exactly one decimal digit, and its type is `Int`, not `Char`. It exists so a dense digit grid has a cell parser:
 [`grid(digit)`](structural.md) is one digit per cell where `grid(int)` would be
 one whole number per cell.
 

@@ -18,8 +18,8 @@ use std::fmt;
 ///
 /// `sum`, `product`, `min` and `max` each lower to an `ExtractScalar` at
 /// `ScalarKind::Int` followed by an `IntBinOp` or an `IntCmp`, so
-/// [`CapKind`](crate::CapKind)`::Numeric` — which is `Int`, `UInt`, `Byte`
-/// *and* `Float` — would bless `Vec[Float].sum()` and return the float's bits
+/// [`CapKind`](crate::CapKind)`::Numeric` — which is `Int`, `UInt` *and*
+/// `Float` — would bless `Vec[Float].sum()` and return the float's bits
 /// added as an integer. A capability is the wrong *width* for an Int-only
 /// lowering.
 ///
@@ -367,7 +367,6 @@ pub enum ScalarType {
     Int,
     UInt,
     Float,
-    Byte,
     Char,
     Text,
 }
@@ -459,7 +458,6 @@ impl ScalarType {
             ScalarType::Int => "Int",
             ScalarType::UInt => "UInt",
             ScalarType::Float => "Float",
-            ScalarType::Byte => "Byte",
             ScalarType::Char => "Char",
             ScalarType::Text => "Text",
         }

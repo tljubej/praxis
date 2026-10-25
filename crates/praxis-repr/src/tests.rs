@@ -15,7 +15,7 @@ fn wired_ctx(rt: &mut Runtime) -> *mut RuntimeContext {
 ///
 /// # Safety
 /// `ctx` must be live and wired.
-unsafe fn sample(rt: &Runtime, ctx: *mut RuntimeContext, builtin: BuiltinTypeId) -> GcRef {
+unsafe fn sample(ctx: *mut RuntimeContext, builtin: BuiltinTypeId) -> GcRef {
     use BuiltinTypeId as B;
     let int_desc = &praxis_runtime::scalars::INT as *const _;
     let text_desc = &praxis_runtime::text::TEXT as *const _;
@@ -24,7 +24,6 @@ unsafe fn sample(rt: &Runtime, ctx: *mut RuntimeContext, builtin: BuiltinTypeId)
             B::Unit => praxis_alloc_unit(ctx),
             B::Bool => praxis_alloc_bool(ctx, 1),
             B::Int => praxis_alloc_int(ctx, 7),
-            B::Byte => rt.alloc_byte(3),
             B::Char => praxis_alloc_char(ctx, 'x' as i64),
             B::Float => praxis_alloc_float(ctx, f64::to_bits(1.5) as i64),
             B::Text => {
@@ -132,7 +131,6 @@ const ALL: [BuiltinTypeId; BuiltinTypeId::COUNT] = {
         B::Unit,
         B::Bool,
         B::Int,
-        B::Byte,
         B::Char,
         B::Float,
         B::Text,
@@ -166,7 +164,7 @@ fn every_builtin_value_round_trips() {
     let mut db = TypeDb::new();
 
     for builtin in ALL {
-        let value = unsafe { sample(&rt, ctx, builtin) };
+        let value = unsafe { sample(ctx, builtin) };
         assert!(
             std::ptr::eq(value.descriptor(), builtin.descriptor()),
             "{builtin:?}'s sample is not of that type"
@@ -204,7 +202,7 @@ fn the_inverse_recovers_real_element_types_not_int() {
     let ctx = wired_ctx(&mut rt);
     let mut db = TypeDb::new();
 
-    let vec_of_text = unsafe { sample(&rt, ctx, BuiltinTypeId::Vec) };
+    let vec_of_text = unsafe { sample(ctx, BuiltinTypeId::Vec) };
     let ty = unsafe { type_for_value(vec_of_text, &mut db) }.expect("Vec[Text] recovers");
     assert_eq!(
         db.render(ty),
@@ -212,7 +210,7 @@ fn the_inverse_recovers_real_element_types_not_int() {
         "a Vec of Text must not recover as Vec[Int]"
     );
 
-    let map = unsafe { sample(&rt, ctx, BuiltinTypeId::Map) };
+    let map = unsafe { sample(ctx, BuiltinTypeId::Map) };
     let ty = unsafe { type_for_value(map, &mut db) }.expect("Map[Int, Text] recovers");
     assert_eq!(
         db.render(ty),

@@ -583,7 +583,7 @@ A closed set of ten:
 | `int` | signed decimal integer | `Int` |
 | `uint` | non-negative decimal integer | `Int` |
 | `float` | decimal floating-point number | `Float` |
-| `byte` | a decimal integer in `0..=255` | `Byte` |
+| `byte` | a decimal integer in `0..=255` | `Int` |
 | `char` | one Unicode scalar | `Char` |
 | `digit` | one decimal digit | `Int` |
 | `word` | a run up to the next space, tab, comma or line break | `Text` |

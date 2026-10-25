@@ -23,7 +23,6 @@ pub enum BuiltinTypeId {
     Unit = 0,
     Bool,
     Int,
-    Byte,
     Char,
     Float,
     Text,
@@ -41,15 +40,20 @@ pub enum BuiltinTypeId {
     Enum,
     Closure,
     VarCell,
-    /// `Range` (§4.11, ADR-059). New variants are appended, so no existing id
-    /// ever moves.
+    /// `Range` (§4.11, ADR-059).
+    ///
+    /// New variants are appended, so adding one moves no existing id. Removing
+    /// one does — the ids are dense, because they index
+    /// [`RuntimeContext::descriptors`](crate::RuntimeContext::descriptors) — and
+    /// that is a `RUNTIME_ABI_VERSION` change: `Byte`, once id 3, was retired at
+    /// v21 (ADR-166).
     Range,
 }
 
 impl BuiltinTypeId {
     /// Number of built-in types. Kept honest by [`BUILTINS`]'s array length and
     /// by `builtins_are_indexed_by_their_id`.
-    pub const COUNT: usize = 22;
+    pub const COUNT: usize = 21;
 
     /// Total inverse of the discriminant. A `match` rather than a `transmute`,
     /// so an out-of-range word yields `None` instead of an invalid enum value.
@@ -59,25 +63,24 @@ impl BuiltinTypeId {
             0 => Unit,
             1 => Bool,
             2 => Int,
-            3 => Byte,
-            4 => Char,
-            5 => Float,
-            6 => Text,
-            7 => Vec,
-            8 => Deque,
-            9 => Grid,
-            10 => Map,
-            11 => Set,
-            12 => Counter,
-            13 => MinHeap,
-            14 => MaxHeap,
-            15 => BitSet,
-            16 => Tuple,
-            17 => Record,
-            18 => Enum,
-            19 => Closure,
-            20 => VarCell,
-            21 => Range,
+            3 => Char,
+            4 => Float,
+            5 => Text,
+            6 => Vec,
+            7 => Deque,
+            8 => Grid,
+            9 => Map,
+            10 => Set,
+            11 => Counter,
+            12 => MinHeap,
+            13 => MaxHeap,
+            14 => BitSet,
+            15 => Tuple,
+            16 => Record,
+            17 => Enum,
+            18 => Closure,
+            19 => VarCell,
+            20 => Range,
             _ => return None,
         })
     }
@@ -318,7 +321,7 @@ pub type OwnedBytesFn = unsafe fn(payload: *const u8) -> usize;
 /// over `Float` NaN (which sorts last and equals itself). The source-level `<`
 /// on a `Float` keeps IEEE semantics and is a different operation; see ADR-045.
 ///
-/// Populated on every type a `Map` key or `Set` member can be: `Int`, `Byte`,
+/// Populated on every type a `Map` key or `Set` member can be: `Int`,
 /// `Char`, `Float`, `Text`, `Bool`, `Unit`, `Range`, and tuples, records and
 /// enums recursing through their element types. `None` on the eleven that can
 /// never be one — the nine collections, `Closure` and `VarCell` (ADR-138
@@ -634,7 +637,6 @@ pub static BUILTINS: [&TypeDescriptor; BuiltinTypeId::COUNT] = [
     &crate::scalars::UNIT,
     &crate::scalars::BOOL,
     &crate::scalars::INT,
-    &crate::scalars::BYTE,
     &crate::scalars::CHAR,
     &crate::scalars::FLOAT,
     &crate::text::TEXT,

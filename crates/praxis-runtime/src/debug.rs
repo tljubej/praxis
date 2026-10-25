@@ -128,8 +128,7 @@ pub const NO_STATIC_TYPE: u32 = u32::MAX;
 /// can fail to test: there is no path from a scalar slot to a `GcRef`.
 ///
 /// Every [`praxis_mir::ir::ScalarKind`](https://docs.rs/praxis-mir/latest/praxis_mir/ir/enum.ScalarKind.html)
-/// has a variant here, including `Byte`, which is unwired and which ADR-120's
-/// forwarding therefore cannot reach. The map is total on purpose: a partial map
+/// has a variant here. The map is total on purpose: a partial map
 /// would have to answer *something* for a kind it did not cover, and the only
 /// available answer is `Reference` — which is precisely the unsound one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -154,8 +153,6 @@ pub enum DebugSlotKind {
     Float,
     /// `u32` widened — a `Char` payload.
     Char,
-    /// `u8` widened — a `Byte` payload.
-    Byte,
 }
 
 impl DebugSlotKind {
@@ -186,11 +183,10 @@ impl DebugSlotKind {
     /// | [`Reference`](Self::Reference) | 0 | none — `NonNull` has no zero |
     /// | [`Bool`](Self::Bool) | 1 | **none**: two payloads, biased to 1 and 2 |
     /// | [`Char`](Self::Char) | 1 | **none**: `0..=0x10FFFF` biased clear of zero |
-    /// | [`Byte`](Self::Byte) | 1 | **none**: `0..=255` biased clear of zero |
     /// | [`Float`](Self::Float) | 1 | one quiet NaN (`0xFFFF_FFFF_FFFF_FFFF`) |
     /// | [`Int`](Self::Int) | `i64::MIN` | `i64::MIN` |
     ///
-    /// Three of the six lose nothing at all, because their payloads do not fill
+    /// Two of the five lose nothing at all, because their payloads do not fill
     /// the word. `Float` loses one NaN bit pattern out of the 2^52 that are NaN,
     /// and every one of them prints `NaN` anyway. `Int` genuinely loses a value
     /// a program could compute — and `i64::MIN` against `0` is the whole trade,
@@ -215,10 +211,7 @@ impl DebugSlotKind {
             // dereferenced too.
             DebugSlotKind::Reference | DebugSlotKind::Cell => 0,
             DebugSlotKind::Int => i64::MIN,
-            DebugSlotKind::Bool
-            | DebugSlotKind::Float
-            | DebugSlotKind::Char
-            | DebugSlotKind::Byte => 1,
+            DebugSlotKind::Bool | DebugSlotKind::Float | DebugSlotKind::Char => 1,
         }
     }
 }
@@ -236,7 +229,6 @@ pub enum ScalarValue {
     Bool(bool),
     Float(f64),
     Char(char),
-    Byte(u8),
 }
 
 /// Render a payload the way the object it came out of would have rendered.
@@ -258,7 +250,6 @@ impl std::fmt::Display for ScalarValue {
                 Ok(())
             }
             ScalarValue::Char(c) => write!(f, "{c}"),
-            ScalarValue::Byte(b) => write!(f, "{b}"),
         }
     }
 }
@@ -553,7 +544,6 @@ impl DebugLocalMeta {
             // than a program one — and rendering the slot as `<uninit>` is how
             // it stays a missing value instead of becoming a wrong character.
             DebugSlotKind::Char => ScalarValue::Char(char::from_u32(bits as u32)?),
-            DebugSlotKind::Byte => ScalarValue::Byte(bits as u8),
         };
         Some(DebugValue::Scalar(scalar))
     }
@@ -580,8 +570,7 @@ impl DebugLocalMeta {
             DebugSlotKind::Int
             | DebugSlotKind::Bool
             | DebugSlotKind::Float
-            | DebugSlotKind::Char
-            | DebugSlotKind::Byte => None,
+            | DebugSlotKind::Char => None,
         }
     }
 }
@@ -1558,20 +1547,19 @@ mod tests {
     ///
     /// This is the property that makes the reserved word free where the
     /// `store_bias` trade is not. The adversarial case is the cheapest one to
-    /// reach: `Byte`'s bias is 1, so the payload `0` — the most ordinary byte
-    /// there is — stores *exactly* this word. A decode that tested for the
-    /// sentinel before consulting the `slot_kind` would answer `Reclaimed` for
-    /// `0u8`, and would do it for `false` and for `'\0'` too, all three biased
-    /// the same way.
+    /// reach: `Bool`'s bias is 1, so `false` — as ordinary a payload as there
+    /// is — stores *exactly* this word. A decode that tested for the sentinel
+    /// before consulting the `slot_kind` would answer `Reclaimed` for `false`,
+    /// and for `'\0'` too, the two biased the same way.
     #[test]
     fn the_reclaimed_word_is_a_payload_in_a_scalar_slot() {
-        let metas = one_reference_and_one_scalar(DebugSlotKind::Byte);
+        let metas = one_reference_and_one_scalar(DebugSlotKind::Bool);
         let meta = meta_for(b"f", &metas, (0, 0));
         let mut f = Fixture::new();
         let ctx = f.ctx_ptr();
         // SAFETY: `ctx` is wired to `f.rt`, and `meta`/`metas` outlive the guard.
         let mut guard = unsafe { push_frame(ctx, &meta) };
-        guard.set_scalar_payload(1, DebugSlotKind::Byte, 0);
+        guard.set_scalar_payload(1, DebugSlotKind::Bool, 0);
         assert_eq!(
             guard.values()[1].map(|v| v.as_ptr() as usize),
             Some(RECLAIMED_WORD),
@@ -1582,7 +1570,7 @@ mod tests {
         let seen = unsafe { metas[1].read(guard.values()[1]) };
         assert_eq!(
             seen,
-            Some(DebugValue::Scalar(ScalarValue::Byte(0))),
+            Some(DebugValue::Scalar(ScalarValue::Bool(false))),
             "a scalar slot has no reserved words — its `slot_kind` decides \
              before the word does"
         );
@@ -1593,7 +1581,7 @@ mod tests {
         // SAFETY: as above.
         assert_eq!(
             unsafe { metas[1].read(guard.values()[1]) },
-            Some(DebugValue::Scalar(ScalarValue::Byte(0))),
+            Some(DebugValue::Scalar(ScalarValue::Bool(false))),
         );
         drop(guard);
     }
@@ -1632,7 +1620,7 @@ mod tests {
     /// forgot `from_bits` would render `4614256656552045848` for `3.14`.
     #[test]
     fn each_scalar_kind_decodes_the_word_its_channel_carries() {
-        let cases: [(DebugSlotKind, u64, ScalarValue); 5] = [
+        let cases: [(DebugSlotKind, u64, ScalarValue); 4] = [
             (DebugSlotKind::Int, -7_i64 as u64, ScalarValue::Int(-7)),
             (DebugSlotKind::Bool, 1, ScalarValue::Bool(true)),
             (
@@ -1645,7 +1633,6 @@ mod tests {
                 u32::from('q') as u64,
                 ScalarValue::Char('q'),
             ),
-            (DebugSlotKind::Byte, 200, ScalarValue::Byte(200)),
         ];
         for (kind, bits, expected) in cases {
             let metas = one_reference_and_one_scalar(kind);
@@ -1703,19 +1690,17 @@ mod tests {
         drop(guard);
     }
 
-    /// The three kinds whose payloads do not fill the word lose **nothing**, and
+    /// The two kinds whose payloads do not fill the word lose **nothing**, and
     /// that is a stronger claim than "the collision moved".
     ///
-    /// `Bool` has two payloads, `Byte` 256 and `Char` rather more; biased by one
-    /// none of them can reach the all-zero word, so every value of all three
-    /// round-trips. Without this the table in [`DebugSlotKind::store_bias`] is a
+    /// `Bool` has two payloads and `Char` rather more; biased by one neither can
+    /// reach the all-zero word, so every value of both round-trips. Without this the table in [`DebugSlotKind::store_bias`] is a
     /// claim nothing checks — and the case that matters is `false`, which is as
     /// common in a crash snapshot as `0` is.
     #[test]
     fn the_bounded_scalar_kinds_lose_no_payload_at_all() {
-        let cases: [(DebugSlotKind, u64, ScalarValue); 3] = [
+        let cases: [(DebugSlotKind, u64, ScalarValue); 2] = [
             (DebugSlotKind::Bool, 0, ScalarValue::Bool(false)),
-            (DebugSlotKind::Byte, 0, ScalarValue::Byte(0)),
             (DebugSlotKind::Char, 0, ScalarValue::Char('\0')),
         ];
         for (kind, payload, expected) in cases {

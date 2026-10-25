@@ -79,10 +79,13 @@ pub use praxis_stdlib::abi::{AbiKind, AbiRet, AbiSig, Effect, RuntimeSymbol};
 /// owned by one of them, rather than taking four bumps in four worktrees that a
 /// merge would silently reduce to the last.
 ///
-/// v21 is [`FaultKind::MissingKey`](crate::FaultKind::MissingKey) (ADR-164): no
-/// layout moves and generated code still only tests the kind word for zero,
-/// but `praxis_map_index` now writes a kind value a host of v20 has no variant
-/// for — the second class above.
+/// v21 gathers two changes of this round. [`FaultKind::MissingKey`](crate::FaultKind::MissingKey)
+/// (ADR-164): no layout moves and generated code still only tests the kind word
+/// for zero, but `praxis_map_index` now writes a kind value a host of v20 has no
+/// variant for — the second class above. And the retired `Byte` (ADR-166): its
+/// [`BuiltinTypeId`](crate::BuiltinTypeId) was 3, so every id after it moves down
+/// one and [`RuntimeContext::descriptors`](crate::RuntimeContext::descriptors) is
+/// one slot shorter — the first class, a size and an offset generated code reads.
 pub const RUNTIME_ABI_VERSION: u32 = 21;
 
 /// Assert that the compiler's expected ABI version matches this build's.
@@ -5406,7 +5409,6 @@ unsafe fn default_cell(
             B::Unit => Some(unit_sentinel(ctx)),
             B::Bool => Some(bool_ref(ctx, false)),
             B::Int => Some(int_ref(ctx, 0_i64)),
-            B::Byte => Some(gc_alloc(ctx, scalars::BYTE_PAYLOAD, 0_u8)),
             // `0_u32`, not `'\0'`: a `Char`'s payload is the scalar *value*,
             // and a Rust `char` only fits because it shares `u32`'s layout. NUL
             // is inside the interned range, so this is the immortal, like the

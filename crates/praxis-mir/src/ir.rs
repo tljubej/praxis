@@ -218,8 +218,6 @@ pub enum LocalKind {
 pub enum ScalarKind {
     /// `i64` — the payload of an `Int` object.
     Int,
-    /// `u8` — the payload of a `Byte` object (reserved; not yet wired).
-    Byte,
     /// `u32` — the payload of a `Char` object.
     Char,
     /// `bool` — the payload of a `Bool` object (represented as `i8`/`u8`).
@@ -240,9 +238,9 @@ impl ScalarKind {
     /// verifier's answer and the call the backend emits cannot become two
     /// statements of one fact and drift apart.
     ///
-    /// # Panics
-    /// On [`ScalarKind::Byte`], which has no boxing wrapper. See
-    /// [`ScalarKind::BYTE_HAS_NO_WRAPPER`] for why refusing is the answer.
+    /// Total, because every kind is the payload of a type the runtime has a
+    /// descriptor and both wrappers for. It was not while a reserved `Byte`
+    /// kind existed with neither, and refused; ADR-166 retired the type.
     #[inline]
     #[must_use]
     pub const fn alloc_symbol(self) -> RuntimeSymbol {
@@ -252,15 +250,11 @@ impl ScalarKind {
             ScalarKind::Char => RuntimeSymbol::AllocChar,
             // Float's bit pattern is boxed by `praxis_alloc_float`.
             ScalarKind::Float => RuntimeSymbol::AllocFloat,
-            ScalarKind::Byte => panic!("{}", ScalarKind::BYTE_HAS_NO_WRAPPER),
         }
     }
 
     /// The wrapper an [`Inst::ExtractScalar`] of this payload calls to read it.
     /// The sibling of [`ScalarKind::alloc_symbol`], and here for its reason.
-    ///
-    /// # Panics
-    /// On [`ScalarKind::Byte`], for [`ScalarKind::alloc_symbol`]'s reason.
     #[inline]
     #[must_use]
     pub const fn load_symbol(self) -> RuntimeSymbol {
@@ -270,40 +264,8 @@ impl ScalarKind {
             ScalarKind::Char => RuntimeSymbol::CharLoad,
             // Float's payload is read as its f64 bit pattern (i64 channel).
             ScalarKind::Float => RuntimeSymbol::FloatLoad,
-            ScalarKind::Byte => panic!("{}", ScalarKind::BYTE_HAS_NO_WRAPPER),
         }
     }
-
-    /// Why [`alloc_symbol`](ScalarKind::alloc_symbol) and
-    /// [`load_symbol`](ScalarKind::load_symbol) refuse [`ScalarKind::Byte`]
-    /// instead of answering for it.
-    ///
-    /// Naming `Int`'s wrapper instead would be silently wrong. `load_symbol`'s
-    /// `IntLoad` is an eight-byte read of a one-byte `BytePayload`, so it would
-    /// return the byte plus seven bytes of whatever the allocator put next to
-    /// it; `alloc_symbol`'s `AllocInt` would mint an object carrying the `INT`
-    /// descriptor over a byte's worth of value, so every later `descriptor()`
-    /// check — the inline scalar-load guard, `==`, `Map` keying, `out` — would
-    /// read it as an `Int`. Nothing constructs a `ScalarKind::Byte` today
-    /// (`build` maps `ScalarType::Byte` to the descriptor channel in
-    /// `compare_kind` and never mentions `ScalarKind::Byte` at all), so a wrong
-    /// answer would stay invisible until the day somebody wires `Byte` — and on
-    /// that day it is a silently wrong program rather than a failed build.
-    ///
-    /// A refusal is the smallest thing that cannot go quiet. There is no
-    /// correct symbol to point at: the ABI manifest
-    /// (`crates/praxis-stdlib/src/abi.rs`) has no `praxis_alloc_byte` and no
-    /// `praxis_byte_load` row, and inventing one is a runtime + ABI-version
-    /// change, not a MIR one. So the mapping says what is true — a `Byte` has no
-    /// wrapper — and the compiler stops at the site rather than emitting a call
-    /// that reads the wrong width. Wiring `Byte` means adding those two rows
-    /// (`AllocByte` must be `AllocatesAndFaults`: it has to reject a value
-    /// outside `0..=255`, exactly as `praxis_alloc_char` rejects a non-scalar
-    /// code point) and then replacing these two arms with them.
-    pub const BYTE_HAS_NO_WRAPPER: &'static str = "ScalarKind::Byte has no boxing wrapper: the ABI manifest has no \
-         `praxis_alloc_byte`/`praxis_byte_load` row, and `Int`'s wrappers are \
-         the wrong width and the wrong descriptor. Wire the two rows before \
-         emitting a `Byte` scalar.";
 }
 
 /// A basic block: a straight-line list of instructions and one terminator.
@@ -1590,42 +1552,16 @@ mod tests {
         assert_eq!(GcConst::small_char(0x11_0000), None);
     }
 
-    /// A `Byte` payload has no boxing wrapper, and asking for one is refused
-    /// rather than answered with `Int`'s.
-    ///
-    /// `RuntimeSymbol::AllocInt` would mint an object carrying the `INT`
-    /// descriptor over a byte's worth of value, and nothing constructs a
-    /// [`ScalarKind::Byte`] today — so that wrong answer would be invisible,
-    /// which is exactly why it may not be an answer.
+    /// Every `ScalarKind` names both of its wrappers, and they are two wrappers.
     #[test]
-    #[should_panic(expected = "ScalarKind::Byte has no boxing wrapper")]
-    fn boxing_a_byte_payload_is_refused_because_there_is_no_byte_wrapper() {
-        let _ = ScalarKind::Byte.alloc_symbol();
-    }
-
-    /// The mirror of
-    /// [`boxing_a_byte_payload_is_refused_because_there_is_no_byte_wrapper`]:
-    /// `IntLoad` is an eight-byte read of a one-byte `BytePayload`, so it would
-    /// answer the byte plus seven bytes of whatever the allocator happened to
-    /// put beside it.
-    #[test]
-    #[should_panic(expected = "ScalarKind::Byte has no boxing wrapper")]
-    fn reading_a_byte_payload_is_refused_because_there_is_no_byte_wrapper() {
-        let _ = ScalarKind::Byte.load_symbol();
-    }
-
-    /// Every *other* `ScalarKind` answers both questions, so the refusal above
-    /// is a statement about `Byte` and not a hole in the mapping.
-    #[test]
-    fn every_wired_scalar_kind_names_both_of_its_wrappers() {
+    fn every_scalar_kind_names_both_of_its_wrappers() {
         for sk in [
             ScalarKind::Int,
             ScalarKind::Bool,
             ScalarKind::Char,
             ScalarKind::Float,
         ] {
-            // Both are total for these four; the assertion is that neither
-            // panics and that they do not collapse onto one symbol.
+            // The assertion is that they do not collapse onto one symbol.
             assert_ne!(sk.alloc_symbol(), sk.load_symbol());
         }
     }

@@ -149,7 +149,6 @@ mod tests {
         let scalars = vec![
             rt.alloc_int(3),
             rt.alloc_int(-1),
-            rt.alloc_byte(200),
             rt.alloc_char('z' as u32),
             rt.alloc_float(f64::NAN),
             rt.alloc_float(2.5),

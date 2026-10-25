@@ -47,8 +47,9 @@ pub enum CapKind {
     /// component is — and the eight mutable collections are not.
     HashStable,
     /// Numeric: admits `+`, `-`, `*`, `/`, unary minus, and the numeric sinks
-    /// (`sum`, `product`). `Int`, `UInt`, `Byte` and `Float` are; nothing else
-    /// is. `%` is narrower still and is not this capability.
+    /// (`sum`, `product`). `Int` and `Float` are — and the reserved `UInt`, which
+    /// no program can construct (§4.3) — and nothing else is. `%` is narrower
+    /// still and is not this capability.
     Numeric,
 }
 

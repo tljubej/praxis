@@ -146,7 +146,7 @@ its members, not in hash order, so two runs of the same program agree. A
 | `Grid` | row-major |
 
 "Ascending" is the type's own order, the same one `sorted()` uses: numeric for
-`Int`, `Byte` and `Float`, code-point for `Char` and `Text`, and element-wise
+`Int` and `Float`, code-point for `Char` and `Text`, and element-wise
 left to right for a tuple, a record or an enum. So a `Set[Int]` holding 2 and 10
 is walked `2, 10`, and `out(s)` prints that same sequence.
 

@@ -3996,7 +3996,7 @@ mod tests {
             // `CheckFault` after every call site that can never fire.
             assert!(!row.can_fault(), "{scalar:?}.to_text cannot fail");
         }
-        for scalar in [ScalarType::Bool, ScalarType::Byte, ScalarType::Text] {
+        for scalar in [ScalarType::Bool, ScalarType::Text] {
             let receiver = TypePattern::Scalar(scalar);
             assert_eq!(
                 cat.by_receiver_and_name(&receiver, "to_text").count(),

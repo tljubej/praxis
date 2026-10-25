@@ -1,7 +1,7 @@
 //! The runtime input-parser interpreter (§7).
 //!
 //! Evaluates a compiled [`ParserPlan`] against the process-input buffer (or a
-//! `Text` value), allocating GC results (`Int`, `Float`, `Byte`, `Char`,
+//! `Text` value), allocating GC results (`Int`, `Float`, `Char`,
 //! source-slice `Text`, `Vec`, `Grid`, `Record`, `Tuple`, enum values) and
 //! raising `FaultKind::ParseFailed` on mismatch.
 //!
@@ -259,12 +259,6 @@ impl Rt {
         heap.alloc(safepoint, scalars::FLOAT_PAYLOAD, value)
     }
 
-    /// Allocate a boxed `Byte` (§7.4's `byte` atomic).
-    fn alloc_byte(&self, value: u8) -> GcRef {
-        let (heap, safepoint) = self.safepoint();
-        heap.alloc(safepoint, scalars::BYTE_PAYLOAD, value)
-    }
-
     /// Allocate a source-slice `Text` pointing into `owner`, or `None` if the
     /// range is not a `Text`.
     ///
@@ -436,7 +430,6 @@ fn walk_atomic(rt: &Rt, i: &Input<'_>, kind: AtomicKind, region: ByteRegion) -> 
     let value = match read.value {
         AtomicValue::Int(v) => rt.alloc_int(v),
         AtomicValue::Float(v) => rt.alloc_float(v),
-        AtomicValue::Byte(v) => rt.alloc_byte(v),
         AtomicValue::Char(ch) => rt.alloc_char(ch as u32),
         // A slice of the input's own `Text`, not a copy: `word`, `identifier`,
         // `text` and `rest` are views of what they read.
@@ -2472,7 +2465,6 @@ fn atomic_descriptor(kind: AtomicKind) -> &'static crate::TypeDescriptor {
     match AtomicClass::of(kind) {
         AtomicClass::Int => &scalars::INT,
         AtomicClass::Float => &scalars::FLOAT,
-        AtomicClass::Byte => &scalars::BYTE,
         AtomicClass::Char => &scalars::CHAR,
         AtomicClass::Text => &crate::text::TEXT,
     }
@@ -2638,9 +2630,18 @@ mod tests {
         assert!(parse_one(AtomicKind::Float, "x").is_none());
 
         // `byte` is a decimal integer in 0..=255 — not a raw input byte, which
-        // could not be re-sliced as Text without breaking the UTF-8 invariant.
+        // could not be re-sliced as Text without breaking the UTF-8 invariant —
+        // and it is an `Int`: the range is the parse rule, as `uint`'s sign is
+        // (ADR-166).
         let (_rt, v, _) = parse_one(AtomicKind::Byte, "255").expect("byte reads 255");
-        assert_eq!(v.as_byte(), 255);
+        assert_eq!(
+            v.descriptor().id(),
+            scalars::INT.id(),
+            "a `byte` is an `Int`"
+        );
+        assert_eq!(v.as_int(), 255);
+        let (_rt, v, _) = parse_one(AtomicKind::Byte, "0").expect("byte reads 0");
+        assert_eq!(v.as_int(), 0);
         assert!(
             parse_one(AtomicKind::Byte, "256").is_none(),
             "256 is not a byte"

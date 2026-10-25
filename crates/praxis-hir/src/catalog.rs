@@ -89,7 +89,6 @@ fn map_scalar(s: praxis_typeck::ScalarType) -> PatternScalar {
         praxis_typeck::ScalarType::Int => PatternScalar::Int,
         praxis_typeck::ScalarType::UInt => PatternScalar::UInt,
         praxis_typeck::ScalarType::Float => PatternScalar::Float,
-        praxis_typeck::ScalarType::Byte => PatternScalar::Byte,
         praxis_typeck::ScalarType::Char => PatternScalar::Char,
         praxis_typeck::ScalarType::Text => PatternScalar::Text,
     }

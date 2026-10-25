@@ -63,7 +63,6 @@ pub unsafe fn instance_repr(value: GcRef) -> InstanceRepr {
             BuiltinTypeId::Unit
             | BuiltinTypeId::Bool
             | BuiltinTypeId::Int
-            | BuiltinTypeId::Byte
             | BuiltinTypeId::Char
             | BuiltinTypeId::Float
             | BuiltinTypeId::Text

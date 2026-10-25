@@ -192,7 +192,8 @@ fn known_type_annotations_resolve_cleanly() {
 
 #[test]
 fn unknown_type_annotation_emits_n002() {
-    // `Byte` is reserved but not yet constructible (§4.3) → N002.
+    // `Byte` is no type at all — the `byte` atomic reads an `Int` (ADR-166) —
+    // so naming it is an unknown type, the same N002 a misspelling earns.
     let src = "var x: Byte = 1";
     let analysis = analyze(src);
     assert!(

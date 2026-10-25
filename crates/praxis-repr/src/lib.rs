@@ -125,13 +125,11 @@ fn builtin_for_type(db: &TypeDb, ty: Type) -> Result<BuiltinTypeId, NoRuntimeRep
         TypeData::Scalar(s) => match s {
             ScalarType::Bool => Ok(BuiltinTypeId::Bool),
             ScalarType::Int => Ok(BuiltinTypeId::Int),
-            ScalarType::Byte => Ok(BuiltinTypeId::Byte),
             ScalarType::Char => Ok(BuiltinTypeId::Char),
             ScalarType::Float => Ok(BuiltinTypeId::Float),
             ScalarType::Text => Ok(BuiltinTypeId::Text),
             // Reserved in the type system, with no runtime object (§4.3). A
-            // value of either type cannot exist, so neither can a descriptor
-            // for one.
+            // value of it cannot exist, so neither can a descriptor for one.
             ScalarType::UInt => Err(NoRuntimeRepr::of(
                 resolved,
                 "UInt is reserved and has no runtime representation",
@@ -269,7 +267,6 @@ pub fn type_for_descriptor(
         BuiltinTypeId::Unit => Ok(db.unit()),
         BuiltinTypeId::Bool => Ok(db.bool()),
         BuiltinTypeId::Int => Ok(db.int()),
-        BuiltinTypeId::Byte => Ok(db.scalar(ScalarType::Byte)),
         BuiltinTypeId::Char => Ok(db.char()),
         BuiltinTypeId::Float => Ok(db.float()),
         BuiltinTypeId::Text => Ok(db.text()),

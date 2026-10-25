@@ -39,9 +39,6 @@ pub type BoolPayload = u8;
 /// `Int` payload: signed 64-bit (§4.3).
 pub type IntPayload = i64;
 
-/// `Byte` payload: unsigned 8-bit (§4.3).
-pub type BytePayload = u8;
-
 /// `Char` payload: a validated Unicode scalar value (§4.3). Stored as `u32`.
 pub type CharPayload = u32;
 
@@ -56,11 +53,10 @@ pub type FloatPayload = f64;
 // reads the wrong width — eight bytes off `Char`'s four-byte payload, say — is
 // visible where the descriptor is written rather than four functions away.
 //
-// `BoolPayload` and `BytePayload` are both `u8`, so `Bool` and `Byte` share
-// these instantiations outright — which is exactly why a `Payload` handle names
-// its descriptor rather than deriving it from the payload type (see
-// `BYTE_PAYLOAD`). The descriptor is the identity (ADR-038); the callback is
-// not.
+// A `Payload` handle names its descriptor rather than deriving it from the
+// payload type: two descriptors may share a payload type, and the descriptor is
+// the identity (ADR-038), not the callback. (`Bool` and the retired `Byte` once
+// shared `u8`; ADR-166.)
 //
 // `Unit` and `Float` keep their own: `Unit`'s callbacks never read the pointer
 // they are handed, and `Float`'s equality, hash and order are each IEEE-754
@@ -223,32 +219,6 @@ pub const INT_CLAIM_SITE: InlineClaimSite = match InlineClaimSite::of(&INT) {
     Some(site) => site,
     None => panic!("Int has no owned_bytes charge and its block is on the ladder"),
 };
-
-// ---- Byte ------------------------------------------------------------------
-
-unsafe fn byte_format(payload: *const u8, out: &mut FormatSink<'_>) {
-    // SAFETY: caller guarantees `payload` points at a `BytePayload`.
-    let v = unsafe { *(payload as *const BytePayload) };
-    let _ = write!(out, "{v}");
-}
-
-/// Descriptor for the `Byte` scalar (§4.3).
-pub static BYTE: TypeDescriptor = TypeDescriptor::builtin::<BytePayload>(
-    BuiltinTypeId::Byte,
-    "Byte",
-    scalar_trace,
-    scalar_drop,
-    byte_format,
-    Some(scalar_equals::<BytePayload>),
-    Some(scalar_hash::<BytePayload>),
-    // Unsigned numeric order (ADR-045).
-    Some(scalar_compare::<BytePayload>),
-);
-
-/// `Byte`'s payload handle. Its payload is the same Rust type as `Bool`'s,
-/// which is why a handle names its descriptor explicitly instead of the pairing
-/// being derived from the payload type.
-pub static BYTE_PAYLOAD: Payload<BytePayload> = Payload::new(&BYTE);
 
 // ---- Char ------------------------------------------------------------------
 
@@ -464,12 +434,6 @@ mod tests {
             (INT.equals.unwrap())(ptr::addr_of!(a) as *const u8, ptr::addr_of!(b) as *const u8)
         });
 
-        // Byte
-        let by: BytePayload = 255;
-        buf.clear();
-        unsafe { (BYTE.format)(ptr::addr_of!(by), &mut crate::FormatSink::display(&mut buf)) };
-        assert_eq!(buf, "255");
-
         // Char
         let ch: CharPayload = 'A' as u32;
         buf.clear();
@@ -635,15 +599,6 @@ mod tests {
             Ordering::Less,
             "'a' (U+0061) precedes 'β' (U+03B2) by scalar value"
         );
-
-        let byte_cmp = BYTE.compare.expect("Byte is orderable");
-        let low: BytePayload = 1;
-        let high: BytePayload = 200;
-        assert_eq!(
-            unsafe { byte_cmp(ptr::addr_of!(low), ptr::addr_of!(high)) },
-            Ordering::Less,
-            "Byte is unsigned: 200 is not negative"
-        );
     }
 
     /// `Bool` and `Unit` have a **container** order and no **source** order
@@ -673,7 +628,6 @@ mod tests {
         assert!(INT.is_orderable());
         assert!(CHAR.is_orderable());
         assert!(FLOAT.is_orderable());
-        assert!(BYTE.is_orderable());
     }
 
     #[test]
@@ -714,7 +668,6 @@ mod tests {
                 BuiltinTypeId::Unit => of(UNIT_PAYLOAD),
                 BuiltinTypeId::Bool => of(BOOL_PAYLOAD),
                 BuiltinTypeId::Int => of(INT_PAYLOAD),
-                BuiltinTypeId::Byte => of(BYTE_PAYLOAD),
                 BuiltinTypeId::Char => of(CHAR_PAYLOAD),
                 BuiltinTypeId::Float => of(FLOAT_PAYLOAD),
                 // Not a scalar: its payload owns Rust resources or is composite,
@@ -729,7 +682,6 @@ mod tests {
             (BuiltinTypeId::Unit, &UNIT),
             (BuiltinTypeId::Bool, &BOOL),
             (BuiltinTypeId::Int, &INT),
-            (BuiltinTypeId::Byte, &BYTE),
             (BuiltinTypeId::Char, &CHAR),
             (BuiltinTypeId::Float, &FLOAT),
         ] {
@@ -754,7 +706,6 @@ mod tests {
         // SAFETY: each ref was just allocated with the matching descriptor, so
         // its payload is a value of that type.
         unsafe {
-            assert_eq!(*rt.alloc_byte(255).payload::<BytePayload>(), 255);
             assert_eq!(
                 *rt.alloc_char('A' as u32).payload::<CharPayload>(),
                 'A' as u32

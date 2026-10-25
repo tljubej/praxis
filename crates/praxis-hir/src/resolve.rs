@@ -357,9 +357,9 @@ impl Resolver {
     /// The names come from `praxis_stdlib::BUILTIN_TYPES` rather than from a
     /// constant here, for the reason `seed_prelude` reads `PRELUDE`: the editor
     /// describes each of these names, and a second list would be free to bind a
-    /// type the stdlib table cannot describe. Reserved-but-unimplemented
-    /// scalars (`UInt`, `Byte`, §4.3) are absent from that table, so either one
-    /// in an annotation is still `N002 unknown type`.
+    /// type the stdlib table cannot describe. The reserved-but-unimplemented
+    /// `UInt` (§4.3) is absent from that table, so it is still `N002 unknown
+    /// type` in an annotation — as `Byte` is, which is no type at all (ADR-166).
     ///
     /// A row that is **not** `seeded` is skipped: `Range` is a compiler-owned
     /// type constructor that `check_type_annotation` accepts without a lookup,

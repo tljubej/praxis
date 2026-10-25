@@ -22,11 +22,11 @@ error[Y001]: expected Bool, found Float
   6 | var d: Bool = read float
     |               ^^^^^^^^^^ expected Bool, found Float
 
-error[Y001]: expected Bool, found Byte
+error[Y001]: expected Bool, found Int
 
   t-atom-types.px:7:15
   7 | var e: Bool = read byte
-    |               ^^^^^^^^^ expected Bool, found Byte
+    |               ^^^^^^^^^ expected Bool, found Int
 
 error[Y001]: expected Bool, found Char
 

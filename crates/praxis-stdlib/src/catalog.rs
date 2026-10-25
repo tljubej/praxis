@@ -624,13 +624,13 @@ mod tests {
         let in_the_result = MethodEntry {
             result: TypePattern::Tuple(vec![
                 TypePattern::Scalar(ScalarType::Int),
-                TypePattern::is_scalar("V", ScalarType::Byte),
+                TypePattern::is_scalar("V", ScalarType::Float),
             ]),
             ..vec_len()
         };
         assert_eq!(
             in_the_result.bounds(),
-            vec![("V", Bound::Is(ScalarType::Byte))]
+            vec![("V", Bound::Is(ScalarType::Float))]
         );
 
         // An unbounded variable declares nothing, which is the common case.

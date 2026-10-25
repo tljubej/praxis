@@ -1,13 +1,12 @@
 # What a docs pass found and did not fix: nine defects, four decisions, and a wish list
 
 **Date:** 2026-10-24
-**Status:** **Parts A and C are closed, and Part E is closed but for item 38**
-— all nine defects, all four crash-debugger items, and five of the six gates and
-tooling fixes are fixed, each keeping its reproduction and gaining a **Fixed**
-line naming the change and the gate, as handovers 30 and 31 do. Item 38 is two
-comments that say what `Byte` does, and waits on item 11's answer. **Part B's
-item 10 is decided — a warning, `P003` — and fixed; items 11 to 13 and all of
-Part D wait on the user's decisions.** The documentation half of the
+**Status:** **Parts A, C and E are closed** — all nine defects, all four
+crash-debugger items and all six gates and tooling fixes are fixed, each keeping
+its reproduction and gaining a **Fixed** line naming the change and the gate, as
+handovers 30 and 31 do. **Part B's items 10 and 11 are decided and fixed** — a
+warning, `P003`; `byte` reads an `Int` and `Byte` is retired. **Items 12 and 13
+and all of Part D wait on the user's decisions.** The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -39,7 +38,7 @@ equally ready to work on:
   the contract and deviations are recorded first. Several **reverse a choice the
   book states**, and those are marked; do not do those without the user's yes.
 - **Part E — gates and tooling**, so the forty documentation errors cannot
-  quietly come back. **Fixed but for item 38**, which waits on item 11.
+  quietly come back. **All six are fixed.**
 
 | # | What | Severity | Part |
 |---|---|---|---|
@@ -606,6 +605,31 @@ which says `Int`, `UInt`, `Byte` and `Float` are numeric) and the book's
 `Byte` mentions (`atoms.md`, `type-derivation.md`, `capabilities.md`, `heap.md`,
 `control-flow.md`, the grammar appendix).
 
+**Decided — option 2 — and fixed** ([ADR-166](../decisions/166-the-byte-atomic-reads-an-int-and-byte-is-retired.md)).
+`byte` reads an `Int`, as `uint` does: the lexical reader answers
+`AtomicValue::Int` for a decimal in `0..=255`, `AtomicClass::of` puts `byte`
+with `int`, `uint` and `digit`, and the range stays the parse rule (`256` and
+`-1` are still `expected byte`). The type is deleted rather than reserved, since
+nothing can produce one: `ScalarType::Byte`, the `BYTE` descriptor and its
+payload handle, `BuiltinTypeId::Byte`, `alloc_byte`/`as_byte`, MIR's
+`ScalarKind::Byte`, and the runtime's `DebugSlotKind::Byte`/`ScalarValue::Byte`.
+Each existed only to be refused, so four mappings became total —
+`ScalarKind::alloc_symbol`/`load_symbol`, `DescriptorClass::of_scalar` and the
+backend's `inline_scalar_load_of` — with the panics, the `BYTE_HAS_NO_WRAPPER`
+essay and the tests that pinned the refusals gone with them. Retiring id 3
+renumbers the built-in ids after it and shortens `RuntimeContext::descriptors`,
+an ABI change that shares this round's `RUNTIME_ABI_VERSION` 21 (its changelog
+line names both). `UInt` is untouched. Gates: the runtime's atomic test asserts
+a `byte` is an `Int` (0 and 255; 256 and -1 refused); the input parser's
+`every_atomic_the_design_requires_has_a_type` expects `Int`; the CLI's
+`a_byte_is_an_int_whose_range_is_the_parse_rule` annotates one `Int`, adds,
+sums and compares — `check` was `Y001 expected Int, found Byte` on that program
+before — and still faults on `256`. Blessed `input-b/t-atom-types` only: its
+diff is `found Byte` → `found Int`, twice. atoms.md, the grammar appendix,
+type-derivation.md, capabilities.md, control-flow.md and heap.md (21
+descriptors, five scalars) say what `byte` produces; §4.3 and §7.4 of the design
+document still list `Byte`, and the ADR records the deviation.
+
 ## 12. Unused-binding warnings are in the design and not in the language
 
 `technical-design.md` §15.2 lists "Unused binding warnings, configurable" as a
@@ -851,7 +875,7 @@ new line.
 
 # Part D — language and stdlib additions
 
-Each of these is a proposal: write an ADR first (the next free number is 165; if
+Each of these is a proposal: write an ADR first (the next free number is 167; if
 several land in parallel, reserve numbers in `docs/decisions/README.md` as its
 introduction describes), test it the way `AGENTS.md` asks — every feature,
 extensively, unit and integration — and give it a book example. The
@@ -1081,6 +1105,12 @@ the change.
   constructible" — `byte` constructs a `Byte`.
 
 Resolve with item 11.
+
+**Fixed with item 11.** `CapKind::Numeric`'s doc says what `supports_numeric`
+does: `Int` and `Float`, and the reserved `UInt` no program can construct.
+`praxis-typeck`'s says `UInt` is reserved and unconstructible and `Byte` is no
+type at all. The capability module's header list and the two `supports_*`
+docs lost `Byte` with the code.
 
 ## 39. A book example omits the comments its file has
 

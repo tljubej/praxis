@@ -79,8 +79,7 @@ praxis: 1 error(s)
 ## Ordering is not structural
 
 Equality recurses; ordering does not. The orderable types are exactly the
-scalars `Int`, `Float`, `Char` and `Text` — and `Byte`, the type the `byte`
-input atomic produces, which no annotation can name. `Bool` and `Unit` have no
+scalars `Int`, `Float`, `Char` and `Text`. `Bool` and `Unit` have no
 defined order, and no composite has one: not a tuple, not a record, not an enum,
 not a collection.
 
@@ -306,9 +305,8 @@ praxis: 1 error(s)
 ```
 
 The numeric set is `Int` and `Float` — and `%` is narrower still, undefined for
-`Float`, which is a rule at one operator rather than a capability at all. (An
-arithmetic operator settles on `Text` or `Float` when either operand is one and
-on `Int` otherwise, so a `Byte` has no arithmetic.) Orderable and numeric are
+`Float`, which is a rule at one operator rather than a capability at all.
+Orderable and numeric are
 **different sets**: `Text` and `Char` are ordered and are not numbers, `Bool` is
 neither.
 

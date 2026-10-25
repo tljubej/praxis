@@ -5,8 +5,8 @@
 //! and hashing. This module answers those questions for the type system.
 //!
 //! The rules (§5.5) are:
-//! - `Int`, `Bool`, `Char`, `Byte`, `Text`, `UInt`, `Float`, `Unit` are
-//!   equatable and hashable.
+//! - `Int`, `Bool`, `Char`, `Text`, `UInt`, `Float`, `Unit` are equatable and
+//!   hashable.
 //! - Tuples, records, and enums are equatable/hashable iff **every** contained
 //!   type (tuple elements, record fields, every enum-variant payload) is.
 //! - Collections (`Vec[T]`) are equatable/hashable iff their element type is.
@@ -334,7 +334,7 @@ pub fn supports_hash_stable(db: &TypeDb, t: Type) -> bool {
 /// True iff `t` admits arithmetic — `+`, `-`, `*`, `/`, unary minus, and the
 /// numeric sinks (§4.12).
 ///
-/// `Int`, `UInt`, `Byte` and `Float`, and nothing else. `Bool` is not a number
+/// `Int`, `UInt` and `Float`, and nothing else. `Bool` is not a number
 /// however it is represented, `Char` is a scalar value and not an arithmetic
 /// one, and `Text` has `+` only as concatenation, which is a different rule at
 /// a different site.
@@ -345,9 +345,7 @@ pub fn supports_hash_stable(db: &TypeDb, t: Type) -> bool {
 pub fn supports_numeric(db: &TypeDb, t: Type) -> bool {
     use praxis_stdlib::type_pattern::ScalarType;
     match db.data(db.follow(t)) {
-        TypeData::Scalar(
-            ScalarType::Int | ScalarType::UInt | ScalarType::Byte | ScalarType::Float,
-        ) => true,
+        TypeData::Scalar(ScalarType::Int | ScalarType::UInt | ScalarType::Float) => true,
         // No values, so every capability holds vacuously — a divergent branch
         // must not be what makes an addition illegal.
         TypeData::Never => true,
@@ -360,7 +358,7 @@ pub fn supports_numeric(db: &TypeDb, t: Type) -> bool {
 /// True iff values of type `t` are orderable (§5.4 `SupportsOrd`, ADR-045):
 /// usable in a heap, sortable, or comparable with `<`/`>`/`<=`/`>=`.
 ///
-/// The orderable types are the scalars `Int`/`UInt`/`Byte`/`Float`/`Char`/`Text`.
+/// The orderable types are the scalars `Int`/`UInt`/`Float`/`Char`/`Text`.
 /// **Nothing else is** — not tuples, not collections, not records or enums, not
 /// functions.
 ///
@@ -391,7 +389,6 @@ pub fn supports_ord(db: &TypeDb, t: Type) -> bool {
         TypeData::Scalar(
             ScalarType::Int
             | ScalarType::UInt
-            | ScalarType::Byte
             | ScalarType::Float
             | ScalarType::Char
             | ScalarType::Text,

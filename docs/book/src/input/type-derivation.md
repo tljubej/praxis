@@ -57,11 +57,11 @@ error[Y001]: expected Bool, found Float
   6 | var d: Bool = read float
     |               ^^^^^^^^^^ expected Bool, found Float
 
-error[Y001]: expected Bool, found Byte
+error[Y001]: expected Bool, found Int
 
   t-atom-types.px:7:15
   7 | var e: Bool = read byte
-    |               ^^^^^^^^^ expected Bool, found Byte
+    |               ^^^^^^^^^ expected Bool, found Int
 
 error[Y001]: expected Bool, found Char
 
@@ -87,10 +87,10 @@ praxis: 8 error(s)
 An editor shows the same type without the deliberate error — see [inference in
 the editor](../types/editor.md).
 
-A few things are worth noting from that run. `uint` and `digit` are both `Int`:
-the non-negativity of `uint` and the one-digit rule of `digit` are parse rules,
-not separate types. `byte` is `Byte` — a decimal number in `0..=255`, not a raw
-input byte. `word`, `identifier`, `text` and `rest` are all `Text`. The full
+A few things are worth noting from that run. `uint`, `digit` and `byte` are all
+`Int`: the non-negativity of `uint`, the one-digit rule of `digit` and the
+`0..=255` of `byte` are parse rules, not separate types — and `byte` is a
+decimal number, not a raw input byte. `word`, `identifier`, `text` and `rest` are all `Text`. The full
 list is in [atomic parsers](atoms.md).
 
 ## Templates

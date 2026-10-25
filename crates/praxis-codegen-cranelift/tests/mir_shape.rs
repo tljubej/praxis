@@ -120,8 +120,7 @@ fn the_sample_loop_proves_no_scalars_descriptor_at_all() {
     );
     assert_eq!(
         census.count(InstKind::ExtractScalar(ScalarKind::Char))
-            + census.count(InstKind::ExtractScalar(ScalarKind::Float))
-            + census.count(InstKind::ExtractScalar(ScalarKind::Byte)),
+            + census.count(InstKind::ExtractScalar(ScalarKind::Float)),
         0,
         "an integer loop proves no other scalar; a proof site of a kind with \
          no inline form would not be a proof at all: {census:?}"

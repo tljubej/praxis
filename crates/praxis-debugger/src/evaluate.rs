@@ -345,7 +345,6 @@ fn scalar_type_of(v: praxis_runtime::ScalarValue) -> praxis_typeck::ScalarType {
         S::Bool(_) => T::Bool,
         S::Float(_) => T::Float,
         S::Char(_) => T::Char,
-        S::Byte(_) => T::Byte,
     }
 }
 
@@ -364,7 +363,6 @@ fn box_scalar(runtime: &Runtime, v: praxis_runtime::ScalarValue) -> GcRef {
         S::Bool(b) => runtime.alloc_bool(b),
         S::Float(f) => runtime.alloc_float(f),
         S::Char(c) => runtime.alloc_char(c as u32),
-        S::Byte(b) => runtime.alloc_byte(b),
     }
 }
 
@@ -1261,22 +1259,6 @@ mod tests {
             );
             assert_eq!(synthetic.bindings.len(), 1, "{spelling}");
         }
-
-        // **`Byte` is the fifth payload and the one that does not bind**: §4.3
-        // reserves `Byte` and `UInt` without giving them a source spelling, so
-        // `Speller::spell` refuses them and no synthetic parameter can name
-        // one. What matters is *which* refusal it earns — the unbound note,
-        // naming the local and its unspellable type, and not "not defined".
-        let mut db = TypeDb::new();
-        let int = db.int();
-        let frame = frame_with(vec![scalar_local("n", S::Byte(3), int)]);
-        let synthetic = synthesize(&mut db, &frame, "n");
-        assert!(synthetic.bindings.is_empty());
-        assert_eq!(
-            synthetic.unbound,
-            vec![("n".to_string(), "Byte".to_string())],
-            "an unspellable scalar is reported as unbound, not as unknown"
-        );
     }
 
     /// …and reclaimed storage is the one slot state that does not bind, which
@@ -1316,7 +1298,6 @@ mod tests {
             (runtime.alloc_unit(), "Unit"),
             (runtime.alloc_bool(true), "Bool"),
             (runtime.alloc_int(1), "Int"),
-            (runtime.alloc_byte(1), "Byte"),
             (runtime.alloc_char('x' as u32), "Char"),
             (runtime.alloc_float(1.5), "Float"),
             (runtime.alloc_text("x"), "Text"),

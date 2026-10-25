@@ -30,7 +30,7 @@
 //! answers `Vec[{ x: Int, y: Int }]`.
 //!
 //! Spelling is **fallible on purpose**: a type with no source syntax (an
-//! unresolved `?T`, a `Byte`, the internal `Seq`) returns `None` rather than
+//! unresolved `?T`, a `UInt`, the internal `Seq`) returns `None` rather than
 //! text the parser will reject. The caller drops that one binding, which costs
 //! the local and not the whole command.
 
@@ -335,9 +335,9 @@ pub fn humanize(minted: &[(String, String)], rendered: &str) -> String {
     out
 }
 
-/// The scalar names the type grammar accepts. `UInt` and `Byte` are reserved but
-/// unwritable (§4.3, ADR-007): annotating one is `N002 unknown type`, so a local
-/// of that type has no spelling and is dropped rather than mis-spelled.
+/// The scalar names the type grammar accepts. `UInt` is reserved but unwritable
+/// (§4.3, ADR-007): annotating it is `N002 unknown type`, so a local of that
+/// type has no spelling and is dropped rather than mis-spelled.
 fn spell_scalar(s: ScalarType) -> Option<&'static str> {
     match s {
         ScalarType::Int
@@ -345,7 +345,7 @@ fn spell_scalar(s: ScalarType) -> Option<&'static str> {
         | ScalarType::Bool
         | ScalarType::Char
         | ScalarType::Float => Some(s.name()),
-        ScalarType::UInt | ScalarType::Byte => None,
+        ScalarType::UInt => None,
     }
 }
 
@@ -652,7 +652,6 @@ mod tests {
         let var = db.fresh_var();
         let vec_of_var = vec_of(&mut db, var);
         let never = db.never();
-        let byte = db.scalar(ScalarType::Byte);
         let uint = db.scalar(ScalarType::UInt);
         let int = db.int();
         let seq = db
@@ -666,7 +665,6 @@ mod tests {
             (var, "?T"),
             (vec_of_var, "Vec[?T]"),
             (never, "Never"),
-            (byte, "Byte"),
             (uint, "UInt"),
             (seq, "Seq[Int]"),
         ] {

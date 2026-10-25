@@ -105,20 +105,16 @@ impl DescriptorClass {
     /// The class of the object an [`Inst::ExtractScalar`] or
     /// [`Inst::Materialize`] of this payload width belongs to.
     ///
-    /// `None` for [`ScalarKind::Byte`], and for
-    /// [`ScalarKind::BYTE_HAS_NO_WRAPPER`]'s reason: there is no
-    /// `praxis_alloc_byte` row, so there is no descriptor and no class. The
-    /// absence propagates as an absence of proof rather than as `Int`'s class,
-    /// which is what the two panicking arms in `ir.rs` refuse to do.
+    /// Total: every payload width is one class's (ADR-166 retired the one
+    /// kind that had no descriptor).
     #[inline]
     #[must_use]
-    pub const fn of_scalar(scalar: ScalarKind) -> Option<DescriptorClass> {
+    pub const fn of_scalar(scalar: ScalarKind) -> DescriptorClass {
         match scalar {
-            ScalarKind::Int => Some(DescriptorClass::Int),
-            ScalarKind::Bool => Some(DescriptorClass::Bool),
-            ScalarKind::Char => Some(DescriptorClass::Char),
-            ScalarKind::Float => Some(DescriptorClass::Float),
-            ScalarKind::Byte => None,
+            ScalarKind::Int => DescriptorClass::Int,
+            ScalarKind::Bool => DescriptorClass::Bool,
+            ScalarKind::Char => DescriptorClass::Char,
+            ScalarKind::Float => DescriptorClass::Float,
         }
     }
 
@@ -250,11 +246,7 @@ fn def_of(inst: &Inst) -> Option<(LocalId, Def)> {
     let def = match inst {
         Inst::ConstGc { konst, .. } => Def::Produces(DescriptorClass::of_gc_const(*konst)),
         Inst::Alloc { alloc, .. } => Def::Produces(DescriptorClass::of_alloc(alloc)),
-        // `None` is `ScalarKind::Byte`, which has no descriptor to prove.
-        Inst::Materialize { scalar, .. } => match DescriptorClass::of_scalar(*scalar) {
-            Some(class) => Def::Produces(class),
-            None => Def::Opaque,
-        },
+        Inst::Materialize { scalar, .. } => Def::Produces(DescriptorClass::of_scalar(*scalar)),
         Inst::MoveGc { src, .. } => Def::CopyOf(*src),
         _ => Def::Opaque,
     };

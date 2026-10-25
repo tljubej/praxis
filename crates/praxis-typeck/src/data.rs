@@ -42,8 +42,9 @@ impl EnumDefId {
 /// never re-declares "what the built-in scalars are" (rule 20.3). `Unit` is kept
 /// as its own variant, mirroring how [`praxis_stdlib::TypePattern`] splits `Unit`
 /// from `Scalar` (the stdlib models `Unit` as a sibling variant, not a scalar).
-/// `UInt` and `Byte` are reserved but not constructible: an annotation naming
-/// one surfaces as an "unknown type" name diagnostic (ADR-007), per §4.3.
+/// `UInt` is reserved but not constructible: an annotation naming it surfaces
+/// as an "unknown type" name diagnostic (ADR-007), per §4.3. `Byte` is not a
+/// type at all: the `byte` input atomic reads an `Int` (ADR-166).
 ///
 /// [`Collection`](Self::Collection) lets the inference engine represent `Vec[T]`
 /// and drive method dispatch (ADR-010) against the receiver type.

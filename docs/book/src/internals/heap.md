@@ -135,14 +135,14 @@ or into swept storage is rejected rather than followed.
 
 Everything payload-aware is centralized in the descriptor rather than scattered
 across type switches: `trace`, `drop_value`, `format`, and optional `equals`,
-`hash`, `compare` and `owned_bytes` callbacks. There are exactly 22 built-in
-descriptors — six scalars (`Int`, `Float`, `Bool`, `Char`, `Unit`, and the
-`Byte` the `byte` input atomic produces), `Text`, the nine collections, `Range`,
-and the generic `Record`, `Tuple`, `Enum`, `Closure` and `VarCell` shapes. They
+`hash`, `compare` and `owned_bytes` callbacks. There are exactly 21 built-in
+descriptors — five scalars (`Int`, `Float`, `Bool`, `Char` and `Unit`), `Text`,
+the nine collections, `Range`, and the generic `Record`, `Tuple`, `Enum`,
+`Closure` and `VarCell` shapes. They
 are `static`, because descriptor *pointer* identity is what the runtime
 compares.
 
-`compare` is carried by exactly the eleven a `Map` key or `Set` member can be —
+`compare` is carried by exactly the ten a `Map` key or `Set` member can be —
 the scalars, `Text`, `Range`, `Record`, `Tuple` and `Enum` — and is `None` on the
 nine collections, `Closure` and `VarCell`, none of which can ever be a key. That
 is what makes the order a container walks its keys in total, and it is a

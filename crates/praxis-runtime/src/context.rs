@@ -1300,11 +1300,6 @@ impl Runtime {
         self.immortals.bool_(value)
     }
 
-    /// Allocate a `Byte` (§4.3).
-    pub fn alloc_byte(&self, value: u8) -> GcRef {
-        self.heap.alloc_unpaced(crate::scalars::BYTE_PAYLOAD, value)
-    }
-
     /// Allocate a `Char` (§4.3), or answer the interned immortal when `value` is
     /// ASCII ([`crate::small_char`]). Panics if `value` is not a valid scalar
     /// value.
@@ -1469,17 +1464,6 @@ impl GcRef {
         );
         // SAFETY: descriptor check confirms payload is BoolPayload.
         unsafe { read_bool(*self) }
-    }
-
-    /// Read a `Byte` payload (§4.3).
-    pub fn as_byte(&self) -> u8 {
-        assert_eq!(
-            self.descriptor().id(),
-            crate::scalars::BYTE.id(),
-            "not a Byte"
-        );
-        // SAFETY: descriptor check confirms payload is u8.
-        unsafe { *self.payload::<u8>() }
     }
 
     /// Read a `Char` payload as a Rust `char` (§4.3).
@@ -1810,8 +1794,6 @@ mod tests {
         assert_eq!(i.as_int(), -123);
         let b = rt.alloc_bool(true);
         assert!(b.as_bool());
-        let by = rt.alloc_byte(200);
-        assert_eq!(by.as_byte(), 200);
         let c = rt.alloc_char('€' as u32);
         assert_eq!(c.as_char(), '€');
         let t = rt.alloc_text("héllo");

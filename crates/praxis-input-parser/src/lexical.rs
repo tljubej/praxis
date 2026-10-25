@@ -31,12 +31,10 @@ pub struct AtomicRead<'a> {
 /// An atomic's value, before anything allocates it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AtomicValue<'a> {
-    /// `int`, `uint`, `digit`.
+    /// `int`, `uint`, `digit`, `byte`.
     Int(i64),
     /// `float`.
     Float(f64),
-    /// `byte`.
-    Byte(u8),
     /// `char`.
     Char(char),
     /// `word`, `identifier`, `text`, `rest` — a slice of what was read.
@@ -108,13 +106,14 @@ impl AtomicKind {
                 }
             }
             AtomicKind::Byte => {
-                // A decimal integer in `0..=255`, not a raw input byte.
+                // A decimal integer in `0..=255`, not a raw input byte. The range
+                // is the parse rule; the value is an `Int` (ADR-166).
                 let (digits, len) = take_int_run(s);
                 if digits.is_empty() {
                     return miss(0);
                 }
                 match digits.parse::<u8>() {
-                    Ok(v) => read(len, AtomicValue::Byte(v)),
+                    Ok(v) => read(len, AtomicValue::Int(i64::from(v))),
                     Err(_) => miss(len),
                 }
             }
