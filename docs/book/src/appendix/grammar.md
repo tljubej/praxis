@@ -14,7 +14,7 @@ production below describes what is *accepted*, and every rejection carries a
 
 ## Notation
 
-```text
+```text,fragment
 x?          zero or one
 x*          zero or more
 x+          one or more
@@ -56,7 +56,7 @@ expression`.
 
 Seventeen, and that is the whole list:
 
-```text
+```text,fragment
 var  fn  if  else  while  for  in  loop  match  return  break  continue
 read  struct  enum  true  false
 ```
@@ -70,7 +70,7 @@ parser-DSL names mean anything only inside a `read` or `parse` body.
 
 ### Literals
 
-```text
+```text,fragment
 digits    := digit ("_"? digit)*
 IntLit    := digits
 FloatLit  := digits "." digits exponent?
@@ -135,7 +135,7 @@ ending.
 
 Lexed by longest match, so the multi-character forms are never their prefixes:
 
-```text
+```text,fragment
 ->   =>   ==   !=   <=   >=   ..   ..=   ||   &&
 +=   -=   *=   /=   %=
 (  )  {  }  [  ]  ,  .  :  ;  |  &  +  -  *  /  %  =  !  <  >  ?  #
@@ -298,7 +298,7 @@ same
 
 ## Files, statements and declarations
 
-```text
+```text,fragment
 source_file  := statement*
 
 statement    := var_stmt
@@ -367,13 +367,13 @@ marker's guard.
 
 A block's value is its trailing expression:
 
-```text
+```text,fragment
 block        := "{" statement* "}"
 ```
 
 ## Expressions
 
-```text
+```text,fragment
 expr         := prefix (infix_op expr)*     -- folded by the precedence table
 
 prefix       := "read" parser_expr
@@ -500,7 +500,7 @@ Assignment is **not** an infix operator. `=` and `+=` are statement-level, so
 
 ## Patterns
 
-```text
+```text,fragment
 pattern       := "_"
                | IntLit | TextLit | CharLit | "true" | "false"
                | Ident                                       -- bind, or a payload-less variant
@@ -540,7 +540,7 @@ three: match arms, the `for` binding, and closure parameters.
 
 ## Types
 
-```text
+```text,fragment
 type      := atom_type ("->" type)?                -- function type, right-associative
 atom_type := Ident ("[" type ("," type)* ","? "]")?
            | "(" (type ("," type)* ","?)? ")"      -- tuple (2+) or grouped type
@@ -559,7 +559,7 @@ carries no suggestion.
 insignificant; whitespace *inside* a backtick template is significant and has
 its own rules.
 
-```text
+```text,fragment
 read_expr    := "read" parser_expr
 parse_expr   := "parse" "(" expr "," parser_expr ")"
 
@@ -603,7 +603,7 @@ A name that is not on this list and is not followed by `(` is
 
 ### Templates
 
-```text
+```text,fragment
 template      := "`" template_part* "`"
 template_part := literal_run | ws_escape | capture
 capture       := "{" Ident ":" parser_expr "}"    -- named

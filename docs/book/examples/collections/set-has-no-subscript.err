@@ -1,0 +1,7 @@
+error[Y020]: values of type `Set[Int]` cannot be indexed with 1 index(es)
+
+  set-has-no-subscript.px:4:5
+  4 | out(s[0])
+    |     ^^^^ values of type `Set[Int]` cannot be indexed with 1 index(es)
+
+praxis: 1 error(s)

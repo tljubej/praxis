@@ -114,7 +114,7 @@ praxis: 1 error(s)
 …and naming a payload-carrying variant with **no parentheses at all**. `Stay` is
 a pattern because `Stay` carries nothing; a bare `Step` is not:
 
-```text
+```text,excerpt
 error[Y124]: `Step` in `Move` holds 2 value(s), but this pattern names 0
 
 help: name the payload, or `_` for each slot you do not need

@@ -1,0 +1,7 @@
+error[Y001]: expected (Map[Text, Int], Text) -> ?T, found (Vec[Int], Int) -> ?T
+
+  subscript-two-receiver-kinds.px:8:5
+  8 | out(first([1, 2], 0))
+    |     ^^^^^^^^^^^^^^^^ expected (Map[Text, Int], Text) -> ?T, found (Vec[Int], Int) -> ?T
+
+praxis: 1 error(s)

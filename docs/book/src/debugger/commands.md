@@ -72,7 +72,7 @@ what the banner says.
 Print every frame in the snapshot, innermost first, then a line naming the
 selected one. The number sits in a three-column field so the names line up.
 
-```text
+```text,fragment
 #{N}   {function name}
   (frame {selected} selected)
 ```
@@ -88,7 +88,7 @@ leaves the selection alone; an `N` that is not a number is a usage line.
 toward the callee. Each prints the newly selected frame the way `frame N` does,
 or refuses at the end of the chain:
 
-```text
+```text,excerpt
 already at the outermost frame
 already at the innermost frame
 ```
@@ -130,7 +130,7 @@ Praxis crash> quit
 
 Print the selected frame's slots, in two labeled sections.
 
-```text
+```text,fragment
   locals:
     {name}: {Type} = {value}
   temps:
@@ -282,7 +282,7 @@ a method would give you back.
 
 `p` with the type in front, separated by `: `.
 
-```text
+```text,fragment
 {Type}: {value}
 ```
 
@@ -411,7 +411,7 @@ re-installed, and the program's entry point is called again.
 If the re-run faults, the new snapshot replaces the old one and the frame cursor
 resets to 0:
 
-```text
+```text,fragment
 program faulted: {kind}
 {N} frame(s); frame 0 selected.
 ```
@@ -428,7 +428,7 @@ fix the source in another, type `reload`.
 
 A compilation that fails leaves everything as it was:
 
-```text
+```text,fragment
 error: {diagnostic}
 (session unchanged — the old snapshot is still active)
 ```

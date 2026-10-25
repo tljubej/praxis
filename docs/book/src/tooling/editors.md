@@ -95,7 +95,7 @@ then the innermost expression with a recorded type.
 A method hover is the catalog row dispatch selected, so the signature shown is
 the one the compiler will use, and the sentence under it is the catalog's own:
 
-```text
+```text,fragment
 Vec[Int].sum() -> Int
 
 Sum the (Int) elements.
@@ -104,7 +104,7 @@ Sum the (Int) elements.
 A parser constructor hovers as its signature and its documentation, followed by
 the type the whole expression synthesizes and what that type is the type *of*:
 
-```text
+```text,fragment
 lines(parser) -> Vec[T]
 
 Split the region into lines and apply the parser to each. Every line must be consumed whole.
@@ -119,7 +119,7 @@ prelude's own sentence, which for the graph helpers is most of what there is to
 know — the scheme names two type variables and does not say that the closure
 *is* the graph:
 
-```text
+```text,fragment
 bfs: forall T. (T, (T) -> Vec[T]) -> Vec[T]
 
 Breadth-first walk: `bfs(start, |s| neighbors(s))` answers every state reached, in the order it was reached.
@@ -127,7 +127,7 @@ Breadth-first walk: `bfs(start, |s| neighbors(s))` answers every state reached, 
 
 A name in **type position** hovers too, and answers with what the type is:
 
-```text
+```text,fragment
 Int
 
 Signed 64-bit integer. Written `42` or `1_000_000`.
@@ -424,19 +424,19 @@ shows an error and silently ignores an empty edit. Take the seven-line program
 from [Inlay hints](#inlay-hints) above, and put the cursor on its `total`.
 Renaming it to `out`:
 
-```text
+```text,fragment
 renaming to `out` would change what `out` on line 7 refers to
 ```
 
 Renaming it to `add`:
 
-```text
+```text,fragment
 renaming to `add` would change what `add` on line 5 refers to
 ```
 
 Renaming it to a keyword:
 
-```text
+```text,fragment
 `match` is a keyword
 ```
 

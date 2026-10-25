@@ -32,7 +32,7 @@ described [below](#tuples).
 
 Every collection but `Range` is built by calling its name:
 
-```praxis
+```praxis,fragment
 var v = Vec()
 var q = Deque()
 var m = Map()
@@ -47,7 +47,7 @@ The element types come from what the program later puts in. When that is not
 enough — or when you would rather say it than derive it — write the type
 arguments in brackets before the parentheses:
 
-```praxis
+```praxis,fragment
 var counts = Counter[(Int, Int)]()
 var ages = Map[Text, Int]()
 ```

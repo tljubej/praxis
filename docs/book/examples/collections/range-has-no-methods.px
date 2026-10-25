@@ -1,0 +1,3 @@
+// A `Range` has no methods at all; walk it, or turn it into a `Vec` first.
+var r = 0..3
+out(r.len())

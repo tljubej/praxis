@@ -1,0 +1,4 @@
+// A `Counter` reads an absent key as zero, so "keep the smaller" would have to
+// say something about that zero. It has a plain store and no `min=`.
+var counts = Counter()
+counts["a"] min= 3

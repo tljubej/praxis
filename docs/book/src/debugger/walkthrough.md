@@ -275,7 +275,7 @@ Edit the file in your editor — the debugger holds no lock on it — and type
 succeeds, discards the old machine code and snapshot and re-runs against the
 same input the first run was given:
 
-```text
+```text,fragment
 Praxis crash> reload
 5
 program completed: Unit
@@ -289,7 +289,7 @@ clean run does not exit the debugger — so `quit` is how the session ends.
 
 If the edit does not compile, nothing is lost:
 
-```text
+```text,fragment
 Praxis crash> reload
 error: parse error: expected `)`, found unexpected token
 (session unchanged — the old snapshot is still active)
@@ -300,7 +300,7 @@ Praxis crash> p i
 The old snapshot, the old locals and the old `p` are all still there; fix the
 edit and type `reload` again. The same holds for a type error:
 
-```text
+```text,fragment
 Praxis crash> reload
 error: type error: expected Text, found Int
 (session unchanged — the old snapshot is still active)

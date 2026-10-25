@@ -86,7 +86,7 @@ out(totals[1])
 out(totals[5])
 ```
 
-```console
+```console,fragment
 $ praxis run nonint-partial.px --debug never
 10
 20
@@ -199,15 +199,12 @@ many live collections per frame gets fewer. Every one of those frames is in the
 backtrace. A function that recurses past its budget
 
 ```praxis
-fn depth(n: Int) -> Int {
-    if n == 0 { 0 } else { 1 + depth(n - 1) }
-}
-
-out(depth(100000))
+fn down(n) { if n == 0 { 0 } else { down(n - 1) + 1 } }
+out(down(1000000))
 ```
 
 faults with `stack overflow (recursion limit)`, and the backtrace under it is
-eight thousand lines long: 7999 `depth` frames and the `<entry>` beneath them.
+eight thousand lines long: 7999 `down` frames and the `<entry>` beneath them.
 Pipe the run through `head` and read the first few; the interesting ones are the
 handful at the very bottom, where the recursion started.
 
@@ -307,7 +304,7 @@ frames.
 or a type error, the diagnostic is printed, the old JIT code and the old
 snapshot stay live, and the session continues exactly as it was:
 
-```text
+```text,fragment
 Praxis crash> reload
 error: parse error: expected `)`, found unexpected token
 (session unchanged — the old snapshot is still active)

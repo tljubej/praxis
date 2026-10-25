@@ -64,14 +64,14 @@ before any output — whether the program `read`s or not.
 It is a prefix expression, so it goes wherever a value goes. Store it in a
 rebindable variable:
 
-```praxis
+```praxis,fragment
 var values = read lines(int)
 values = values.filter(|value| value > 1)
 ```
 
 or pass it straight into a call:
 
-```praxis
+```praxis,fragment
 out(solve(read grid(char)))
 ```
 
@@ -110,7 +110,7 @@ constructor calls and atomic names, and its own whitespace means nothing —
 newlines, indentation and comments are ignored, because none of it describes
 input.
 
-```praxis
+```praxis,fragment
 read lines(
     // a comment here is a comment, not input
     `{x1:int},{y1:int} -> {x2:int},{y2:int}`,

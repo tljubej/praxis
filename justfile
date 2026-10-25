@@ -162,6 +162,13 @@ publish-vsix:
 # `docs/book/examples/`, and `book-verify` re-runs all of them against the
 # compiler in this tree and diffs the result against what the chapter prints.
 #
+# `book-verify` checks each example against its expectation file. That the
+# *chapter* still quotes those files is `cargo test`'s half:
+# `crates/praxis-cli/tests/book.rs` holds every ```praxis, ```text and
+# ```console fence in `docs/book/src` to them, and the catalog and diagnostic
+# tables to the registries. A fence that is cut down is marked `,excerpt` (still
+# checked); one that is not from an example at all is marked `,fragment`.
+#
 # **`book-verify` is part of `ci`**, and it is not there for documentation
 # tidiness: it is the only end-to-end coverage the crash debugger's expression
 # evaluator has, and the link it costs is one binary the developer building this

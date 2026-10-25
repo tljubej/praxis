@@ -1,0 +1,9 @@
+// A bare name is a pattern only for a variant that carries nothing. `Stay` is
+// one; `Step` holds two values, and a bare `Step` says nothing about them.
+enum Move { Step(Int, Int), Stay }
+
+var m = Step(1, 2)
+out(match m {
+    Step => 1
+    Stay => 0
+})

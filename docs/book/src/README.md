@@ -74,7 +74,7 @@ you.
 out of bounds, a missing key, an integer overflow, a parse mismatch or a failed
 assertion stops the program and hands you the wreckage:
 
-```text
+```text,excerpt
 error: program faulted: index out of bounds
 
 Backtrace:
@@ -143,3 +143,9 @@ re-runs every one of them against the compiler in this repository and diffs the
 result against the output printed in the chapter. That includes the programs
 that are supposed to fail: the diagnostics and the debugger transcripts are
 captured the same way. If the language changes, this book breaks loudly.
+
+The other half is checked too: the compiler's test suite reads every chapter
+and fails on a code or output block that is no longer one of those files,
+whole or cut down, and on a link to a heading that is not there. The few
+blocks that are not examples at all — a grammar production, a syntax template,
+a screen of the full-screen debugger — say so in their markup.

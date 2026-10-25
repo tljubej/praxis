@@ -1,0 +1,4 @@
+// A `Set` answers membership with `contains`; it has no position to subscript.
+var s = Set()
+s.insert(1)
+out(s[0])

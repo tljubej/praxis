@@ -4,7 +4,7 @@ On a terminal, a fault opens a full-screen debugger: the frame chain, the
 selected frame's source, and its locals, all on screen at once, with the arrow
 keys moving between frames.
 
-```text
+```text,fragment
  ✗ division by zero  ·  3 frame(s)
 ╭ backtrace ───────────────────────╮╭ ratio · ratio.px ────────────────────────────────────────╮
 │▶ #0  ratio   :4                  ││  3 │ fn ratio(a, b) {                                    │
@@ -136,7 +136,7 @@ whichever pane holds focus, while `u` and `d` move frames from anywhere.
 [command reference](commands.md), including `p EXPR`, `type EXPR`, `heap EXPR`,
 `restart` and `reload`. Results land in the output pane.
 
-```text
+```text,fragment
 ╭ output ──────────────────────────────────────────────────╮
 │Type `:` to run a command, `?` for keys.                  │
 │↑↓ or j/k select a frame; u/d walk the call stack.        │

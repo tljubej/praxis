@@ -1,0 +1,10 @@
+error[Y124]: `Step` in `Move` holds 2 value(s), but this pattern names 0
+
+  match-variant-without-its-payload.px:7:5
+  7 |     Step => 1
+    |     ^^^^ `Step` in `Move` holds 2 value(s), but this pattern names 0
+
+help: name the payload, or `_` for each slot you do not need
+      Step(_, _)
+
+praxis: 1 error(s)

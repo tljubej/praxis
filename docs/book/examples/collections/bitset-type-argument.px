@@ -1,0 +1,5 @@
+// `BitSet` is a set of `Int`s and takes no type argument, so giving it one is a
+// wrong count rather than a wrong type.
+var bits = BitSet[Int]()
+bits.insert(3)
+out(bits)

@@ -80,7 +80,7 @@ what its neighbours are.
 The conversion the second error asks for is written, and it is written
 explicitly:
 
-```praxis
+```praxis,fragment
 out("count: " + (3).to_text())
 ```
 
@@ -351,7 +351,7 @@ says at the call site that nothing goes between.
 `Text`](#a-text-is-iterable), and it is how a `Grid` row is drawn back as the
 line it was read from:
 
-```praxis
+```praxis,fragment
 for y in 0..g.height() { out(g.row(y).to_text()) }
 ```
 

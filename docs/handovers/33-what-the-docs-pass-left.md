@@ -797,6 +797,52 @@ A second, cheaper gate in the same test: the method-catalog tables against
 `DiagCode` registry. Both were compared by hand in this pass; the catalog had
 drifted by two rows and the index by three messages.
 
+**Fixed**, all of it, as four tests in `crates/praxis-cli/tests/book.rs` (the
+file item 37 started), each with a test of its own reader beside it.
+`every_fence_in_the_book_quotes_an_example` holds every ```praxis, ```text and
+```console fence to the examples as proposed, with three refinements. A
+`.session` counts both as recorded (a reader piping the commands in, which is
+how `breakpoints.md` shows one) and with each `.cmds` line typed after its
+prompt; a console fence's output is matched run by run between its `$ ` lines,
+and one of commands alone has nothing to compare; and `{{#include}}` is a quote
+if the file is there. The marks are `excerpt` and `fragment`, and `excerpt` is
+*checked*: its lines must be one file's, in order, with gaps — so a transcript
+cut to the lines a paragraph is about still cannot drift. A mark is held to what
+it says both ways (an `excerpt` that quotes whole, or a `fragment` that quotes
+or elides, is told to change it), and an unknown mark is refused. At this tree
+the gate marked 4 excerpts and 61 fragments (14 of them `praxis`: syntax shapes,
+partial programs) and turned 9 fences into quotes: item 39's, a `depth`
+recursion in noninteractive.md that is now the `recursion-limit` example it
+duplicated, and seven one-line diagnostics nothing had checked — six in
+collections.md and enums.md's bare-`Step` `Y124` — which are now examples,
+`collections/{bitset-type-argument,set-has-no-subscript,subscript-two-receiver-kinds,counter-has-no-updating-store,range-has-no-methods,vec-has-no-contains}`
+and `records-enums/match-variant-without-its-payload`, each producing exactly
+the line the chapter prints. `every_link_in_the_book_reaches_its_target` checks
+374 relative links and their anchors by mdBook's id rule (repeats get `-1`,
+`-2`); it finds `f2ae255`'s one broken anchor, `scalars.md#escapes`, in the
+tree before it. `the_method_catalog_chapter_is_the_catalog` finds every
+`builtin_catalog()` row exactly once under its receiver (the pipeline's under
+`## The pipeline`, subscripts by their spelling) and compares the signature, the
+result, **Mutates** against purity, **Allocates** and **Faults** against the
+manifest — **Faults** only for a row with a wrapper, since the chapter says a
+fused row's is what the fused code does — and the four counts its prose states,
+in digits and in words. **What it does** is not compared: it is edited from the
+row's `doc`, which carries ADR and section references (`(ADR-086)`, `(D1)`)
+that LSP hover shows to users verbatim — worth a look on its own.
+`the_diagnostic_index_is_the_registry` finds every `DiagCode::ALL` code once,
+in its category's section, and no row for an unregistered one; and since a
+message is built where it is raised rather than stored with its code, it checks
+every `error[CODE]: …` line of every `.err` in the book against the forms that
+code's row lists (`{…}` and `…` match anything; a list trailing off in a bare
+`…` is open). That found two gaps nobody had listed: `N010`'s full message was
+split across two code spans and fit neither, and `I014`'s skip-policy message
+was missing — both rows now carry the forms. Against the chapters as they were
+before `f2ae255`, the catalog gate names `chunks`, `windows` and all four counts
+and the index gate names `Y003`, `I028`'s two messages and the `I014` gap; the
+fence gate names the two stale transcripts in expressions.md. The book's
+README, the justfile's book section and `verify.sh`'s header say what the marks
+are and that `cargo test` holds the chapters to the files.
+
 ## 35. Version strings in the docs are not moved by `set-version.sh`
 
 `scripts/set-version.sh` rewrites the sixteen versions in `Cargo.toml`, and
@@ -897,6 +943,11 @@ fence is `docs/book/examples/records-enums/match-a-grid-cell.px` minus its two
 comment blocks. The code and the output agree, so this is cosmetic, but it is
 the one `praxis` fence that matches no file and is not a fragment, and item 34's
 gate will flag it. Quote the file whole, or mark the fence.
+
+**Fixed** by quoting the file whole, comments and all; they say what the
+paragraphs around the fence say. Gate: item 34's
+`every_fence_in_the_book_quotes_an_example`, which reported this fence as
+leaving lines of `records-enums/match-a-grid-cell.px` out until it did.
 
 ---
 

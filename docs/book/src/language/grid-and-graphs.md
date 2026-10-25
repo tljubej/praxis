@@ -498,7 +498,7 @@ cell was.
 is not it — that prints `[., ., |]`. A `Vec[Char]` has a `to_text()`, so the
 line the grid was read from comes back one call later:
 
-```praxis
+```praxis,fragment
 for y in 0..grid.height() { out(grid.row(y).to_text()) }
 ```
 

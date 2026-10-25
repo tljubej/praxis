@@ -187,7 +187,7 @@ code is generated from it. It is never a program error.
 lets Cranelift's builder construct SSA, including the block parameters for loop
 backedges. Every generated function has the same signature:
 
-```text
+```text,fragment
 fn(RuntimeContext*, GcRef...) -> GcRef
 ```
 
@@ -290,7 +290,7 @@ names.
 | `PRAXIS_DUMP_VCODE` | the machine-level listing, same header |
 | `PRAXIS_DUMP_SLOTS` | one census line per function |
 
-```console
+```console,fragment
 $ PRAXIS_DUMP_SLOTS=all praxis run references-are-copied.px
 ;; praxis-dump slots `push_two`: gcloc=6 rootc=2 live=2 dbgvis=5 nameless=1 unrenderable=0
 ;; praxis-dump slots `rebind`: gcloc=11 rootc=2 live=2 dbgvis=10 nameless=4 unrenderable=0

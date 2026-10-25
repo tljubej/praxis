@@ -73,7 +73,7 @@ yes
 
 ## The pattern forms
 
-```text
+```text,fragment
 pattern := "_"                                            // wildcard
          | literal                                        // Int, Text, Char, true, false
          | Ident                                          // binding, or payload-less variant
@@ -125,6 +125,9 @@ the reason the literal exists: before it, a `Char` had no pattern form at all â€
 `Y001` and there was no third thing to write.
 
 ```praxis
+// Dispatching on a character is what a character literal is for: a `match` over
+// a grid cell, with the coverage check that an `if`/`else if` chain against
+// pre-bound variables could never have.
 fn cell(c: Char) -> Text {
     match c {
         '#' => "wall"
@@ -139,6 +142,8 @@ for c in row {
     out(cell(c))
 }
 
+// A `Char` is what a text subscript already answered, so the two spellings are
+// the same value.
 out('#' == row[0])
 ```
 

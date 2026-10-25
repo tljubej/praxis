@@ -130,7 +130,7 @@ place the two renderings differ.
 
 Then:
 
-```text
+```text,excerpt
 Entered crash debugger. 3 frame(s). Type `help` for commands.
 Praxis crash>
 ```

@@ -1,0 +1,7 @@
+error[Y007]: `BitSet` takes 0 type argument(s), but 1 were given
+
+  bitset-type-argument.px:3:18
+  3 | var bits = BitSet[Int]()
+    |                  ^^^^^ `BitSet` takes 0 type argument(s), but 1 were given
+
+praxis: 1 error(s)

@@ -112,7 +112,7 @@ uniformly "the byte the parser was looking at when it stopped".
 
 To turn the offset into a line, count the newlines before it:
 
-```console
+```console,fragment
 $ head -c 49 docs/book/examples/debugger-b/parse-depths.in | wc -l
       12
 $ sed -n 13p docs/book/examples/debugger-b/parse-depths.in

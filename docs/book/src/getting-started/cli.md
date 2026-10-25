@@ -4,7 +4,7 @@
 `--color`. The only other flags are `run`'s `--input` and `--debug`, and `lsp`'s
 `--stdio`.
 
-```console
+```console,fragment
 $ praxis --help
 Praxis is a small, statically typed, garbage-collected language for Advent of Code-style puzzle solving.
 
@@ -33,7 +33,7 @@ Options:
 
 ## `praxis run`
 
-```text
+```text,fragment
 praxis run <FILE> [--input <FILE>] [--debug auto|always|never] [--color auto|always|never]
 ```
 
@@ -112,7 +112,7 @@ The two are equivalent to the program and differ in when the bytes are read.
 `--input` is read **eagerly**, before the program starts, so an unreadable path
 is reported before any output is produced:
 
-```console
+```console,fragment
 $ praxis run sonar.px --input nope.txt
 error: failed to read input file `nope.txt`: No such file or directory (os error 2)
 $ echo $?
@@ -173,7 +173,7 @@ debugger](../debugger/entering.md).
 
 ## `praxis check`
 
-```text
+```text,fragment
 praxis check <FILE> [--color auto|always|never]
 ```
 
@@ -210,7 +210,7 @@ is right.
 
 ## `praxis lsp`
 
-```text
+```text,fragment
 praxis lsp [--stdio]
 ```
 

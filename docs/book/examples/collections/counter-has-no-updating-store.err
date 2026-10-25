@@ -1,0 +1,7 @@
+error[Y020]: values of type `Counter[?T]` cannot be updated with `min=` through 1 index(es)
+
+  counter-has-no-updating-store.px:4:1
+  4 | counts["a"] min= 3
+    | ^^^^^^^^^^^ values of type `Counter[?T]` cannot be updated with `min=` through 1 index(es)
+
+praxis: 1 error(s)

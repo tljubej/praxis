@@ -34,6 +34,11 @@
 # A `.px` with none of these is an error, not a skip: a skipped example is
 # exactly what this script exists to prevent.
 #
+# This script compares each example with its expectation file. That the chapter
+# still quotes those files — every ```praxis, ```text and ```console fence, with
+# `,excerpt` and `,fragment` marks for the exceptions — is checked by
+# `cargo test`, in `crates/praxis-cli/tests/book.rs`.
+#
 # Usage:
 #   docs/book/examples/verify.sh                    # check every example
 #   docs/book/examples/verify.sh --bless            # rewrite expectations from reality

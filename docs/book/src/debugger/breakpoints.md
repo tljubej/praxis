@@ -7,7 +7,7 @@ the program reaches it, it stops and shows you the frame.
 The mark is `:bp`, written after a statement — or on a line of its own, and with
 a condition when only some of the times it is reached are interesting:
 
-```praxis
+```praxis,fragment
 var doubled = seed * 2 :bp
 var doubled = seed * 2 :bp doubled > 100
 ```
@@ -169,7 +169,7 @@ happen — so it sees exactly what the frame would have shown you. `n < 0` above
 reads the loop variable; a condition on a trailing marker reads what the
 statement it marks just bound, because that statement has already run:
 
-```praxis
+```praxis,fragment
 var doubled = seed * 2 :bp doubled > 100
 ```
 
@@ -179,7 +179,7 @@ an `if` follows, and the same message.
 
 A guard goes on either kind of marker, including one on a line of its own:
 
-```praxis
+```praxis,fragment
 for row in grid {
     :bp row.len() == 0
     process(row)
@@ -202,7 +202,7 @@ expression, after a block — and anywhere a statement can begin. The `:` and th
 `bp` must be adjacent: `: bp` with a space is not a marker, the same rule
 [`min=`](../language/collections.md) lives under.
 
-```praxis
+```praxis,fragment
 var xs = [1, 2, 3] :bp        // after a binding
 xs.push(4) :bp                // after a call statement
 total = total + n :bp         // after an assignment

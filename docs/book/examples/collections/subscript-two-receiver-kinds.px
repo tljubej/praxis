@@ -1,0 +1,8 @@
+// A subscript is as generic as a method call and no more: the first call decides
+// what `c` is, and a second receiver kind is a disagreement about `first`.
+fn first(c, k) { c[k] }
+
+var ages = Map()
+ages["ada"] = 36
+out(first(ages, "ada"))
+out(first([1, 2], 0))

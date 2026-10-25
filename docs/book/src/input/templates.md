@@ -4,7 +4,7 @@ A backtick template describes one piece of input by looking like it. The
 characters between the backticks are the fixed text the input must have, and
 `{...}` marks the places where the interesting parts are.
 
-```praxis
+```praxis,fragment
 read lines(`{x1:int},{y1:int} -> {x2:int},{y2:int}`)
 ```
 

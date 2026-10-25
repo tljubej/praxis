@@ -1,0 +1,7 @@
+error[Y110]: no method `contains` on type `Vec[Int]` taking 1 argument(s)
+
+  vec-has-no-contains.px:4:7
+  4 | out(v.contains(2))
+    |       ^^^^^^^^ no method `contains` on type `Vec[Int]` taking 1 argument(s)
+
+praxis: 1 error(s)

@@ -173,7 +173,7 @@ through. A second renderer here would be a second opinion about what
 A hover answer is Markdown, and the type is inside a fenced `praxis` block so the
 editor colours it. On `points` in the file above the server sends:
 
-````text
+````text,fragment
 ```praxis
 points: Vec[{ x: Int, y: Int }]
 ```
@@ -182,7 +182,7 @@ points: Vec[{ x: Int, y: Int }]
 On the `len` of `points.len()` it sends the catalog row itself — receiver, name,
 parameters, result — and the row's own documentation:
 
-````text
+````text,fragment
 ```praxis
 Vec[{ x: Int, y: Int }].len() -> Int
 ```
@@ -201,7 +201,7 @@ sentence is written in the language server either; both come from the same
 `crates/praxis-stdlib/src/prelude.rs` table name resolution seeds the root scope
 from.
 
-````text
+````text,fragment
 ```praxis
 abs: (Int) -> Int
 ```
@@ -232,7 +232,7 @@ An input parser is a tree of constructors, and each node has a type of its own.
 Hovering `sections` gives the constructor's signature, its documentation, and the
 whole expression's result:
 
-````text
+````text,fragment
 ```praxis
 sections(parser) -> Vec[T]
 ```
@@ -251,7 +251,7 @@ Vec[Vec[{ a: Int, b: Int }]]
 Hovering the `lines` inside it gives **that node's** type, not the root's, and
 the label under it says which of the two you are looking at:
 
-````text
+````text,fragment
 ```praxis
 lines(parser) -> Vec[T]
 ```

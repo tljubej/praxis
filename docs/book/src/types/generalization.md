@@ -214,7 +214,7 @@ after `var value = 1` is a `Y001`; `var value = "text"` is a new binding.
 
 An assignment's target is decided by scope, not by spelling. In
 
-```praxis
+```praxis,fragment
 var a = 1
 a = 2
 var a = "s"

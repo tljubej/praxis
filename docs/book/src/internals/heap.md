@@ -281,7 +281,7 @@ The test itself is two words: has this heap allocated more bytes since the last
 collection than its current threshold. After each collection the threshold is
 recomputed as
 
-```text
+```text,fragment
 max( min(previous × 2, ceiling), live × 2, 64 KiB )
 ```
 

@@ -61,7 +61,7 @@ $ cargo build --release -p praxis-cli
 
 That produces `target/release/praxis`. Confirm it works:
 
-```console
+```console,fragment
 $ ./target/release/praxis --version
 praxis 0.3.0
 ```
@@ -216,7 +216,7 @@ Every program in this book that is shown together with its output is a real file
 under `docs/book/examples/`, and `docs/book/examples/verify.sh` re-runs all of
 them against the expectations printed here:
 
-```console
+```console,fragment
 $ ./docs/book/examples/verify.sh getting-started
 
 6 ok, 0 failed
