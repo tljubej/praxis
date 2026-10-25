@@ -665,6 +665,30 @@ fn the_parser_flags_are_the_skip_policies_and_the_constructor_flags() {
     }
 }
 
+/// The prose a user installs from: the two READMEs a user reads first, the
+/// extension's developer notes, and every chapter of the book.
+fn prose() -> Vec<PathBuf> {
+    let root = common::workspace_root();
+    let mut files = vec![
+        root.join("README.md"),
+        root.join("editors/vscode/README.md"),
+        root.join("editors/vscode/DEVELOPING.md"),
+    ];
+    let book = root.join("docs/book/src");
+    let mut stack = vec![book];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the book's source is readable") {
+            let path = entry.expect("a directory entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("md") {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
 /// **Gate 13.** Every extension id the documentation advertises is this
 /// manifest's.
 ///
@@ -687,24 +711,7 @@ fn the_docs_advertise_the_extension_id_the_manifest_carries() {
     let name = manifest["name"].as_str().expect("a name");
     let id = format!("{publisher}.{name}");
 
-    let root = common::workspace_root();
-    let mut files = vec![
-        root.join("README.md"),
-        root.join("editors/vscode/README.md"),
-        root.join("editors/vscode/DEVELOPING.md"),
-    ];
-    let book = root.join("docs/book/src");
-    let mut stack = vec![book];
-    while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).expect("the book's source is readable") {
-            let path = entry.expect("a directory entry").path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("md") {
-                files.push(path);
-            }
-        }
-    }
+    let files = prose();
 
     // The three shapes an id is written in, and how much of what follows the
     // marker is the id.
@@ -750,5 +757,129 @@ fn the_docs_advertise_the_extension_id_the_manifest_carries() {
         seen >= 6,
         "the gate found only {seen} advertised ids, which means it is not finding them; \
          the book and the READMEs each name the extension more than once"
+    );
+}
+
+/// The `X.Y.Z` at the start of `text`, if it starts with one: three runs of
+/// digits joined by two dots, and no fourth.
+fn leading_version(text: &str) -> Option<&str> {
+    let mut end = 0;
+    for part in 0..3 {
+        if part > 0 {
+            if !text[end..].starts_with('.') {
+                return None;
+            }
+            end += 1;
+        }
+        let digits = text[end..].bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+        end += digits;
+    }
+    // The digits ran out, so only a fourth part can disqualify it: `0.3.0.1` is
+    // not `0.3.0` followed by `.1`.
+    let fourth = text[end..]
+        .strip_prefix('.')
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    (!fourth).then(|| &text[..end])
+}
+
+/// The version reader takes exactly a three-part version and nothing longer.
+#[test]
+fn the_version_reader_takes_three_parts_and_no_more() {
+    assert_eq!(leading_version("0.3.0\n"), Some("0.3.0"));
+    assert_eq!(leading_version("12.40.7.vsix"), Some("12.40.7"));
+    assert_eq!(leading_version("0.3.0`"), Some("0.3.0"));
+    assert_eq!(leading_version("0.3"), None, "two parts are not a version");
+    assert_eq!(
+        leading_version("0.3.x"),
+        None,
+        "a wildcard is not a version"
+    );
+    assert_eq!(
+        leading_version("0.3.0.1"),
+        None,
+        "four parts are not a version"
+    );
+    assert_eq!(leading_version("v0.3.0"), None);
+}
+
+/// **Gate 14.** Every release number the documentation prints is this
+/// release's.
+///
+/// `scripts/set-version.sh` moves the sixteen versions in `Cargo.toml` and
+/// nothing else, and the prose carries the number too: the install chapter's
+/// `praxis --version` transcript, the `.vsix` a local install names, and the
+/// "`X.Y.x` of the extension is for `X.Y.x` of the toolchain" sentences. At
+/// `0.3.0` every one of them still said `0.2`, a release behind. A test catches
+/// what a rewrite in the script would, and also a number typed by hand.
+///
+/// Three shapes, each against the number it is a copy of: `praxis X.Y.Z` is the
+/// compiler's `--version`; `praxis-X.Y.Z.vsix` is the extension's own version,
+/// whose patch is free; and `X.Y.x` names a minor, which the two share.
+#[test]
+fn the_docs_print_the_version_this_release_carries() {
+    let compiler = env!("CARGO_PKG_VERSION");
+    let manifest = manifest();
+    let extension = manifest["version"]
+        .as_str()
+        .expect("the manifest carries a version");
+    let minor = compiler
+        .rsplit_once('.')
+        .map(|(minor, _)| format!("{minor}.x"))
+        .expect("a three-part version");
+
+    let mut seen = 0usize;
+    for path in prose() {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let mut check = |shape: &str, found: &str, expected: &str| {
+            seen += 1;
+            assert_eq!(
+                found,
+                expected,
+                "{} prints the {shape} `{found}`, and this release is `{expected}`; \
+                 `scripts/set-version.sh` does not move the docs, so set it by hand",
+                path.display()
+            );
+        };
+
+        for (offset, _) in text.match_indices("praxis ") {
+            if let Some(found) = leading_version(&text[offset + "praxis ".len()..]) {
+                check("compiler version", found, compiler);
+            }
+        }
+        for (offset, _) in text.match_indices("praxis-") {
+            let rest = &text[offset + "praxis-".len()..];
+            if let Some(found) = leading_version(rest)
+                && rest[found.len()..].starts_with(".vsix")
+            {
+                check("extension package", found, extension);
+            }
+        }
+        // `0.3.x` of the extension, or of the toolchain: two parts and a
+        // wildcard, then (past an optional backtick) ` of the `.
+        for (offset, _) in text.match_indices(".x") {
+            let before = &text[..offset];
+            let start = before
+                .rfind(|c: char| !(c.is_ascii_digit() || c == '.'))
+                .map_or(0, |i| i + 1);
+            let found = &text[start..offset + ".x".len()];
+            let after = text[offset + ".x".len()..].trim_start_matches('`');
+            if found.split('.').count() == 3
+                && found.split('.').take(2).all(|p| !p.is_empty())
+                && after.starts_with(" of the ")
+            {
+                check("minor", found, &minor);
+            }
+        }
+    }
+
+    assert!(
+        seen >= 5,
+        "the gate found only {seen} version strings, which means it is not finding them; \
+         the install chapter alone prints three"
     );
 }

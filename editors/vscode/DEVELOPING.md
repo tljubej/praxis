@@ -178,13 +178,14 @@ registry, and the Marketplace one is the awkward part — see the ADR.
 
 **The version tracks the compiler's minor.** The extension is a launcher for a
 particular toolchain, and a user who installs it should get one that speaks to
-the compiler `cargo install praxis-cli` gives them, so `0.2.x` of this extension
-belongs to `0.2.x` of the workspace. Gate 7 in `grammar.rs` enforces the major
+the compiler `cargo install praxis-cli` gives them, so `0.3.x` of this extension
+belongs to `0.3.x` of the workspace. Gate 7 in `grammar.rs` enforces the major
 and minor and leaves the patch free, which is what lets an extension-only fix
-ship as `0.2.1` without a compiler release.
+ship as `0.3.1` without a compiler release.
 
 So a release is: `just set-version X.Y.Z` at the root, bump `"version"` here to
-match, `just ci`, then the recipes above. Add the version to
+match, set the version the book and this file print by hand — gate 14 in
+`grammar.rs` names every one that disagrees — `just ci`, then the recipes above. Add the version to
 [CHANGELOG.md](CHANGELOG.md) — that file is the Marketplace's *Changelog* tab.
 
 The registry-side setup — the publisher, the namespace, and the credentials the

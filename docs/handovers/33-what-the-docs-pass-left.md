@@ -809,6 +809,20 @@ script rewrite them, or add a test (beside
 `praxis-X.Y.Z.vsix` and "`X.Y.x` of the extension" in the docs matches the
 workspace version. The test is better: it also catches a hand-written one.
 
+**Fixed** with the test. Gate 14 in `grammar.rs`,
+`the_docs_print_the_version_this_release_carries`, reads the version from the
+build and the extension's manifest rather than spelling it, and checks the
+three shapes in the files gate 13 reads (the root and extension READMEs,
+`DEVELOPING.md`, every chapter): `praxis X.Y.Z` against the compiler,
+`praxis-X.Y.Z.vsix` against the *extension's* version, since its patch is free
+and the package is named after it, and "`X.Y.x` of the …" against the shared
+minor. It found one more `f2ae255` had missed — `DEVELOPING.md` still said
+`0.2.x` of the extension belongs to `0.2.x` of the workspace — and each shape,
+set back to `0.2` in install.md, fails it. `the_version_reader_takes_three_parts_and_no_more`
+pins the reader (`0.3.x`, `0.3` and `0.3.0.1` are not versions).
+`set-version.sh` now prints the command that names every version to move by
+hand, and `DEVELOPING.md`'s release steps say so.
+
 ## 36. The site's benchmark table is hand-written
 
 `www/README.md` says "every count on the page is produced by running

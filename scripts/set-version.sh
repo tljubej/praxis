@@ -75,4 +75,8 @@ PY
 cargo update --workspace --quiet
 echo "Cargo.lock refreshed"
 echo
+echo "the docs print the version too, and this does not move them:"
+echo "  cargo test -p praxis-cli --test grammar the_docs_print_the_version"
+echo "names every one to set by hand."
+echo
 echo "next: review 'git diff', commit, then ./scripts/publish.sh --plan"
