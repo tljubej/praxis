@@ -4,12 +4,19 @@ p queue.push(4)
 p seen.insert(9)
 p { steps = 9; steps }
 p abs(steps - 5)
+p max(queue.len(), 2)
+p queue.map(|x| x * 10)
+p queue.filter(|q| q > steps + 1)
+p bfs(1, |n| if n < 4 { [n + 1] } else { [] })
+p queue.map(|x| { steps = x; x })
+p double(4)
+p queue.map(double)
 p |x| x + steps
+p out(steps)
 p for q in queue { q }
 p read int
 p while steps < 3 { steps }
 p { var t = steps + 1; t * 2 }
-p queue.map(|x| x + 1)
 type queue.push(4)
 type read int
 quit

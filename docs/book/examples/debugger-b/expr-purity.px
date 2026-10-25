@@ -1,7 +1,8 @@
 // The purity gate has to have something to refuse, so this frame holds a
-// mutable collection, and the session below asks it to mutate.
+// mutable collection and a closure, and the session below asks it to mutate.
 var seen = Set()
 seen.insert(3)
 var queue = [1, 2, 3]
 var steps = 0
+var double = |n| n * 2
 out(queue[7])

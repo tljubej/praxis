@@ -7,8 +7,8 @@
 //!
 //! This module implements that gate as a tree-walk over the typed expression
 //! the `p EXPR` evaluator builds. It rejects any node that could mutate state,
-//! consume input, diverge, or call into arbitrary user code. The accepted set
-//! is the pure, terminating, read-only fragment of the expression language:
+//! consume input, diverge, or run code it cannot see. The accepted set is the
+//! pure, terminating, read-only fragment of the expression language:
 //!
 //! - `Lit`, `Path` — values and local reads (the snapshot's locals).
 //! - `Bin`, `Unary`, `Paren` — arithmetic/logic (may *fault* — overflow/div0
@@ -19,20 +19,56 @@
 //!   touches is the one it just made.
 //! - `MethodCall` — only when the catalog tagged it `Pure` (`v.len()`,
 //!   `v.get(i)`, `text.len()`, …); impure methods (`v.push`, `v.set`) reject.
+//! - `Call` — only to a prelude function that writes nothing it is given: the
+//!   numeric helpers, `pi` and `e`, the collection constructors and the graph
+//!   helpers ([`read_only_prelude`]).
+//! - `Closure` — a literal, walked like any block: its body is in the
+//!   expression, so the gate can see everything it would do.
 //!
-//! Rejected: any user `Call` (cannot prove purity without a separate analysis),
-//! `Read`/`Parse` (consume input + can fault on the cursor), `Closure` literals
-//! and `FnValue` (could capture and mutate, and have no readable form), and the
-//! diverging nodes (`While`/`For`/`Loop`/`Break`/`Continue`/`Return` — they
-//! don't yield a value in this context).
+//! **What the gate cannot see, it refuses**, and that is a closure *value*: a
+//! local that holds one, or anything else of function type that is not a
+//! literal written in the expression. Its body is the program's, compiled
+//! elsewhere, and it may write a binding it captured. So a call through one is
+//! refused, and so is passing one to a method or a helper that would call it —
+//! `p xs.map(f)` runs `f` exactly as `p f(1)` does. A function value is also
+//! refused as the *result*: it has no readable form.
+//!
+//! Rejected besides: `out`/`dbg` (they write output), `panic`/`assert` (they
+//! stop the program), `Read`/`Parse` (consume input + can fault on the cursor),
+//! `FnValue` (a bare `fn` name — no readable form), and the diverging nodes
+//! (`While`/`For`/`Loop`/`Break`/`Continue`/`Return` — they don't yield a value
+//! in this context).
+//!
+//! The synthesized module declares no user `fn`, so a call to one never gets
+//! here: it is `not defined` before the gate runs.
 //!
 //! Assignment is statement-only in Praxis (it cannot appear inside an
 //! expression), so the expression walk never meets one; the *block* walk is
-//! where an assignment in a `p` expression's block is rejected.
+//! where an assignment in a `p` expression's block — or in a closure literal's
+//! body — is rejected.
 
 use praxis_stdlib::Purity;
 
-use praxis_hir::{TypedBlock, TypedExpr};
+use praxis_hir::capture::CaptureKind;
+use praxis_hir::{NameTable, SymbolId, SymbolKind, TypedBlock, TypedExpr};
+use praxis_typeck::{Type, TypeData, TypeDb};
+
+/// What the gate needs from the module the expression was built in: which
+/// symbol a call names, and which types are functions.
+pub struct Module<'a> {
+    pub names: &'a NameTable,
+    pub db: &'a TypeDb,
+}
+
+impl Module<'_> {
+    fn kind(&self, symbol: SymbolId) -> Option<SymbolKind> {
+        self.names.get(symbol).map(|s| s.kind)
+    }
+
+    fn is_function(&self, ty: Type) -> bool {
+        matches!(self.db.data(self.db.follow(ty)), TypeData::Func { .. })
+    }
+}
 
 /// Check that `expr` (and every sub-expression) is read-only / pure / non-
 /// diverging. Returns `Ok(())` if the whole tree is acceptable for `p EXPR`,
@@ -40,51 +76,110 @@ use praxis_hir::{TypedBlock, TypedExpr};
 ///
 /// The walk is structural and conservative: anything not explicitly accepted
 /// is rejected. This is the safest default for a read-only evaluator.
-pub fn assert_read_only(expr: &TypedExpr) -> Result<(), String> {
-    walk_expr(expr)
+pub fn assert_read_only(expr: &TypedExpr, module: &Module<'_>) -> Result<(), String> {
+    if module.is_function(praxis_hir::expr_ty(expr)) {
+        return Err(
+            "a function value has no readable form — `p` prints values, so call it on one"
+                .to_string(),
+        );
+    }
+    walk_expr(expr, module)
 }
 
-fn walk_expr(e: &TypedExpr) -> Result<(), String> {
+/// Whether a call to the prelude function `name` is read-only, and why not when
+/// it is not.
+///
+/// An **accept list**, so a prelude name added later is refused until someone
+/// says it is safe. What the accepted ones share is that they write nothing they
+/// are given: the numeric helpers and `pi`/`e` take and answer `Int`s and
+/// `Float`s, a constructor answers a collection it just made — a list literal's
+/// kind of read-only — and a graph helper builds its answer from the closures it
+/// is handed, which [`walk_args`] requires to be literals the gate has walked.
+fn read_only_prelude(name: &str) -> Result<(), String> {
+    let accepted = praxis_stdlib::numeric_helper(name).is_some()
+        || praxis_stdlib::graph_helper(name).is_some()
+        || praxis_typeck::CollectionCtor::from_name(name).is_some()
+        || matches!(name, "pi" | "e");
+    match name {
+        _ if accepted => Ok(()),
+        "out" => Err("`out` writes to standard output — `p` prints the value itself".to_string()),
+        "dbg" => Err("`dbg` writes to standard error — `p` prints the value itself".to_string()),
+        "panic" | "assert" => Err(format!(
+            "`{name}` stops the program — `p` evaluates a value against the stopped one"
+        )),
+        _ => Err(format!(
+            "`{name}` is not a prelude function `p` knows to be read-only"
+        )),
+    }
+}
+
+/// The arguments of a call or a method call. A function-typed argument is
+/// something the callee will *run*, so it must be a closure literal the gate
+/// can walk; a closure value from anywhere else is the program's code, and the
+/// gate cannot see what it does.
+fn walk_args(args: &[TypedExpr], callee: &str, module: &Module<'_>) -> Result<(), String> {
+    for arg in args {
+        let mut bare = arg;
+        while let TypedExpr::Paren {
+            inner: Some(inner), ..
+        } = bare
+        {
+            bare = inner;
+        }
+        if module.is_function(praxis_hir::expr_ty(arg))
+            && !matches!(bare, TypedExpr::Closure { .. })
+        {
+            return Err(format!(
+                "`{callee}` would call a closure value, and `p` cannot see what that closure \
+                 does — write the closure out at the call"
+            ));
+        }
+        walk_expr(arg, module)?;
+    }
+    Ok(())
+}
+
+fn walk_expr(e: &TypedExpr, module: &Module<'_>) -> Result<(), String> {
     match e {
         // --- Accepted leaves ---
         TypedExpr::Lit { .. } | TypedExpr::Path { .. } => Ok(()),
 
         // --- Accepted recursion (pure structure) ---
         TypedExpr::Bin { lhs, rhs, .. } => {
-            walk_expr(lhs)?;
-            walk_expr(rhs)
+            walk_expr(lhs, module)?;
+            walk_expr(rhs, module)
         }
         // A range allocates but mutates nothing, so `p 0..n` is read-only in the
         // sense §9.5 means: no command can change what the program computed.
         TypedExpr::Range { start, end, .. } => {
-            walk_expr(start)?;
-            walk_expr(end)
+            walk_expr(start, module)?;
+            walk_expr(end, module)
         }
-        TypedExpr::Unary { operand, .. } => walk_expr(operand),
+        TypedExpr::Unary { operand, .. } => walk_expr(operand, module),
         TypedExpr::Paren { inner, .. } => {
             if let Some(inner) = inner {
-                walk_expr(inner)
+                walk_expr(inner, module)
             } else {
                 Ok(())
             }
         }
-        TypedExpr::Block(b) => walk_block(b),
+        TypedExpr::Block(b) => walk_block(b, module),
         TypedExpr::If {
             cond,
             then_block,
             else_block,
             ..
         } => {
-            walk_expr(cond)?;
-            walk_block(then_block)?;
+            walk_expr(cond, module)?;
+            walk_block(then_block, module)?;
             if let Some(eb) = else_block.as_deref() {
-                walk_block(eb)?;
+                walk_block(eb, module)?;
             }
             Ok(())
         }
         TypedExpr::Tuple { elements, .. } => {
             for el in elements {
-                walk_expr(el)?;
+                walk_expr(el, module)?;
             }
             Ok(())
         }
@@ -96,13 +191,13 @@ fn walk_expr(e: &TypedExpr) -> Result<(), String> {
         // literal whose *elements* mutate is still rejected, by the recursion.
         TypedExpr::ListLit { elements, .. } => {
             for el in elements {
-                walk_expr(el)?;
+                walk_expr(el, module)?;
             }
             Ok(())
         }
         TypedExpr::RecordLit { fields, .. } => {
             for (_, init) in fields {
-                walk_expr(init)?;
+                walk_expr(init, module)?;
             }
             Ok(())
         }
@@ -115,26 +210,26 @@ fn walk_expr(e: &TypedExpr) -> Result<(), String> {
         // recursion.
         TypedExpr::Interp { parts, .. } => {
             for (_, hole) in parts {
-                walk_expr(hole)?;
+                walk_expr(hole, module)?;
             }
             Ok(())
         }
-        TypedExpr::FieldGet { receiver, .. } => walk_expr(receiver),
+        TypedExpr::FieldGet { receiver, .. } => walk_expr(receiver, module),
         // Reading a tuple element allocates nothing and mutates nothing, exactly
         // as reading a record field does.
-        TypedExpr::TupleIndex { receiver, .. } => walk_expr(receiver),
+        TypedExpr::TupleIndex { receiver, .. } => walk_expr(receiver, module),
         TypedExpr::EnumVariant { args, .. } => {
             for a in args {
-                walk_expr(a)?;
+                walk_expr(a, module)?;
             }
             Ok(())
         }
         TypedExpr::Match {
             scrutinee, arms, ..
         } => {
-            walk_expr(scrutinee)?;
+            walk_expr(scrutinee, module)?;
             for arm in arms {
-                walk_expr(&arm.body)?;
+                walk_expr(&arm.body, module)?;
             }
             Ok(())
         }
@@ -152,31 +247,72 @@ fn walk_expr(e: &TypedExpr) -> Result<(), String> {
                     "method `{name}` is impure (may mutate state) — `p` rejects mutating expressions"
                 ));
             }
-            walk_expr(receiver)?;
-            for a in args {
-                walk_expr(a)?;
+            walk_expr(receiver, module)?;
+            walk_args(args, name, module)
+        }
+        // A call is read-only when it names a prelude function that writes
+        // nothing it is given and its arguments are. Anything else it can name
+        // here is a binding holding a closure — the synthesized module declares
+        // no `fn` but `__p_expr` itself — and that closure's body is the
+        // program's.
+        TypedExpr::Call {
+            callee,
+            callee_name,
+            args,
+            callee_expr,
+            ..
+        } => {
+            if callee_expr.is_some() {
+                return Err(
+                    "this calls a closure value, and `p` cannot see what that closure does"
+                        .to_string(),
+                );
             }
-            Ok(())
+            match module.kind(*callee) {
+                Some(SymbolKind::Builtin) => read_only_prelude(callee_name)?,
+                Some(SymbolKind::Var | SymbolKind::Param) => {
+                    return Err(format!(
+                        "`{callee_name}` holds a closure, and `p` cannot see what calling it \
+                         would do"
+                    ));
+                }
+                _ => {
+                    return Err(format!(
+                        "`{callee_name}` is a function, and `p` cannot see what calling it \
+                         would do"
+                    ));
+                }
+            }
+            walk_args(args, callee_name, module)
+        }
+        // A literal's body is in the expression, so the gate walks it like any
+        // block: an assignment there — to a captured binding or a local of its
+        // own — or an impure method is refused like one anywhere else. A
+        // capture held in a shared cell is one something writes, so it is
+        // refused by name even before the write is found.
+        TypedExpr::Closure { body, captures, .. } => {
+            if let Some(written) = captures.iter().find(|c| c.kind == CaptureKind::ByCell) {
+                return Err(format!(
+                    "the closure captures `{}`, which is assigned — `p` rejects mutating \
+                     expressions",
+                    written.name
+                ));
+            }
+            walk_block(body, module)
         }
 
-        // --- Rejected: user calls, input consumption, divergence, closures ---
-        TypedExpr::Call { callee_name, .. } => Err(format!(
-            "call to `{callee_name}` — `p` cannot prove a user function is read-only"
-        )),
+        // --- Rejected: input consumption, divergence, function values ---
         TypedExpr::Read { .. } => {
             Err("`read` consumes input and may fault — `p` rejects it".to_string())
         }
         TypedExpr::Parse { .. } => {
             Err("`parse` consumes input and may fault — `p` rejects it".to_string())
         }
-        TypedExpr::Closure { .. } => {
-            Err("closure literals may capture and mutate — `p` rejects them".to_string())
-        }
         // A bare `fn` name captures nothing and mutates nothing — but `p double`
         // would allocate a closure whose adapter the crash generation has no
         // code for, and the value is not something the user can do anything with
-        // in a read-only prompt. Rejected with the closure literals, for the
-        // same reason and not for a different one.
+        // in a read-only prompt. Rejected with every other function value that
+        // is not a literal the gate walked (`assert_read_only`, `walk_args`).
         TypedExpr::FnValue { .. } => {
             Err("a function value has no readable form — `p` rejects it".to_string())
         }
@@ -207,11 +343,11 @@ fn walk_expr(e: &TypedExpr) -> Result<(), String> {
 /// fresh local mutates nothing; the write that would is
 /// [`Assign`](praxis_hir::TypedStmt::Assign), and that is rejected on its own
 /// account two arms down.
-fn walk_block(b: &TypedBlock) -> Result<(), String> {
+fn walk_block(b: &TypedBlock, module: &Module<'_>) -> Result<(), String> {
     for stmt in &b.stmts {
         use praxis_hir::TypedStmt;
         match stmt {
-            TypedStmt::Var { init, .. } => walk_expr(init)?,
+            TypedStmt::Var { init, .. } => walk_expr(init, module)?,
             TypedStmt::Assign { .. } => {
                 return Err("assignment mutates — `p` rejects mutating expressions".to_string());
             }
@@ -234,7 +370,7 @@ fn walk_block(b: &TypedBlock) -> Result<(), String> {
                         .to_string(),
                 );
             }
-            TypedStmt::Expr(e) => walk_expr(e)?,
+            TypedStmt::Expr(e) => walk_expr(e, module)?,
             // A `:bp` in a `p` expression would stop the debugger inside its own
             // evaluation — a stop whose frame chain is the synthetic function
             // (DBG-05), not the program's. Rejected as the mutation of the
@@ -256,7 +392,7 @@ fn walk_block(b: &TypedBlock) -> Result<(), String> {
                 .to_string(),
         );
     }
-    walk_expr(&b.tail)
+    walk_expr(&b.tail, module)
 }
 
 #[cfg(test)]
@@ -269,6 +405,13 @@ mod tests {
     /// Build a minimal `TypeDb` + helpers to mint typed exprs for the walk.
     fn mk_db() -> praxis_typeck::TypeDb {
         praxis_typeck::TypeDb::new()
+    }
+
+    /// The gate over `e`, in a module with no symbols: enough for every node
+    /// these tests build, none of which is a call.
+    fn check(db: &praxis_typeck::TypeDb, e: &TypedExpr) -> Result<(), String> {
+        let names = praxis_hir::NameTable::default();
+        assert_read_only(e, &Module { names: &names, db })
     }
 
     fn lit_int(db: &mut praxis_typeck::TypeDb) -> TypedExpr {
@@ -292,13 +435,14 @@ mod tests {
     #[test]
     fn accepts_lit_and_path() {
         let mut db = mk_db();
-        assert!(assert_read_only(&lit_int(&mut db)).is_ok());
+        let one = lit_int(&mut db);
+        assert!(check(&db, &one).is_ok());
         let path = TypedExpr::Path {
             symbol: praxis_hir::SymbolId(0),
             ty: db.int(),
             span: (0, 0),
         };
-        assert!(assert_read_only(&path).is_ok());
+        assert!(check(&db, &path).is_ok());
     }
 
     #[test]
@@ -311,7 +455,7 @@ mod tests {
             span: (0, 0),
         };
         let expr = bin_int(&mut db, one, two);
-        assert!(assert_read_only(&expr).is_ok());
+        assert!(check(&db, &expr).is_ok());
     }
 
     #[test]
@@ -333,7 +477,7 @@ mod tests {
             ty: db.unit(),
             span: (0, 0),
         };
-        let err = assert_read_only(&call).unwrap_err();
+        let err = check(&db, &call).unwrap_err();
         assert!(err.contains("impure"), "{err}");
         assert!(err.contains("push"), "{err}");
     }
@@ -356,7 +500,7 @@ mod tests {
             ty: db.int(),
             span: (0, 0),
         };
-        assert!(assert_read_only(&call).is_ok());
+        assert!(check(&db, &call).is_ok());
     }
 
     /// `p [1, 2]` is read-only: the `Vec` it builds and the pushes that fill it
@@ -376,14 +520,17 @@ mod tests {
             ty: vec_int,
             span: (0, 0),
         };
-        assert!(assert_read_only(&list).is_ok());
+        assert!(check(&db, &list).is_ok());
         // The empty one too.
         assert!(
-            assert_read_only(&TypedExpr::ListLit {
-                elements: vec![],
-                ty: vec_int,
-                span: (0, 0),
-            })
+            check(
+                &db,
+                &TypedExpr::ListLit {
+                    elements: vec![],
+                    ty: vec_int,
+                    span: (0, 0),
+                }
+            )
             .is_ok()
         );
 
@@ -403,11 +550,14 @@ mod tests {
             ty: db.unit(),
             span: (0, 0),
         };
-        let err = assert_read_only(&TypedExpr::ListLit {
-            elements: vec![impure],
-            ty: vec_int,
-            span: (0, 0),
-        })
+        let err = check(
+            &db,
+            &TypedExpr::ListLit {
+                elements: vec![impure],
+                ty: vec_int,
+                span: (0, 0),
+            },
+        )
         .unwrap_err();
         assert!(err.contains("impure"), "{err}");
     }
@@ -433,7 +583,7 @@ mod tests {
             span: (0, 0),
         };
         let expr = bin_int(&mut db, one, impure);
-        assert!(assert_read_only(&expr).is_err());
+        assert!(check(&db, &expr).is_err());
     }
 
     #[test]
@@ -448,14 +598,14 @@ mod tests {
             ty: db.int(),
             span: (0, 0),
         };
-        assert!(assert_read_only(&read).unwrap_err().contains("read"));
+        assert!(check(&db, &read).unwrap_err().contains("read"));
         let parse = TypedExpr::Parse {
             text: Box::new(lit_int(&mut db)),
             plan,
             ty: db.int(),
             span: (0, 0),
         };
-        assert!(assert_read_only(&parse).unwrap_err().contains("parse"));
+        assert!(check(&db, &parse).unwrap_err().contains("parse"));
     }
 
     #[test]
@@ -478,7 +628,7 @@ mod tests {
             ty,
             span: (0, 0),
         };
-        assert!(assert_read_only(&loop_).unwrap_err().contains("loop"));
+        assert!(check(&db, &loop_).unwrap_err().contains("loop"));
     }
 
     #[test]

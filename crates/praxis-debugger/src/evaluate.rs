@@ -189,11 +189,10 @@ pub fn evaluate(
     generation: &Rc<Generation>,
 ) -> EvalResult {
     let synthetic = synthesize(db, frame, expr_text);
-    let (typed_fn, _expr_ty, _fresh_db) =
-        build_pipeline(&synthetic.source).map_err(|e| synthetic.explain(e))?;
+    let built = build_pipeline(&synthetic.source).map_err(|e| synthetic.explain(e))?;
     // Purity gate (§9.5, §19.10): reject mutating/diverging expressions. Runs
     // on the HIR tail expression, before JIT.
-    assert_read_only(&typed_fn.body.tail)?;
+    built.assert_read_only()?;
     let result = exec(runtime, snapshot, &synthetic, generation)?;
     let mut out = String::new();
     // The debugger's rendering, as on the locals rows — the two displays must
@@ -213,9 +212,9 @@ pub fn evaluate(
 pub fn type_of(db: &mut TypeDb, frame: &SnapshotFrame, expr_text: &str) -> EvalResult {
     let synthetic = synthesize(db, frame, expr_text);
     match build_pipeline(&synthetic.source) {
-        Ok((_typed_fn, expr_ty, fresh_db)) => Ok(crate::synth::humanize(
+        Ok(built) => Ok(crate::synth::humanize(
             &synthetic.minted,
-            &fresh_db.render(expr_ty),
+            &built.db.render(built.expr_ty),
         )),
         Err(e) => Err(synthetic.explain(e)),
     }
@@ -236,11 +235,10 @@ pub fn heap(
     generation: &Rc<Generation>,
 ) -> EvalResult {
     let synthetic = synthesize(db, frame, expr_text);
-    let (typed_fn, expr_ty, fresh_db) =
-        build_pipeline(&synthetic.source).map_err(|e| synthetic.explain(e))?;
-    assert_read_only(&typed_fn.body.tail)?;
+    let built = build_pipeline(&synthetic.source).map_err(|e| synthetic.explain(e))?;
+    built.assert_read_only()?;
     let result = exec(runtime, snapshot, &synthetic, generation)?;
-    let type_str = crate::synth::humanize(&synthetic.minted, &fresh_db.render(expr_ty));
+    let type_str = crate::synth::humanize(&synthetic.minted, &built.db.render(built.expr_ty));
     let mut value_str = String::new();
     // As `evaluate`: a value that renders to nothing is `<unreadable>`, not a
     // bare `Text: ` with an empty tail.
@@ -472,7 +470,28 @@ fn synthesize_from(
 /// do NOT cross dbs, so the caller must render the type with this db). Stops
 /// before mono/MIR — the JIT path (`exec`) re-runs those steps on its own fresh
 /// analysis (it needs the `db` owned, and a separate `Jit`).
-fn build_pipeline(source: &str) -> Result<(praxis_hir::TypedFn, Type, TypeDb), String> {
+/// The synthesized module, built: its one function, the expression's type, and
+/// the type database and symbol table they were built against.
+struct Built {
+    typed_fn: praxis_hir::TypedFn,
+    expr_ty: Type,
+    db: TypeDb,
+    names: praxis_hir::NameTable,
+}
+
+impl Built {
+    /// The read-only gate over the expression, which needs the module's types
+    /// (what is a function) and symbols (what a call names).
+    fn assert_read_only(&self) -> Result<(), String> {
+        let module = crate::purity::Module {
+            names: &self.names,
+            db: &self.db,
+        };
+        assert_read_only(&self.typed_fn.body.tail, &module)
+    }
+}
+
+fn build_pipeline(source: &str) -> Result<Built, String> {
     let map = praxis_source::SourceMap::new();
     let file = map.intern("p_expr.px", source);
     let parsed = praxis_parser::parse(file, source);
@@ -498,7 +517,12 @@ fn build_pipeline(source: &str) -> Result<(praxis_hir::TypedFn, Type, TypeDb), S
         })
         .ok_or_else(|| "internal: __p_expr not found after lowering".to_string())?;
     let expr_ty = praxis_hir::expr_ty(&typed_fn.body.tail);
-    Ok((typed_fn, expr_ty, analysis.db))
+    Ok(Built {
+        typed_fn,
+        expr_ty,
+        db: analysis.db,
+        names: analysis.names,
+    })
 }
 
 /// JIT-compile the synthetic source into a fresh `Jit` and call `__p_expr`
@@ -847,7 +871,9 @@ mod tests {
         let synthetic =
             synthesize_from(&mut db, bindings, &mentioned_idents("ys.len()"), "ys.len()");
         assert_eq!(synthetic.source, "fn __p_expr() { ys.len() }");
-        let err = build_pipeline(&synthetic.source).expect_err("`ys` is not in scope");
+        let Err(err) = build_pipeline(&synthetic.source) else {
+            panic!("`ys` is not in scope");
+        };
         let explained = synthetic.explain(err);
         assert!(
             explained.contains("local `ys` was not bound"),
@@ -1307,6 +1333,105 @@ mod tests {
                 "descriptor {:?} was recovered as the wrong debugger type",
                 value.descriptor().id()
             );
+        }
+    }
+
+    /// The read-only gate over a synthesized module, as `p` would run it.
+    fn gate(source: &str) -> Result<(), String> {
+        match build_pipeline(source) {
+            Ok(built) => built.assert_read_only(),
+            Err(e) => panic!("`{source}` must type-check before the gate sees it: {e}"),
+        }
+    }
+
+    /// **Handover 33 item 14.** A prelude function that writes nothing it is
+    /// given passes, and so does a closure literal: its body is in the
+    /// expression, so the gate walks it like any block.
+    ///
+    /// Both were refused — `abs` as "a user function", which it is not, and
+    /// every closure literal for what it *might* capture — so every pipeline
+    /// that takes a closure and every numeric helper was out of reach.
+    #[test]
+    fn a_read_only_prelude_call_and_a_closure_literal_pass_the_gate() {
+        for source in [
+            "fn __p_expr(n: Int) { abs(n - 5) }",
+            "fn __p_expr(a: Int, b: Int) { max(a, b) + min(a, b) + clamp(a, 0, 9) }",
+            "fn __p_expr(a: Int, b: Int) { gcd(a, b) + lcm(a, b) + sign(a) }",
+            "fn __p_expr() { pi() + e() }",
+            "fn __p_expr(n: Int) { Vec(n, 0) }",
+            "fn __p_expr(xs: Vec[Int]) { xs.filter(|x| x > 3) }",
+            "fn __p_expr(xs: Vec[Int], n: Int) { xs.map(|x| x + n) }",
+            "fn __p_expr(xs: Vec[Int]) { xs.fold(0, |acc, x| { var y = x * 2; acc + y }) }",
+            "fn __p_expr(xs: Vec[Int]) { xs.map(|x| xs.filter(|y| y < x).len()) }",
+            "fn __p_expr(n: Int) { bfs(0, |s| if s < n { [s + 1] } else { [] }) }",
+            "fn __p_expr(xs: Vec[Int]) { xs.map((|x| x + 1)) }",
+        ] {
+            assert_eq!(gate(source), Ok(()), "{source}");
+        }
+    }
+
+    /// …and what a closure literal does is still the gate's business: one that
+    /// writes a binding it captured, or calls an impure method, is refused like
+    /// the same thing written outside it.
+    #[test]
+    fn a_closure_literal_that_mutates_is_refused() {
+        let err = gate("fn __p_expr(xs: Vec[Int], n: Int) { xs.map(|x| { n = x; x }) }")
+            .expect_err("the closure writes `n`");
+        assert!(err.contains("captures `n`, which is assigned"), "{err}");
+        let err = gate("fn __p_expr(xs: Vec[Int]) { xs.map(|x| { var t = x; t = 2; t }) }")
+            .expect_err("the closure writes its own local");
+        assert!(err.contains("assignment mutates"), "{err}");
+        let err = gate("fn __p_expr(xs: Vec[Int]) { xs.map(|x| { xs.push(x); x }) }")
+            .expect_err("the closure pushes");
+        assert!(err.contains("method `push` is impure"), "{err}");
+    }
+
+    /// A closure *value* is the program's code, compiled elsewhere, and may
+    /// write a binding it captured. Calling one is refused, and so is handing
+    /// one to something that will call it — which `p xs.map(f)` did unchecked
+    /// before the gate learned to walk literals.
+    #[test]
+    fn a_closure_value_is_refused_wherever_it_would_run() {
+        let err = gate("fn __p_expr(f: (Int) -> Int) { f(1) }").expect_err("`f` is a value");
+        assert!(err.contains("`f` holds a closure"), "{err}");
+        let err = gate("fn __p_expr(xs: Vec[Int], f: (Int) -> Int) { xs.map(f) }")
+            .expect_err("`map` would call `f`");
+        assert!(err.contains("`map` would call a closure value"), "{err}");
+        let err = gate("fn __p_expr(f: (Int) -> Int) { bfs(0, |s| [f(s)]) }")
+            .expect_err("the literal calls `f`");
+        assert!(err.contains("`f` holds a closure"), "{err}");
+        let err = gate("fn __p_expr(fs: Vec[(Int) -> Int]) { fs.get(0)(1) }")
+            .expect_err("a call through an expression");
+        assert!(err.contains("calls a closure value"), "{err}");
+        let err = gate("fn __p_expr(n: Int) { |x| x + n }").expect_err("no readable form");
+        assert!(err.contains("has no readable form"), "{err}");
+    }
+
+    /// The prelude is an accept list: output and stopping are refused by name,
+    /// and the wording no longer calls a prelude function a user function.
+    #[test]
+    fn a_prelude_call_that_writes_or_stops_is_refused_by_name() {
+        for (source, says) in [
+            (
+                "fn __p_expr(n: Int) { out(n) }",
+                "`out` writes to standard output",
+            ),
+            (
+                "fn __p_expr(n: Int) { dbg(n) }",
+                "`dbg` writes to standard error",
+            ),
+            (
+                "fn __p_expr(n: Int) { assert(n > 0) }",
+                "`assert` stops the program",
+            ),
+            (
+                "fn __p_expr() { panic(\"no\") }",
+                "`panic` stops the program",
+            ),
+        ] {
+            let err = gate(source).expect_err(source);
+            assert!(err.contains(says), "{source}: {err}");
+            assert!(!err.contains("user function"), "{source}: {err}");
         }
     }
 }

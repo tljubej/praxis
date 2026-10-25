@@ -633,6 +633,38 @@ for both acceptances and for a closure that assigns a captured binding (still
 refused); a `.session` example in `debugger-b/` and the table in
 [expressions.md](../book/src/debugger/expressions.md), "The read-only gate".
 
+**Fixed**, both halves, and a hole beside them. (a) The manifest has no
+mutation flag to read — `Effect` says allocates and faults, nothing more — so
+the call side is an **accept list** in `purity.rs`, `read_only_prelude`: the
+numeric helpers, `pi` and `e`, the collection constructors (a fresh object, a
+list literal's kind of read-only) and the graph helpers; `out`/`dbg` are
+refused as output and `panic`/`assert` as stopping the program, each by name,
+and a prelude name added later is refused until someone lists it. Which symbol a
+call names is read from the synthesized module's symbol table, not its spelling,
+so the gate now takes a `Module` (the `TypeDb` and `NameTable` `build_pipeline`
+already had). (b) A closure literal is walked like any block, so an assignment
+in it — to a captured binding (named: ``the closure captures `steps`, which is
+assigned``) or to a local — and an impure method are refused as they are
+anywhere else. The hole: a closure *value* passed to a pure method,
+`p queue.map(f)`, already passed the gate unchecked, and `f`'s body is the
+program's and may write what it captured. Now any function-typed argument that
+is not a literal is refused (``map` would call a closure value…``), a call
+through a local holding one says so (``double` holds a closure…``), and a
+function value as the answer has no readable form. No message calls a prelude
+function a user function any more. Gates: `evaluate::tests` drives the gate
+through real synthesized modules — `a_read_only_prelude_call_and_a_closure_literal_pass_the_gate`
+(every accepted helper, nested literals, a literal in parens),
+`a_closure_literal_that_mutates_is_refused`,
+`a_closure_value_is_refused_wherever_it_would_run` and
+`a_prelude_call_that_writes_or_stops_is_refused_by_name`. `debugger-b/expr-purity`
+gained a closure local and seven commands, `bfs` with a literal among them,
+which runs end to end in the crash generation; blessed, it is the only example
+that moved, and its diff is those lines. expressions.md's transcript, table and
+the paragraphs after it say what passes now. **Found on the way, not fixed:**
+MIR picks a numeric helper by *name* before it checks for a local, so
+`var abs = |n| n * 2` then `out(abs(3))` prints `3` — a silent wrong answer
+outside the debugger.
+
 ## 15. `parser` always answers `<unknown parser>`
 
 ```text

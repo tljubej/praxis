@@ -7,6 +7,7 @@ Backtrace:
     seen: Set[Int] = {3}
     queue: Vec[Int] = [1, 2, 3]
     steps: Int = 0
+    double: (Int) -> Int = <closure:0>
   temps:
     <tmp#1: Set[Int]> = {3}
     <tmp#3: Int> @ "3" = 3
@@ -16,21 +17,27 @@ Backtrace:
     <tmp#7: Unit> = Unit
     <tmp#8: Int> @ "2" = 2
     <tmp#9: Unit> = Unit
-    <tmp#10: Int> @ "3" = 3
-  …(5 more)
+  …(7 more)
 Entered crash debugger. 1 frame(s). Type `help` for commands.
 Praxis crash> 3
 Praxis crash> [1, 2, 3]
 Praxis crash> error: method `push` is impure (may mutate state) — `p` rejects mutating expressions
 Praxis crash> error: method `insert` is impure (may mutate state) — `p` rejects mutating expressions
 Praxis crash> error: assignment mutates — `p` rejects mutating expressions
-Praxis crash> error: call to `abs` — `p` cannot prove a user function is read-only
-Praxis crash> error: closure literals may capture and mutate — `p` rejects them
+Praxis crash> 5
+Praxis crash> 3
+Praxis crash> [10, 20, 30]
+Praxis crash> [2, 3]
+Praxis crash> [1, 2, 3, 4]
+Praxis crash> error: the closure captures `steps`, which is assigned — `p` rejects mutating expressions
+Praxis crash> error: `double` holds a closure, and `p` cannot see what calling it would do
+Praxis crash> error: `map` would call a closure value, and `p` cannot see what that closure does — write the closure out at the call
+Praxis crash> error: a function value has no readable form — `p` prints values, so call it on one
+Praxis crash> error: `out` writes to standard output — `p` prints the value itself
 Praxis crash> error: `for` diverges — `p` evaluates a single value
 Praxis crash> error: `read` consumes input and may fault — `p` rejects it
 Praxis crash> error: `while` diverges — `p` evaluates a single value
 Praxis crash> 2
-Praxis crash> error: closure literals may capture and mutate — `p` rejects them
 Praxis crash> Unit
 Praxis crash> Int
 Praxis crash> 

@@ -261,11 +261,12 @@ and code generation, so a rejected expression never executes.
 
 ```praxis
 // The purity gate has to have something to refuse, so this frame holds a
-// mutable collection, and the session below asks it to mutate.
+// mutable collection and a closure, and the session below asks it to mutate.
 var seen = Set()
 seen.insert(3)
 var queue = [1, 2, 3]
 var steps = 0
+var double = |n| n * 2
 out(queue[7])
 ```
 
@@ -281,9 +282,25 @@ error: method `insert` is impure (may mutate state) — `p` rejects mutating exp
 Praxis crash> p { steps = 9; steps }
 error: assignment mutates — `p` rejects mutating expressions
 Praxis crash> p abs(steps - 5)
-error: call to `abs` — `p` cannot prove a user function is read-only
+5
+Praxis crash> p max(queue.len(), 2)
+3
+Praxis crash> p queue.map(|x| x * 10)
+[10, 20, 30]
+Praxis crash> p queue.filter(|q| q > steps + 1)
+[2, 3]
+Praxis crash> p bfs(1, |n| if n < 4 { [n + 1] } else { [] })
+[1, 2, 3, 4]
+Praxis crash> p queue.map(|x| { steps = x; x })
+error: the closure captures `steps`, which is assigned — `p` rejects mutating expressions
+Praxis crash> p double(4)
+error: `double` holds a closure, and `p` cannot see what calling it would do
+Praxis crash> p queue.map(double)
+error: `map` would call a closure value, and `p` cannot see what that closure does — write the closure out at the call
 Praxis crash> p |x| x + steps
-error: closure literals may capture and mutate — `p` rejects them
+error: a function value has no readable form — `p` prints values, so call it on one
+Praxis crash> p out(steps)
+error: `out` writes to standard output — `p` prints the value itself
 Praxis crash> p for q in queue { q }
 error: `for` diverges — `p` evaluates a single value
 Praxis crash> p read int
@@ -292,8 +309,6 @@ Praxis crash> p while steps < 3 { steps }
 error: `while` diverges — `p` evaluates a single value
 Praxis crash> p { var t = steps + 1; t * 2 }
 2
-Praxis crash> p queue.map(|x| x + 1)
-error: closure literals may capture and mutate — `p` rejects them
 Praxis crash> type queue.push(4)
 Unit
 Praxis crash> type read int
@@ -306,29 +321,31 @@ What the gate refuses, roughly in the order you are likely to meet it:
 | rejected | why |
 |---|---|
 | a method the catalog tags impure (`push`, `insert`, `set`, …) | it mutates its receiver |
-| an assignment inside a block | it mutates a binding |
-| a call to a named function, prelude functions like `abs` and `min` included | the purity of a function body is not analyzed |
-| a closure literal | it may capture and mutate |
+| an assignment inside a block, or inside a closure literal | it mutates a binding |
+| a call to a closure value, or handing one to a method or helper that calls it | its body is the program's, and may write what it captured |
+| a closure or function value as the answer | it has no readable form |
+| `out`, `dbg`, `panic`, `assert` | they write output or stop the program |
 | `for`, `while`, `loop`, `break`, `continue`, `return` | they do not yield one value |
 | `read`, `parse` | they consume input and can fault on the cursor |
 
 Everything else passes: literals, local reads, arithmetic and comparison, `if`,
 `match`, tuples, list literals, ranges, field and tuple-element reads, record and
 enum construction, blocks — including `var` declarations inside them, which is
-what `p { var t = steps + 1; t * 2 }` is doing — and any method the catalog tags
-pure.
+what `p { var t = steps + 1; t * 2 }` is doing — any method the catalog tags
+pure, and a call to a prelude function that writes nothing it is given: the
+numeric helpers (`abs`, `sign`, `min`, `max`, `clamp`, `gcd`, `lcm`), `pi` and
+`e`, the collection constructors, and the graph helpers.
 
-The rejection that surprises people is `p abs(steps - 5)`. It looks like the
-most innocent expression in the world; it is refused because Praxis has no
-purity analysis for function bodies, and the gate's answer for anything it
-cannot prove is no. Write the arithmetic out instead. Sorting and summing
-through a *method* are catalog entries and are fine; it is the free-function
-form that is not.
-
-Mapping is not a way round that. `p queue.map(|x| x + 1)` is refused for the
-closure and not for the method, and naming one of your own functions instead
-does not help — the synthesized module never declares them, so it is `not
-defined`. Every higher-order method is out of reach at the prompt.
+**A closure literal passes because its body is in the expression.** The gate
+walks it like any other block, so `p queue.map(|x| x * 10)` and
+`p bfs(1, |n| …)` run, and a literal that would write a binding it captured —
+`p queue.map(|x| { steps = x; x })` — is refused exactly as the same assignment
+outside it is. A closure *value* is the other case. `double` holds code the
+program compiled, which the gate cannot see into, and calling it is refused
+whether you write `p double(4)` or hand it to something that calls it,
+`p queue.map(double)`. Write the closure out at the call instead. A function of
+your own is out of reach for a plainer reason: the synthesized module never
+declares one, so it is `not defined`.
 
 Note also that `p queue.sorted()` is allowed even though it builds a new `Vec`.
 Allocating is not mutating: a debugger expression allocates on the main GC heap
