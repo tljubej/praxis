@@ -1,13 +1,15 @@
 # What a docs pass found and did not fix: nine defects, four decisions, and a wish list
 
 **Date:** 2026-10-24
-**Status:** **Part A is closed — all nine defects are fixed**, and each keeps its
-reproduction and gains a **Fixed** line naming the change and the gate, as
-handovers 30 and 31 do. Parts B to E are open: B and D wait on the user's
-decisions, and C and E have not been started. The documentation half of the same
-pass landed as `f2ae255` ("The book says what the compiler does today, and forty
-places had stopped saying it"); this is everything it turned up that is not a
-sentence in a document.
+**Status:** **Parts A and C are closed, and Part E is closed but for item 38**
+— all nine defects, all four crash-debugger items, and five of the six gates and
+tooling fixes are fixed, each keeping its reproduction and gaining a **Fixed**
+line naming the change and the gate, as handovers 30 and 31 do. Item 38 is two
+comments that say what `Byte` does, and waits on item 11's answer. **Parts B and
+D are open and wait on the user's decisions.** The documentation half of the
+same pass landed as `f2ae255` ("The book says what the compiler does today, and
+forty places had stopped saying it"); this is everything it turned up that is
+not a sentence in a document.
 **Build:** every transcript below was reproduced against `target/debug/praxis`
 built from `f2ae255`. Run them against the current binary and you get the current
 answer, which is the point of leaving them in.
@@ -30,13 +32,13 @@ equally ready to work on:
   before implementing any of them**, because the design is theirs (README,
   "Authorship").
 - **Part C — the crash debugger.** Three gaps and one message, all inside
-  `praxis-debugger` and `praxis-runtime`'s fault path.
+  `praxis-debugger` and `praxis-runtime`'s fault path. **All four are fixed.**
 - **Part D — language and stdlib additions.** Proposals, not defects. Each needs
   an ADR before code, per the decisions README's rule that the design document is
   the contract and deviations are recorded first. Several **reverse a choice the
   book states**, and those are marked; do not do those without the user's yes.
 - **Part E — gates and tooling**, so the forty documentation errors cannot
-  quietly come back.
+  quietly come back. **Fixed but for item 38**, which waits on item 11.
 
 | # | What | Severity | Part |
 |---|---|---|---|
@@ -811,7 +813,7 @@ new line.
 
 # Part D — language and stdlib additions
 
-Each of these is a proposal: write an ADR first (the next free number is 162; if
+Each of these is a proposal: write an ADR first (the next free number is 165; if
 several land in parallel, reserve numbers in `docs/decisions/README.md` as its
 introduction describes), test it the way `AGENTS.md` asks — every feature,
 extensively, unit and integration — and give it a book example. The
