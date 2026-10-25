@@ -2,19 +2,21 @@
 //!
 //! All three reuse Rust's hash collections behind opaque GC objects:
 //!
-//! - `Map[K, V]`    → `HashMap<DynamicKey, GcRef>` (§11.3)
-//! - `Set[T]`       → `HashSet<DynamicKey>`       (§11.3)
-//! - `Counter[T]`   → `HashMap<DynamicKey, GcRef>` with Int values (§6.2)
+//! - `Map[K, V]`    → `KeyMap<GcRef>` (§11.3)
+//! - `Set[T]`       → `KeySet`        (§11.3)
+//! - `Counter[T]`   → `KeyMap<GcRef>` with Int values (§6.2)
 //!
 //! `DynamicKey` (dynamic_key.rs) bridges Praxis values into Rust's `Hash`/`Eq`
 //! by delegating to the descriptor's `hash`/`equals` callbacks — the mechanism
 //! that lets tuples and records be keys. A non-hashable key type (closure) is
 //! rejected at the capability layer (`supports_hash`) before reaching here.
+//! `KeyMap` and `KeySet` are std's tables with a fixed-key hasher, so a lookup
+//! answers the same way on every run (ADR-162).
 //!
 //! Counter's defining behavior (§6.2): absent keys read as zero, never fault.
 //! `min=`/`max=` map updates (§6.2) live in the ABI wrappers.
 
-use std::collections::{HashMap, HashSet};
+use crate::dynamic_key::{KeyMap, KeySet};
 use std::fmt::{self, Write as _};
 
 use crate::DynamicHasher;
@@ -70,9 +72,10 @@ pub(crate) fn write_ordered<I: Iterator<Item = String>>(
 /// key's own order (ADR-138).
 ///
 /// The order matters because `keys()` and `values()` promise to be index-aligned,
-/// and because a `HashMap`'s own iteration order is randomized per process — the
-/// same program would answer differently on two runs, in a place where the
-/// value, not just the printing, depends on it.
+/// and because a hash table's own iteration order is its layout — a function of
+/// insertion history and of the hasher, which a different toolchain may change
+/// — so the same program could answer differently on two builds, in a place
+/// where the value, not just the printing, depends on it.
 ///
 /// The sort key is [`crate::ordering::container_cmp`], which is the key's own
 /// `TypeDescriptor::compare` — the same callback `sorted()` and a heap's `Ord`
@@ -87,7 +90,7 @@ pub(crate) fn write_ordered<I: Iterator<Item = String>>(
 ///
 /// # Safety
 /// Every key's payload must match the descriptor it carries.
-pub(crate) unsafe fn ordered_entries(entries: &HashMap<DynamicKey, GcRef>) -> Vec<(GcRef, GcRef)> {
+pub(crate) unsafe fn ordered_entries(entries: &KeyMap<GcRef>) -> Vec<(GcRef, GcRef)> {
     let mut rows: Vec<(GcRef, GcRef)> = entries.iter().map(|(k, v)| (k.value(), *v)).collect();
     // SAFETY: every key's payload matches the descriptor in its own header,
     // which is what `DynamicKey::new` reads it from.
@@ -106,7 +109,7 @@ pub(crate) unsafe fn ordered_entries(entries: &HashMap<DynamicKey, GcRef>) -> Ve
 ///
 /// # Safety
 /// Every member's payload must match the descriptor it carries.
-pub(crate) unsafe fn ordered_members(entries: &HashSet<DynamicKey>) -> Vec<GcRef> {
+pub(crate) unsafe fn ordered_members(entries: &KeySet) -> Vec<GcRef> {
     let mut rows: Vec<GcRef> = entries.iter().map(DynamicKey::value).collect();
     // SAFETY: as `ordered_entries`.
     rows.sort_by(|a, b| unsafe { crate::ordering::container_cmp(*a, *b) });
@@ -187,7 +190,7 @@ pub struct MapPayload {
     /// [`MapPayload::value`].
     pub value_descriptor: *const TypeDescriptor,
     /// The entries. Keys are `DynamicKey`; values are `GcRef`.
-    pub entries: HashMap<DynamicKey, GcRef>,
+    pub entries: KeyMap<GcRef>,
 }
 
 impl MapPayload {
@@ -354,7 +357,7 @@ pub struct SetPayload {
     /// no static element type. Read it through [`SetPayload::element`].
     pub element_descriptor: *const TypeDescriptor,
     /// The elements, as `DynamicKey`s.
-    pub entries: HashSet<DynamicKey>,
+    pub entries: KeySet,
 }
 
 impl SetPayload {
@@ -459,7 +462,7 @@ unsafe fn set_owned_bytes(payload: *const u8) -> usize {
 // ===========================================================================
 
 /// The `Counter[T]` payload (§6.2, §11.3). A map whose values are always `Int`
-/// and whose absent keys read as zero. Backed by `HashMap<DynamicKey, GcRef>`
+/// and whose absent keys read as zero. Backed by `KeyMap<GcRef>`
 /// where each value is a boxed `Int`; the key descriptor selects hash/eq.
 #[repr(C)]
 pub struct CounterPayload {
@@ -468,7 +471,7 @@ pub struct CounterPayload {
     /// carries its own. Read it through [`CounterPayload::key`].
     pub key_descriptor: *const TypeDescriptor,
     /// The entries: key → boxed Int value.
-    pub entries: HashMap<DynamicKey, GcRef>,
+    pub entries: KeyMap<GcRef>,
 }
 
 impl CounterPayload {
@@ -911,5 +914,101 @@ mod tests {
                 .collect(),
         };
         assert_eq!(rendered(set_format, &p), "{1.5, 2.0, 10.25, NaN}");
+    }
+
+    /// What `seen.contains(p)` answers after `p` was stored and then mutated
+    /// through a field store, for one fresh `Runtime` — as a `Set` member, a
+    /// `Map` key and a `Counter` key.
+    ///
+    /// The mutated key hashes elsewhere, and is found only if that new hash
+    /// happens to probe the stored entry's slot with a matching tag: about one
+    /// table in 128 for a one-entry table
+    /// (`a_structural_key_hashes_by_contents_so_mutating_it_moves_its_bucket`
+    /// says why). Which tables those are is the hasher's choice, so a hasher
+    /// seeded per table makes it a different choice on every run.
+    fn mutated_record_key_answers(
+        point: &'static crate::records::RecordSchema,
+    ) -> (bool, bool, i64) {
+        use crate::abi::{
+            praxis_alloc_record, praxis_bool_load, praxis_counter_get, praxis_counter_inc,
+            praxis_counter_new, praxis_int_load, praxis_map_contains, praxis_map_insert,
+            praxis_map_new, praxis_record_set_field, praxis_set_contains, praxis_set_insert,
+            praxis_set_new,
+        };
+
+        let mut rt = crate::Runtime::new();
+        let (one, two, ninety_nine) = (rt.alloc_int(1), rt.alloc_int(2), rt.alloc_int(99));
+        let mut ctx = rt.context();
+        let ctx = &mut ctx;
+        // SAFETY: every wrapper is called with a live context and values of the
+        // types it names; nothing here allocates enough to collect.
+        unsafe {
+            let p = praxis_alloc_record(ctx, point);
+            praxis_record_set_field(ctx, p, 0, one);
+            praxis_record_set_field(ctx, p, 1, two);
+            let set = praxis_set_new(ctx, p.descriptor());
+            let _ = praxis_set_insert(ctx, set, p);
+            let map = praxis_map_new(ctx, p.descriptor());
+            let _ = praxis_map_insert(ctx, map, p, one);
+            let counter = praxis_counter_new(ctx, p.descriptor());
+            let _ = praxis_counter_inc(ctx, counter, p);
+
+            // `p.x = 99`, through the binding that was stored.
+            praxis_record_set_field(ctx, p, 0, ninety_nine);
+
+            (
+                praxis_bool_load(ctx, praxis_set_contains(ctx, set, p)) == 1,
+                praxis_bool_load(ctx, praxis_map_contains(ctx, map, p)) == 1,
+                praxis_int_load(ctx, praxis_counter_get(ctx, counter, p)),
+            )
+        }
+    }
+
+    /// A mutated key's lookup is **wrong but reproducibly wrong**: every fresh
+    /// `Runtime` gives the same answer, because every keyed table hashes with
+    /// the same fixed-key hasher ([`crate::dynamic_key::KeyHasher`]).
+    ///
+    /// This is the book's determinism promise ("the same program, run twice,
+    /// prints the same thing") at the one place a program can reach a table's
+    /// layout. Refusing the mutation is a language decision and not this
+    /// test's; finding the key reliably is impossible for any structural hash.
+    ///
+    /// Sized to fail on a per-table seed: three tables a trial, each answering
+    /// differently about one time in 128, so 400 trials see a disagreement with
+    /// probability above 1 − 10⁻⁴.
+    #[test]
+    fn a_mutated_record_key_is_found_or_not_the_same_way_on_every_run() {
+        use crate::records::{RecordField, RecordSchema, SchemaIdentity};
+
+        // `struct Point { x: Int, y: Int }`.
+        let point: &'static RecordSchema = Box::leak(Box::new(RecordSchema {
+            identity: SchemaIdentity::Nominal("Point"),
+            fields: Box::leak(
+                vec![
+                    RecordField {
+                        name: "x",
+                        descriptor: &crate::scalars::INT,
+                    },
+                    RecordField {
+                        name: "y",
+                        descriptor: &crate::scalars::INT,
+                    },
+                ]
+                .into_boxed_slice(),
+            ),
+        }));
+        let first = mutated_record_key_answers(point);
+        for trial in 1..400 {
+            assert_eq!(
+                mutated_record_key_answers(point),
+                first,
+                "trial {trial}: a mutated key's lookup must not depend on the run"
+            );
+        }
+        assert_eq!(
+            first,
+            (false, false, 0),
+            "with the fixed keys, the mutated record is not found"
+        );
     }
 }

@@ -19,10 +19,32 @@
 //! `trace` callback (which iterates the map/set entries), so `DynamicKey`
 //! itself carries no GC-rooting responsibility.
 
-use std::hash::{Hash, Hasher};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 
 use crate::GcRef;
 use crate::descriptor::{DynamicHasher, TypeDescriptor};
+
+/// The hasher every table keyed by a [`DynamicKey`] is built with: SipHash with
+/// **fixed** keys, so a key lands in the same slot on every run (ADR-162).
+///
+/// The default `RandomState` seeds each table differently, which is invisible
+/// to every lookup but one: a record stored as a key and then mutated through a
+/// field store hashes elsewhere, and whether its new hash happens to probe the
+/// old entry's slot was a coin the seed tossed — the same program answered
+/// `contains` differently from run to run. With fixed keys it answers the same
+/// way every time. HashDoS, which the random seed defends against, is not in
+/// this runtime's threat model: the input is the user's own puzzle file.
+pub type KeyHasher = BuildHasherDefault<DefaultHasher>;
+
+/// A table keyed by Praxis values. `HashMap::new()` does not build one —
+/// `new` exists only for `RandomState` — so a table of this type cannot be
+/// seeded per run by accident; build it with `KeyMap::default()`.
+pub type KeyMap<V> = HashMap<DynamicKey, V, KeyHasher>;
+
+/// A set of Praxis values; [`KeyMap`]'s sibling, and built the same way.
+pub type KeySet = HashSet<DynamicKey, KeyHasher>;
 
 /// A Praxis value used as a hash-collection key, paired with its descriptor so
 /// Rust's `HashMap`/`HashSet` can hash and compare it structurally (§11.3).
@@ -352,13 +374,11 @@ mod tests {
     /// they must never be *equal*, which is what would corrupt a bucket.
     #[test]
     fn keys_of_different_types_are_unequal_in_a_real_hash_set() {
-        use std::collections::HashSet;
-
         let heap = Heap::new();
         let a = heap.alloc_unpaced(A_PAYLOAD, 7_i64);
         let b = heap.alloc_unpaced(B_PAYLOAD, 7_i64);
 
-        let mut set = HashSet::new();
+        let mut set = KeySet::default();
         assert!(set.insert(DynamicKey::new(a)));
         assert!(
             set.insert(DynamicKey::new(b)),
@@ -373,25 +393,25 @@ mod tests {
     /// deliver; `a_mutable_collection_is_not_a_key` (`infer_tests.rs`) is the
     /// compile-time half, and this is why that half has to exist.
     ///
-    /// The hashes are compared directly, with the same `RandomState` a
-    /// `HashMap` builds its hasher from, rather than by asking
+    /// The hashes are compared directly, with the [`KeyHasher`] every keyed
+    /// table builds its hasher from, rather than by asking
     /// `!set.contains(&wrapped)`. `wrapped` is the *same* `GcRef`, so
     /// `DynamicKey`'s equality is trivially true and such an assertion would
     /// rest on the mutated key's new hash not probing the stored entry's slot:
     /// a one-element hashbrown table is a single 16-byte control group, so a
     /// new hash whose top seven bits match the stored tag lands on that slot
-    /// and `contains` answers `true` — about one run in 128. Two 64-bit hashes
-    /// colliding is not a number this suite has to care about, so comparing
-    /// them measures the property in the sentence rather than a consequence
-    /// of it.
+    /// and `contains` answers `true` — for about one hash in 128. With a seeded
+    /// hasher that was one *run* in 128; with fixed keys it is the same answer
+    /// every run (ADR-162), but still an accident of the value rather than the
+    /// property. Two 64-bit hashes colliding is not a number this suite has to
+    /// care about, so comparing them measures the property in the sentence
+    /// rather than a consequence of it.
     #[test]
     fn a_structural_key_hashes_by_contents_so_mutating_it_moves_its_bucket() {
-        use std::collections::HashSet;
-        use std::collections::hash_map::RandomState;
         use std::hash::BuildHasher;
 
         let rt = Runtime::new();
-        let state = RandomState::new();
+        let state = KeyHasher::default();
         let hash_of = |k: &DynamicKey| state.hash_one(*k);
 
         let key = rt.alloc_vec(&crate::scalars::INT, Vec::new());
@@ -402,7 +422,7 @@ mod tests {
         let twin = DynamicKey::new(rt.alloc_vec(&crate::scalars::INT, Vec::new()));
         assert_eq!(hash_of(&twin), before, "the hash is over the contents");
 
-        let mut set = HashSet::new();
+        let mut set = KeySet::default();
         assert!(set.insert(wrapped));
 
         // One push is enough: the hash is over the contents, and the contents

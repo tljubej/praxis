@@ -890,8 +890,7 @@ is how a pair gets destructured into names.
 
 Every collection is iterable, and so is a `Text`. The order is fixed and
 seed-independent — a program's answer never depends on a hash table's
-per-process seed, except through [the one hole](#the-one-hole-in-the-rule) in
-the key rule below.
+per-process seed.
 
 | receiver | `for` yields | order | how |
 |---|---|---|---|
@@ -1112,6 +1111,7 @@ out(seen.contains(p))
 // A field store changes the value the set hashed. The entry is still there,
 // filed under the hash of `{ x: 1, y: 2 }` — which no longer equals it.
 p.x = 99
+out(seen.contains(p))
 out(seen.contains(Point { x: 1, y: 2 }))
 out(seen.len())
 out(seen)
@@ -1120,18 +1120,18 @@ out(seen)
 ```text
 true
 false
+false
 1
 {{ x: 99, y: 2 }}
 ```
 
-The entry is still in the set and still prints, and its old value no longer
-finds it. Its *new* value finds it only by accident: `seen.contains(p)` hashes
-`{ x: 99, y: 2 }`, and whether that lands on the slot the old hash chose depends
-on the hash table's per-process seed — so the same program answers `false` on
-most runs and `true` on a few. It is the one place a program's answer can depend
-on that seed. Build a fresh record instead of storing into one you have used as
-a key. This is the exact hazard the mutable-container rule exists to prevent;
-the compiler does not catch it for records.
+The entry is still in the set and still prints, and nothing finds it: the new
+value hashes somewhere else, and the old one hashes to the entry's slot but no
+longer equals what is there. The program answers the same way on every run —
+every table hashes with fixed keys, so no lookup depends on a seed — but the
+answer is still not the one it meant. Build a fresh record instead of storing into one you have used
+as a key. This is the exact hazard the mutable-container rule exists to
+prevent; the compiler does not catch it for records.
 
 ## Conversions, and what is not here
 

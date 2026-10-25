@@ -1,7 +1,10 @@
 # What a docs pass found and did not fix: nine defects, four decisions, and a wish list
 
 **Date:** 2026-10-24
-**Status:** **open — nothing below is fixed.** The documentation half of the same
+**Status:** **Part A is closed — all nine defects are fixed**, and each keeps its
+reproduction and gains a **Fixed** line naming the change and the gate, as
+handovers 30 and 31 do. Parts B to E are open: B and D wait on the user's
+decisions, and C and E have not been started. The documentation half of the same
 pass landed as `f2ae255` ("The book says what the compiler does today, and forty
 places had stopped saying it"); this is everything it turned up that is not a
 sentence in a document.
@@ -21,7 +24,7 @@ It is in five parts, ordered by what each costs a user, and the parts are not
 equally ready to work on:
 
 - **Part A — defects.** Each has a reproduction, a location and a proposed fix,
-  and none needs a design decision. Start here.
+  and none needs a design decision. **All nine are fixed.**
 - **Part B — decisions.** Each is a defect or a gap whose fix *is* a language
   decision. The options are written out with a recommendation; **ask the user
   before implementing any of them**, because the design is theirs (README,
@@ -128,6 +131,27 @@ the rows a hasher change can move. Record the result in an ADR (next free number
 is 162). **Docs:** restore `out(seen.contains(p))` in the example with its
 now-deterministic expectation, and drop "except through the one hole" from the
 iteration-order paragraph.
+
+**Fixed** ([ADR-162](../decisions/162-a-keyed-table-hashes-with-fixed-keys.md)),
+as proposed. `dynamic_key.rs` names the hasher once — `KeyHasher =
+BuildHasherDefault<DefaultHasher>`, SipHash with fixed keys — and two aliases,
+`KeyMap<V>` and `KeySet`, are now the only tables the runtime keys by a Praxis
+value: the three collections' payloads, the graph helpers' visited, cost and
+parent tables, and the side tables `unique` and `frequencies` build. Since
+`HashMap::new()` exists only for `RandomState`, a table of those types cannot be
+seeded per run by accident. The mutated-key lookup is still wrong, and now
+reproducibly so: the program above prints `false` on every run. Gate:
+`maps::tests::a_mutated_record_key_is_found_or_not_the_same_way_on_every_run` —
+400 fresh runtimes, each asking a `Set`, a `Map` and a `Counter`, all required
+to agree; it failed 20 runs out of 20 before the change. Measured with
+`ab.py` in two independent passes over `hashwork` and `bfs` (with `collatz` and
+`primes` as controls): no delta resolves in either, and `bfs` changes sign
+between them — the same SipHash runs in both arms, so there was nothing to
+find. Both passes needed `--max-load 1.5`, because on this Linux machine the
+sweep's own runs lift the 1-minute load past the 0.5 gate; ADR-162 records it.
+`record-key-mutation.px` asks `seen.contains(p)` again (beside the old value),
+its `.out` gained the deterministic `false`, and collections.md says the strong
+thing in both places.
 
 ## 2. A `fill:` the cell parser cannot read is a run-time fault with a misleading offset
 

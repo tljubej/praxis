@@ -3557,7 +3557,7 @@ pub unsafe extern "C" fn praxis_vec_unique(ctx: *mut RuntimeContext, vec: GcRef)
     abi_guard!("praxis_vec_unique", ctx, {
         // SAFETY: caller guarantees `vec` is a valid Vec.
         let p = unsafe { vec_payload(vec) };
-        let mut seen: std::collections::HashSet<DynamicKey> = std::collections::HashSet::new();
+        let mut seen = crate::dynamic_key::KeySet::default();
         let mut kept: Vec<GcRef> = Vec::new();
         for item in &p.items {
             if seen.insert(DynamicKey::new(*item)) {
@@ -3865,8 +3865,7 @@ pub unsafe extern "C" fn praxis_vec_frequencies(ctx: *mut RuntimeContext, vec: G
         // first-occurrence order, which makes the *allocation* order a function
         // of the input; the `Counter` itself is unordered either way.
         let mut counts: Vec<(DynamicKey, i64)> = Vec::new();
-        let mut index: std::collections::HashMap<DynamicKey, usize> =
-            std::collections::HashMap::new();
+        let mut index: crate::dynamic_key::KeyMap<usize> = crate::dynamic_key::KeyMap::default();
         for item in &p.items {
             let key = DynamicKey::new(*item);
             match index.get(&key) {
@@ -4232,7 +4231,7 @@ pub unsafe extern "C" fn praxis_map_new(
             gc_alloc_owned(ctx, &crate::maps::MAP, || MapPayload {
                 key_descriptor,
                 value_descriptor,
-                entries: std::collections::HashMap::new(),
+                entries: crate::dynamic_key::KeyMap::default(),
             })
         }
     })
@@ -4560,7 +4559,7 @@ pub unsafe extern "C" fn praxis_set_new(
         unsafe {
             gc_alloc_owned(ctx, &crate::maps::SET, || SetPayload {
                 element_descriptor,
-                entries: std::collections::HashSet::new(),
+                entries: crate::dynamic_key::KeySet::default(),
             })
         }
     })
@@ -4684,7 +4683,7 @@ pub unsafe extern "C" fn praxis_counter_new(
         unsafe {
             gc_alloc_owned(ctx, &crate::maps::COUNTER, || CounterPayload {
                 key_descriptor,
-                entries: std::collections::HashMap::new(),
+                entries: crate::dynamic_key::KeyMap::default(),
             })
         }
     })

@@ -37,11 +37,11 @@
 //! would revisit it forever.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
+use std::collections::{BinaryHeap, VecDeque};
 
 use crate::GcRef;
 use crate::context::FaultKind;
-use crate::dynamic_key::DynamicKey;
+use crate::dynamic_key::{DynamicKey, KeyMap, KeySet};
 
 /// A walk stopped before it had an answer, because a fault is pending.
 ///
@@ -86,14 +86,14 @@ pub trait GraphOracle {
 /// other. `insert` answers whether the state was new, which is the only
 /// question the walks ask.
 struct Seen {
-    keys: HashSet<DynamicKey>,
+    keys: KeySet,
     order: Vec<GcRef>,
 }
 
 impl Seen {
     fn new() -> Seen {
         Seen {
-            keys: HashSet::new(),
+            keys: KeySet::default(),
             order: Vec::new(),
         }
     }
@@ -132,7 +132,7 @@ pub struct Route {
 /// Where each state was first reached from, for the states a route can pass
 /// through. The start is absent: it was reached from nowhere, which is what
 /// terminates [`route_to`].
-type Parents = HashMap<DynamicKey, GcRef>;
+type Parents = KeyMap<GcRef>;
 
 /// The route to `goal`, walked back through `parents` and reversed.
 ///
@@ -217,7 +217,7 @@ pub fn reachable(oracle: &mut dyn GraphOracle, start: GcRef) -> Result<Vec<GcRef
 /// — so the parent chain is final as soon as it is written.
 pub fn bfs_route(oracle: &mut dyn GraphOracle, start: GcRef) -> Result<Option<Route>, Aborted> {
     let mut seen = Seen::new();
-    let mut parents = Parents::new();
+    let mut parents = Parents::default();
     oracle.retain(start);
     seen.insert(start);
     let mut queue = VecDeque::new();
@@ -259,7 +259,7 @@ pub fn bfs_route(oracle: &mut dyn GraphOracle, start: GcRef) -> Result<Option<Ro
 /// actually descended from is on its route.
 pub fn dfs_route(oracle: &mut dyn GraphOracle, start: GcRef) -> Result<Option<Route>, Aborted> {
     let mut seen = Seen::new();
-    let mut parents = Parents::new();
+    let mut parents = Parents::default();
     oracle.retain(start);
     let mut stack: Vec<(GcRef, Option<GcRef>)> = vec![(start, None)];
     while let Some((state, parent)) = stack.pop() {
@@ -310,9 +310,9 @@ struct Frontier {
     /// insertion order, which also makes the walk deterministic.
     heap: BinaryHeap<Reverse<(i64, usize, StateEntry)>>,
     /// The least cost known to reach each state so far.
-    best: HashMap<DynamicKey, i64>,
+    best: KeyMap<i64>,
     /// The states already settled; nothing relaxes into one again.
-    done: HashSet<DynamicKey>,
+    done: KeySet,
     /// The predecessor on the cheapest route known to each state.
     ///
     /// **A settled state's parent is final.** [`Frontier::push`] writes here
@@ -333,9 +333,9 @@ impl Frontier {
     fn new() -> Frontier {
         Frontier {
             heap: BinaryHeap::new(),
-            best: HashMap::new(),
-            done: HashSet::new(),
-            parents: Parents::new(),
+            best: KeyMap::default(),
+            done: KeySet::default(),
+            parents: Parents::default(),
             seq: 0,
         }
     }
