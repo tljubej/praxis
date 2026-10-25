@@ -382,7 +382,16 @@ fn lower_fn(f: &TypedFn, db: &mut TypeDb, bindings: Bindings<'_>) -> Function {
         // the incoming value's slot and not the cell's.
         b.func.params.push(id);
         if b.bindings.escaping.contains(&p.symbol) {
-            bind_cell(&mut b, p.symbol, id, Some(f.span));
+            let name = p.name.as_deref().unwrap_or_default();
+            bind_cell(
+                &mut b,
+                p.symbol,
+                id,
+                name,
+                MirType::Known(p.ty),
+                Some(f.span),
+            );
+            b.func.retire_binding(id);
         }
     }
 
@@ -448,7 +457,9 @@ fn lower_closure_fn(closure: &LiftedClosure, db: &mut TypeDb, bindings: Bindings
         // A closure parameter is a binding like any other: writable, and
         // capturable by a *nested* closure, which together is what needs a cell.
         if b.bindings.escaping.contains(&p.symbol) {
-            bind_cell(&mut b, p.symbol, id, None);
+            let name = p.name.as_deref().unwrap_or_default();
+            bind_cell(&mut b, p.symbol, id, name, MirType::Known(p.ty), None);
+            b.func.retire_binding(id);
         }
     }
 
@@ -887,21 +898,26 @@ fn param_debug_kind(p: &TypedParam) -> LocalDebugKind {
 /// cell. Overwriting the slot with a new cell each time leaves the previous cell
 /// alive in whatever captured it, which is exactly that rule.
 ///
-/// The cell is a **compiler temp**, and `span` is the binding's so the crash
-/// snapshot can say which binding it belongs to. It is not the binding: it holds
-/// a `VarCell` object, not the bound value, so classifying it `User` would print
-/// a snapshot row named `__cell_n` whose value reads `<var-cell>` — an internal
-/// name, no type, and the wrong value. Naming it plainly `n` would be worse
-/// still, because `p n` would then bind the cell instead of what is in it.
-/// Showing a captured-and-written binding *by value* needs the renderer to
-/// dereference the cell (ADR-139).
+/// The cell's slot is the binding's slot in the debugger's eyes —
+/// [`LocalDebugKind::Cell`], with the binding's `name`, its type `ty` and its
+/// `span` — so the crash snapshot lists `n: Int = 2` and `p n` binds the `2`:
+/// the runtime reads such a slot *through* the cell (ADR-139, handover 33 item
+/// 16). The slot's own type stays [`MirType::Opaque`], because what it holds is
+/// the cell.
 fn bind_cell(
     b: &mut Builder<'_>,
     symbol: praxis_hir::SymbolId,
     value: LocalId,
+    name: &str,
+    ty: MirType,
     span: Option<(u32, u32)>,
 ) -> LocalId {
-    let cell = b.alloc_gc(MirType::Opaque, None, LocalDebugKind::Temp, span);
+    let cell = b.alloc_gc(
+        MirType::Opaque,
+        Some(name.to_string()),
+        LocalDebugKind::Cell(ty),
+        span,
+    );
     b.call_runtime(cell, RuntimeSymbol::AllocVarCell, vec![value]);
     b.locals.insert(symbol, cell);
     cell
@@ -922,7 +938,14 @@ fn lower_stmt(b: &mut Builder<'_>, stmt: &TypedStmt) {
                 // binding site (§4.10). The local holds the cell; reads/writes
                 // route through `praxis_var_cell_get`/`praxis_var_cell_set` so
                 // a closure sharing the cell sees mutations.
-                bind_cell(b, *symbol, v, Some(*span));
+                bind_cell(
+                    b,
+                    *symbol,
+                    v,
+                    name,
+                    MirType::Known(expr_static_type(init)),
+                    Some(*span),
+                );
             } else {
                 let slot = b.alloc_gc(
                     MirType::Known(expr_static_type(init)),
@@ -2709,8 +2732,9 @@ fn lower_for(
     // allocated here, inside the body, rather than once before the header: the
     // next step overwrites the slot with a new cell and leaves the old one alive
     // in whatever captured it.
-    if let Some((symbol, _, span)) = named.as_ref().filter(|_| escapes) {
-        bind_cell(b, *symbol, slot, Some(*span));
+    if let Some((symbol, name, span)) = named.as_ref().filter(|_| escapes) {
+        bind_cell(b, *symbol, slot, name, MirType::Known(item_ty), Some(*span));
+        b.func.retire_binding(slot);
     }
     // A destructuring binding reads its components out of that same slot. The
     // pattern is irrefutable — HIR reported one that can fail — so there is no
@@ -5235,7 +5259,9 @@ fn emit_pattern_test(
             // `match v { n => … }` the scrutinee's local is `v`'s own, so a write
             // through `n` would land in `v`.
             if b.bindings.escaping.contains(symbol) {
-                bind_cell(b, *symbol, scrut, Some(*span));
+                // `scrut` is not this binding's own slot — for `match v { n => … }`
+                // it is `v`'s — so it is not retired.
+                bind_cell(b, *symbol, scrut, name, MirType::Known(*ty), Some(*span));
             } else if b.bindings.reassigned.contains(symbol) {
                 let slot = b.alloc_gc(
                     MirType::Known(*ty),
@@ -5477,7 +5503,7 @@ fn bind_components(b: &mut Builder<'_>, src: LocalId, pat: &praxis_hir::TypedPat
                 // it is allocated here for the same per-binding-event reason the
                 // loop variable's is.
                 if b.bindings.escaping.contains(symbol) {
-                    bind_cell(b, *symbol, component_local, Some(*span));
+                    bind_cell(b, *symbol, component_local, name, sub_ty, Some(*span));
                     continue;
                 }
                 let slot = b.locals.get(symbol).copied().unwrap_or_else(|| {
@@ -5800,9 +5826,70 @@ out(a)"
         f.locals
             .iter()
             .filter(|l| l.kind == LocalKind::Gc)
-            .filter(|l| f.debug_kind(l.id) == LocalDebugKind::User)
+            .filter(|l| f.debug_kind(l.id).is_binding())
             .map(|l| f.debug_name(l.id).unwrap_or("<anonymous>").to_string())
             .collect()
+    }
+
+    /// **Handover 33 item 16.** A binding a closure captures and something
+    /// writes lives in a `VarCell`, and the cell's slot *is* the binding to the
+    /// debugger: one slot of that name, classified [`LocalDebugKind::Cell`] at
+    /// the binding's type — while the slot's own type stays the cell's, opaque,
+    /// so no pass mistakes the cell for a box.
+    ///
+    /// Every binding form that can be one: a `var`, a parameter, a `for`
+    /// variable and a pattern's name. For the two that arrive in a slot of
+    /// their own — the parameter and the `for` variable — that slot is retired
+    /// to a temp, so it is not a second, stale row of the same name. Before,
+    /// the cell was a nameless temp rendering `<var-cell>`, and a parameter's
+    /// stale slot was the only row named `n`.
+    #[test]
+    fn a_captured_and_written_binding_is_its_cells_slot() {
+        for (src, name) in [
+            (
+                "fn f() -> Int {\n  var n = 1\n  var bump = || { n = n + 1 }\n  bump()\n  n\n}",
+                "n",
+            ),
+            (
+                "fn f(n: Int) -> Int {\n  var bump = || { n = n + 1 }\n  bump()\n  n\n}",
+                "n",
+            ),
+            (
+                "fn f(v: Vec[Int]) -> Int {\n  var s = 0\n  for i in v {\n    var b = || { i = i + 1 }\n    b()\n    s = s + i\n  }\n  s\n}",
+                "i",
+            ),
+            (
+                "fn f(o: Option[Int]) -> Int {\n  match o {\n    Some(p) => {\n      var b = || { p = p + 1 }\n      b()\n      p\n    }\n    None => 0\n  }\n}",
+                "p",
+            ),
+        ] {
+            let lowered = lower_src_to_mir(src);
+            let f = lowered.function("f");
+            let slots: Vec<&crate::Local> = f
+                .locals
+                .iter()
+                .filter(|l| f.debug_name(l.id) == Some(name))
+                .collect();
+            assert_eq!(
+                slots.len(),
+                1,
+                "one slot named `{name}`, the cell's:\n{src}"
+            );
+            let slot = slots[0];
+            assert!(
+                matches!(
+                    f.debug_kind(slot.id),
+                    LocalDebugKind::Cell(MirType::Known(_))
+                ),
+                "`{name}` is a binding held in a cell, at a known type:\n{src}"
+            );
+            assert_eq!(
+                slot.ty,
+                MirType::Opaque,
+                "the slot itself holds the cell:\n{src}"
+            );
+            assert!(binding_slots(f).iter().any(|n| n == name), "{src}");
+        }
     }
 
     /// **ADR-139.** A `for` variable is a binding in exactly the sense a `var`

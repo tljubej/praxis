@@ -1,0 +1,8 @@
+// A `var` a closure both captures and writes lives in a cell the two share,
+// and the frame shows the binding by what the cell holds now.
+var n = 1
+var bump = || { n = n + 1 }
+bump()
+bump()
+var xs = [1, 2]
+out(xs[n])

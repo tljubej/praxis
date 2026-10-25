@@ -256,9 +256,38 @@ a compiler temp, and it shows up in the `temps:` section below as
 `<tmp#31: (Int, Int)> @ "pairs" = (4, 5)`, which says what it holds and where it
 came from. A binding is what you wrote a name for.
 
-One binding form still reads oddly: a `var` that a closure both captures and
-writes is stored in a cell, and the frame shows the cell as a temp rather than
-the binding's value.
+A `var` that a closure both captures and writes is stored differently — in a
+cell the binding and the closure share, which is how a write on one side is seen
+on the other — and the frame shows it the same way anyway: under its name, by
+what the cell holds now.
+
+```praxis
+// A `var` a closure both captures and writes lives in a cell the two share,
+// and the frame shows the binding by what the cell holds now.
+var n = 1
+var bump = || { n = n + 1 }
+bump()
+bump()
+var xs = [1, 2]
+out(xs[n])
+```
+
+```text,excerpt
+  locals:
+    n: Int = 3
+    bump: () -> Unit = <closure:1>
+    xs: Vec[Int] = [1, 2]
+  …
+Praxis crash> p n
+3
+Praxis crash> p xs.len()
+2
+```
+
+`n` is `3` because `bump` ran twice, and `p n` binds that `3`, not the cell. A
+parameter or a `for` variable captured and written the same way works the same:
+its row is the binding's current value, and the slot it arrived in is a temp
+holding the value it started with.
 
 ## What survives the fault
 

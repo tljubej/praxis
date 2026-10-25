@@ -4808,12 +4808,17 @@ fn build_function_debug_meta(
         // static type to thread: emit a null descriptor and `NO_STATIC_TYPE`
         // rather than the descriptor and id of whichever type the arena
         // interned first. The debugger renders these without a type column.
-        let resolved_ty = local.ty.known().map(|t| db.deep_resolve(t));
+        //
         // Thread the user-vs-temp classification and source span from the MIR.
-        let kind = match mir.debug_kind(local.id) {
-            LocalDebugKind::User => praxis_runtime::LOCAL_KIND_USER,
-            LocalDebugKind::Temp => praxis_runtime::LOCAL_KIND_TEMP,
+        // A binding held in a `VarCell` is a binding to the debugger, at the
+        // binding's type rather than the slot's (which is the cell's, and
+        // opaque), and its slot is read through the cell.
+        let (kind, shown_ty, in_cell) = match mir.debug_kind(local.id) {
+            LocalDebugKind::User => (praxis_runtime::LOCAL_KIND_USER, local.ty, false),
+            LocalDebugKind::Temp => (praxis_runtime::LOCAL_KIND_TEMP, local.ty, false),
+            LocalDebugKind::Cell(ty) => (praxis_runtime::LOCAL_KIND_USER, ty, true),
         };
+        let resolved_ty = shown_ty.known().map(|t| db.deep_resolve(t));
         let (span_start, span_end) = mir.debug_span(local.id).unwrap_or((0, 0));
         // What this local's value slot holds (ADR-120 part 2). `Reference`
         // unless the forwarding pass elided this box, in which case the slot is
@@ -4827,9 +4832,13 @@ fn build_function_debug_meta(
         // a `Scalar` local is always `MirType::Opaque` is unaffected, because
         // the local that owns this metadata is the `Gc` one — the scalar never
         // enters this loop.
-        let slot_kind = match mir.debug_scalar_source(local.id) {
-            None => DebugSlotKind::Reference,
-            Some((_, kind)) => debug_slot_kind_of(kind),
+        //
+        // A cell's slot is defined by the call that allocates the cell, which
+        // the forwarding never elides, so it has no scalar source to consult.
+        let slot_kind = match (in_cell, mir.debug_scalar_source(local.id)) {
+            (true, _) => DebugSlotKind::Cell,
+            (false, None) => DebugSlotKind::Reference,
+            (false, Some((_, kind))) => debug_slot_kind_of(kind),
         };
         // The function a direct call defines this local from, interned in the
         // same arena as the name above. It is what lets the debugger place a

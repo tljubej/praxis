@@ -124,6 +124,28 @@ pub enum LocalDebugKind {
     /// A compiler-generated temporary: anonymous, named by the debugger with a
     /// per-frame index and the expression it materialized.
     Temp,
+    /// A binding a closure captures and something writes, so its slot holds
+    /// the binding's `VarCell` and not its value (§4.10). The debugger shows it
+    /// as the binding it is — under its name, by the cell's current content —
+    /// and `p` binds the value, never the cell (handover 33 item 16).
+    ///
+    /// Carries the **binding's** type, because the slot's own
+    /// [`Local::ty`] is the cell's and must stay [`MirType::Opaque`]: a pass
+    /// that read a cell's slot as holding an `Int` would treat the cell as the
+    /// box. Like [`User`](Self::User), it has a source name.
+    Cell(MirType),
+}
+
+impl LocalDebugKind {
+    /// Whether this is a binding the programmer wrote — and so has a name — as
+    /// opposed to a compiler temporary.
+    #[must_use]
+    pub fn is_binding(self) -> bool {
+        match self {
+            LocalDebugKind::User | LocalDebugKind::Cell(_) => true,
+            LocalDebugKind::Temp => false,
+        }
+    }
 }
 
 /// The static language type of a MIR slot — or the explicit statement that
@@ -1377,6 +1399,25 @@ impl Function {
         self.debug_names[i] = Some(name.to_string());
         self.debug_kinds[i] = LocalDebugKind::User;
         self.debug_spans[i] = Some(span);
+    }
+
+    /// Stop showing `local` as a binding: the binding has moved into a
+    /// `VarCell` built from it (§4.10), and the cell's slot is the binding now
+    /// ([`LocalDebugKind::Cell`]).
+    ///
+    /// For the slot a parameter or a `for` variable arrives in — the one place
+    /// a cell is built from a slot that was the binding's own. Left as it was,
+    /// it would be a second row of the same name holding the value the binding
+    /// *started* with, beside the cell's current one. It stays in the frame as
+    /// an anonymous temp, with no span to attribute it to an expression, since
+    /// it materializes none.
+    pub fn retire_binding(&mut self, local: LocalId) {
+        let i = local.0 as usize;
+        if let Some(kind) = self.debug_kinds.get_mut(i) {
+            *kind = LocalDebugKind::Temp;
+            self.debug_names[i] = None;
+            self.debug_spans[i] = None;
+        }
     }
 
     /// The `Scalar` local feeding `local`'s debug slot, and what kind of

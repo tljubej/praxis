@@ -23,8 +23,10 @@ use crate::GcRef;
 use crate::descriptor::{BuiltinTypeId, FormatSink, Tracer, TypeDescriptor};
 
 /// The runtime payload of a `VarCell`: a single `GcRef` slot. `#[repr(C)]` so
-/// the ABI wrappers can read/write it at a known offset.
+/// the ABI wrappers can read/write it at a known offset. `Copy` because a
+/// `GcRef` is, which is what lets [`VAR_CELL_PAYLOAD`] allocate one unpaced.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct VarCellPayload {
     /// The current value held by the captured `var`.
     pub value: GcRef,
@@ -64,6 +66,10 @@ pub static VAR_CELL: TypeDescriptor = TypeDescriptor::builtin::<VarCellPayload>(
     // binding and never a user value, so it is never a key (ADR-138).
     None,
 );
+
+/// [`VAR_CELL`]'s payload handle, as `INT_PAYLOAD` is `INT`'s.
+pub static VAR_CELL_PAYLOAD: crate::descriptor::Payload<VarCellPayload> =
+    crate::descriptor::Payload::new(&VAR_CELL);
 
 #[cfg(test)]
 mod tests {

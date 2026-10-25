@@ -137,6 +137,14 @@ pub enum DebugSlotKind {
     /// The slot holds an `Option<GcRef>`: a reference into the heap, or the
     /// all-zero `None`. Every local whose box survives compilation has this.
     Reference,
+    /// The slot holds an `Option<GcRef>` to the `VarCell` of a binding a
+    /// closure captures and something writes (§4.10), and the binding's value
+    /// is **what is in the cell** — which [`DebugLocalMeta::read`] answers, so
+    /// the debugger shows the binding and `p` binds its value, never the cell
+    /// (handover 33 item 16). The word is a reference like
+    /// [`Reference`](Self::Reference)'s, and the collector's post-sweep scan
+    /// checks the *cell* through it ([`DebugLocalMeta::slot_object`]).
+    Cell,
     /// `i64` — an `Int` payload whose box ADR-120's forwarding deleted.
     Int,
     /// `u8` widened — a `Bool` payload.
@@ -203,8 +211,9 @@ impl DebugSlotKind {
     pub const fn store_bias(self) -> i64 {
         match self {
             // Must stay exact: `crash_snapshot` hands this word back as a real
-            // reference, and a biased pointer is not one.
-            DebugSlotKind::Reference => 0,
+            // reference, and a biased pointer is not one. A cell's word is
+            // dereferenced too.
+            DebugSlotKind::Reference | DebugSlotKind::Cell => 0,
             DebugSlotKind::Int => i64::MIN,
             DebugSlotKind::Bool
             | DebugSlotKind::Float
@@ -484,6 +493,29 @@ impl DebugLocalMeta {
     #[must_use]
     pub unsafe fn read(&self, word: Option<GcRef>) -> Option<DebugValue> {
         let word = word?;
+        if self.slot_kind == DebugSlotKind::Cell {
+            // The binding's value is the cell's content. A reclaimed cell is
+            // the reference arm's third state; one whose sweep has not reached
+            // this slot yet is poisoned, and its payload is not a value — so
+            // both are asked about the cell before anything is read through it.
+            // A word that names something other than a cell is a compiler bug,
+            // and it reads as `<uninit>` rather than as a wild load.
+            // SAFETY: the caller's obligation; `slot_object` reads no payload.
+            let cell = match unsafe { self.slot_object(Some(word)) } {
+                Some(cell) => cell,
+                None => return Some(DebugValue::Reclaimed),
+            };
+            if cell.header().is_poisoned() {
+                return Some(DebugValue::Reclaimed);
+            }
+            if !std::ptr::eq(cell.descriptor(), &crate::var_cell::VAR_CELL) {
+                return None;
+            }
+            // SAFETY: a live `VarCell`, whose payload is one `GcRef` the cell
+            // traces — so the value is live exactly as long as the cell is.
+            let value = unsafe { (*cell.payload::<crate::var_cell::VarCellPayload>()).value };
+            return Some(DebugValue::Reference(value));
+        }
         if self.slot_kind == DebugSlotKind::Reference {
             // The reserved word first, because the whole point of reserving it
             // is that the reference arm never sees it: a `GcRef` built from
@@ -507,10 +539,12 @@ impl DebugLocalMeta {
         // already answered `None` for.
         let bits = (word.as_ptr() as usize as u64).wrapping_sub(self.slot_kind.store_bias() as u64);
         let scalar = match self.slot_kind {
-            // Unreachable: the branch above returned. Spelled out rather than
-            // `unreachable!()` so this match stays total over the enum and a
-            // new variant is a compile error here.
-            DebugSlotKind::Reference => return Some(DebugValue::Reference(word)),
+            // Unreachable: the branches above returned. Spelled out rather
+            // than `unreachable!()` so this match stays total over the enum and
+            // a new variant is a compile error here.
+            DebugSlotKind::Reference | DebugSlotKind::Cell => {
+                return Some(DebugValue::Reference(word));
+            }
             DebugSlotKind::Int => ScalarValue::Int(bits as i64),
             DebugSlotKind::Bool => ScalarValue::Bool(bits & 1 != 0),
             DebugSlotKind::Float => ScalarValue::Float(f64::from_bits(bits)),
@@ -522,6 +556,33 @@ impl DebugLocalMeta {
             DebugSlotKind::Byte => ScalarValue::Byte(bits as u8),
         };
         Some(DebugValue::Scalar(scalar))
+    }
+
+    /// The object this local's slot word names — the referenced object for a
+    /// [`DebugSlotKind::Reference`] slot, the `VarCell` itself for a
+    /// [`DebugSlotKind::Cell`] one — or `None` for an unwritten slot, a
+    /// reclaimed one, and every scalar slot.
+    ///
+    /// It is what the collector's post-sweep scan asks, and it differs from
+    /// [`read`](Self::read) on exactly one kind: a cell's *value* is what the
+    /// debugger shows, but it is the cell that a sweep takes and the cell's
+    /// header that says so. Nothing behind the word is read here.
+    ///
+    /// # Safety
+    /// As [`read`](Self::read): `word` must be this local's own slot.
+    #[must_use]
+    pub unsafe fn slot_object(&self, word: Option<GcRef>) -> Option<GcRef> {
+        let word = word?;
+        match self.slot_kind {
+            DebugSlotKind::Reference | DebugSlotKind::Cell => {
+                (word.as_ptr() as usize != RECLAIMED_WORD).then_some(word)
+            }
+            DebugSlotKind::Int
+            | DebugSlotKind::Bool
+            | DebugSlotKind::Float
+            | DebugSlotKind::Char
+            | DebugSlotKind::Byte => None,
+        }
     }
 }
 
@@ -787,19 +848,18 @@ impl DebugFrameStackHeader {
                 // entries, and slot `i` is local `i`'s — the two arrays are
                 // index-parallel by ADR-104's construction.
                 let local = unsafe { &*meta.locals.add(i) };
-                // SAFETY: `local` is slot `i`'s own metadata, which is `read`'s
-                // whole precondition; the slot holds an initialized word (a
-                // claim zeroes its run).
-                let value = unsafe { local.read(*slot) };
-                // **A scalar slot never reaches `header()`**, and it is the type
-                // that says so rather than a test above this line: `read`
-                // answers `DebugValue::Scalar`, which holds no `GcRef`, so
-                // `reference()` is `None` and the poison check is not merely
-                // skipped — it is unreachable. That is the whole of ADR-120
-                // part 2's soundness argument against the failure mode it
-                // creates, which is this scan dereferencing an `f64` bit
-                // pattern as a `GcHeader`.
-                let Some(r) = value.and_then(DebugValue::reference) else {
+                // **A scalar slot never reaches `header()`**: `slot_object`
+                // answers `None` for every scalar kind by an exhaustive match,
+                // so the poison check is not merely skipped — it is
+                // unreachable. That is the whole of ADR-120 part 2's soundness
+                // argument against the failure mode it creates, which is this
+                // scan dereferencing an `f64` bit pattern as a `GcHeader`. And
+                // a cell slot is checked on the *cell*, the object the sweep
+                // can take, rather than on the value `read` would show.
+                // SAFETY: `local` is slot `i`'s own metadata, which is
+                // `slot_object`'s whole precondition; the slot holds an
+                // initialized word (a claim zeroes its run).
+                let Some(r) = (unsafe { local.slot_object(*slot) }) else {
                     continue;
                 };
                 if r.header().is_poisoned() {
@@ -1304,6 +1364,128 @@ mod tests {
             guard.values()[1].map(|r| r.as_int()),
             Some(9_999),
             "the weak scan nulled a slot whose object the shadow stack roots"
+        );
+        drop(guard);
+        drop(shadow);
+    }
+
+    /// **Handover 33 item 16.** A [`DebugSlotKind::Cell`] slot reads as the
+    /// value in the cell, and follows a write through it — so `locals` shows
+    /// a captured-and-written binding by its current value, and `p` binds that
+    /// value rather than the cell.
+    #[test]
+    fn a_cell_slot_reads_as_what_the_cell_holds_now() {
+        let mut metas = shadowed_a_metas();
+        metas[1].slot_kind = DebugSlotKind::Cell;
+        let meta = meta_for(b"f", &metas, (0, 0));
+        let mut f = Fixture::new();
+        let first =
+            f.rt.heap()
+                .alloc_unpaced(crate::scalars::INT_PAYLOAD, 2_000_i64);
+        let second =
+            f.rt.heap()
+                .alloc_unpaced(crate::scalars::INT_PAYLOAD, 3_000_i64);
+        let ctx = f.ctx_ptr();
+        // SAFETY: `ctx` is wired to `f.rt`; both frames drop before it does.
+        let (mut shadow, mut guard) = unsafe {
+            (
+                crate::shadow_stack::push_frame(ctx, crate::SlotCount::new(2).unwrap()),
+                push_frame(ctx, &meta),
+            )
+        };
+        let cell = f.rt.heap().alloc_unpaced(
+            crate::var_cell::VAR_CELL_PAYLOAD,
+            crate::var_cell::VarCellPayload { value: first },
+        );
+        shadow.set(0, cell);
+        shadow.set(1, second);
+        guard.set(1, cell);
+
+        // SAFETY: slot 1 under its own metadata.
+        let read = |guard: &DebugFrameGuard| unsafe { metas[1].read(guard.values()[1]) };
+        assert_eq!(
+            read(&guard)
+                .and_then(DebugValue::reference)
+                .map(|r| r.as_int()),
+            Some(2_000)
+        );
+        // SAFETY: as above.
+        assert_eq!(
+            unsafe { metas[1].slot_object(guard.values()[1]) },
+            Some(cell),
+            "the cell itself"
+        );
+
+        // A write through the cell is what the binding holds now.
+        // SAFETY: `cell` is a live `VarCell`.
+        unsafe { (*cell.payload::<crate::var_cell::VarCellPayload>()).value = second };
+        assert_eq!(
+            read(&guard)
+                .and_then(DebugValue::reference)
+                .map(|r| r.as_int()),
+            Some(3_000)
+        );
+
+        // A collection keeps a rooted cell's slot, and the value the cell holds
+        // with it: the cell traces it.
+        f.rt.collect_now();
+        assert_eq!(
+            read(&guard)
+                .and_then(DebugValue::reference)
+                .map(|r| r.as_int()),
+            Some(3_000)
+        );
+
+        // A word that names something other than a cell is a compiler bug, and
+        // it is an absence rather than a wild read.
+        guard.set(1, second);
+        assert_eq!(read(&guard), None);
+        drop(guard);
+        drop(shadow);
+    }
+
+    /// …and the post-sweep scan asks about the **cell**: a cell the collection
+    /// took is cleared from the slot even when the value it held is still
+    /// rooted elsewhere, because the payload of a reclaimed cell is not a value
+    /// any more.
+    #[test]
+    fn a_cell_slot_whose_cell_died_becomes_an_absence() {
+        let mut metas = shadowed_a_metas();
+        metas[1].slot_kind = DebugSlotKind::Cell;
+        let meta = meta_for(b"f", &metas, (0, 0));
+        let mut f = Fixture::new();
+        let value =
+            f.rt.heap()
+                .alloc_unpaced(crate::scalars::INT_PAYLOAD, 2_000_i64);
+        let ctx = f.ctx_ptr();
+        // SAFETY: `ctx` is wired to `f.rt`; both frames drop before it does.
+        let (mut shadow, mut guard) = unsafe {
+            (
+                crate::shadow_stack::push_frame(ctx, crate::SlotCount::new(1).unwrap()),
+                push_frame(ctx, &meta),
+            )
+        };
+        // The value is rooted, and the cell is not.
+        let cell = f.rt.heap().alloc_unpaced(
+            crate::var_cell::VAR_CELL_PAYLOAD,
+            crate::var_cell::VarCellPayload { value },
+        );
+        shadow.set(0, value);
+        guard.set(1, cell);
+
+        f.rt.collect_now();
+
+        // SAFETY: slot 1 under its own metadata.
+        let (read, object) = unsafe {
+            (
+                metas[1].read(guard.values()[1]),
+                metas[1].slot_object(guard.values()[1]),
+            )
+        };
+        assert_eq!(read, Some(DebugValue::Reclaimed), "the cell was taken");
+        assert_eq!(
+            object, None,
+            "and nothing can follow the slot into the heap"
         );
         drop(guard);
         drop(shadow);

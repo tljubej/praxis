@@ -742,6 +742,33 @@ value, and let `p n` bind it (through the cell). The slot is already
 attributed: its provenance is `var n = 1`. **Gate:** a render test and a
 `.session` example; then drop the paragraph from `entering.md`.
 
+**Fixed** at the layer where a slot word becomes a value, so the renderer and
+`p` needed no change. MIR's `bind_cell` gives the cell's slot the binding's
+name and a new `LocalDebugKind::Cell(MirType)` carrying the *binding's* type —
+the slot's own stays `Opaque`, because what it holds is the cell and a pass
+that read it as an `Int` would treat the cell as the box. Codegen records such
+a local as a user binding at that type with a new `DebugSlotKind::Cell`, and
+`DebugLocalMeta::read` — the one door from a word to a value — answers a cell
+slot with what the cell holds now, after asking the cell's own header whether
+it was reclaimed (and answering `<uninit>` for a word that names something
+other than a cell). The collector's post-sweep scan asks a new
+`slot_object`, which names the cell rather than its value: a reclaimed cell's
+payload is not a value. Debug metadata is Rust-side only (generated code
+stores just the `FunctionDebugMeta` address), so there is no ABI bump. The
+defect was a little wider than listed: a captured-and-written *parameter* or
+`for` variable kept its arrival slot named `n`, showing the value it started
+with as if it were current. Those two slots are now retired to anonymous temps
+(`Function::retire_binding`); a pattern name's cell is built from the
+scrutinee's slot, which is not the binding's, so it is left alone. Gates:
+`debug::tests::a_cell_slot_reads_as_what_the_cell_holds_now` (the value, a write
+through the cell, a collection, a non-cell word) and
+`a_cell_slot_whose_cell_died_becomes_an_absence` (value still rooted, cell
+not); MIR's `a_captured_and_written_binding_is_its_cells_slot` over a `var`, a
+parameter, a `for` variable and a pattern name — one slot of the name, `Cell` at
+a known type, the slot itself opaque; and the new `debugger-a/captured-binding`
+session (`n: Int = 3`, `p n` answering `3`). No existing example moved.
+entering.md shows the example where the paragraph apologized.
+
 ## 17. A missing map key faults as `index out of bounds`
 
 `m["zebra"]` on a `Map` without that key prints `error: program faulted: index

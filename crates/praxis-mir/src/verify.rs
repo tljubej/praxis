@@ -103,8 +103,8 @@
 use std::collections::BTreeSet;
 
 use crate::ir::{
-    AllocKind, BlockId, Function, Inst, IntBinOp, LocalDebugKind, LocalId, LocalKind, Overflow,
-    ScalarKind, Terminator,
+    AllocKind, BlockId, Function, Inst, IntBinOp, LocalId, LocalKind, Overflow, ScalarKind,
+    Terminator,
 };
 use crate::provable::{DescriptorClass, ProvableDescriptors};
 
@@ -448,7 +448,7 @@ pub fn verify(f: &Function) -> Result<(), Vec<VerifyError>> {
     // table rather than of any instruction, so it is checked once here and not
     // in the block loop.
     for local in f.locals.iter().filter(|l| l.kind == LocalKind::Gc) {
-        if f.debug_kind(local.id) == LocalDebugKind::User && f.debug_name(local.id).is_none() {
+        if f.debug_kind(local.id).is_binding() && f.debug_name(local.id).is_none() {
             errs.push(VerifyError::UserLocalHasNoName {
                 func: f.name.clone(),
                 local: local.id,
