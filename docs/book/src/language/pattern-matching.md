@@ -87,8 +87,9 @@ pattern_field := Ident [":" pattern]
 That is the whole grammar. Some notes on the edges:
 
 - **Literals** are integers, text, characters, `true` and `false`. There is no
-  float pattern, and no negative literal — `-1` in pattern position is a parse
-  error, because `-` is an operator and a pattern has no operators.
+  float pattern, and no negative literal — `-1` in pattern position is one
+  `P001`, *a pattern has no operators, so `-1` is not a pattern*, because `-`
+  is an operator. The arms around it are still checked as arms.
 - **`_` binds nothing.** It is not an identifier named `_`: it declares no
   symbol, so two `_` arms are not a duplicate declaration (the second is merely
   unreachable), and `_` has no expression form — reading one is `P001: expected
@@ -109,8 +110,11 @@ That is the whole grammar. Some notes on the edges:
   one-element tuple pattern and `Y123` reports it: `a tuple pattern names two
   elements or more`. `()` gets the same `Y123`, and a parse error after it.
 
-**There are no guards.** `A if n > 3 => …` does not parse. Put the condition in
-the arm body, or match on the condition.
+**There are no guards.** `A if n > 3 => …` is one `P001`, *`match` has no
+guards*, under the `if n > 3`. Put the condition in the arm body, or match on
+the condition. A match with an arm like either of these gets no coverage
+answer — no `Y120`, no `Y121` — because the arm's pattern is not what the
+arm was written to test, and the parse error has already said so.
 
 ## Matching on a character
 

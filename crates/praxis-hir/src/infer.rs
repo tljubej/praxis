@@ -2417,6 +2417,10 @@ impl Inferer {
             PatternKind::Wildcard => {
                 // Matches anything; no binding, no constraint.
             }
+            PatternKind::Error => {
+                // The parser refused it and reported why; it constrains nothing,
+                // so it cannot add a type error about a pattern nobody wrote.
+            }
             PatternKind::Literal => {
                 // Literal patterns match scalars; infer the literal's type and
                 // unify with the scrutinee. We rely on the token kind.

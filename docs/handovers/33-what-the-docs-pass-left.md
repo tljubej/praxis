@@ -395,6 +395,31 @@ has no operators: write `-1` as …" (see item 26 before writing the message) an
 `=>` or the arm separator. If items 25 and 26 are accepted, this item is
 absorbed by them. **Gate:** UI tests asserting exactly one error each.
 
+**Fixed**, and it took three changes, because the cascade had three sources.
+(1) `parse_pattern` recognizes `-` followed by an integer literal and reports
+one ``P001: a pattern has no operators, so `-1` is not a pattern; bind the value
+and compare it with `==` in the arm body`` over both tokens, and `parse_match`
+recognizes `if` after a pattern and reports one ``P001: `match` has no guards;
+test the condition in the arm body`` over the guard, which it wraps in a new
+`MATCH_GUARD` node up to the `=>` (bracket-aware) — its own kind, so it can
+never be read as the arm's body, which a `PARSE_ERROR` would be. The messages
+promise nothing about items 25 and 26. (2) With the arms on separate lines, the
+previous arm's body read `10\n-1` as `10 - 1` — item 10's rule — and swallowed
+the next arm; the infix loop now stops at exactly `- IntLit =>`, which can never
+continue an expression, and leaves item 10's question open. (3) Analysis then
+added `Y121` or `Y120`, because the recovered pattern read as a wildcard. A
+pattern the parser refused is now `PatternKind::Error` — a `PARSE_ERROR` child,
+or the shapeless fallback that used to be `Wildcard` — and `check_matches` gives
+no coverage answer for a match with an unreadable arm (`MatchArm::is_unreadable`).
+That also fixed the same `Y121` after an interpolated-literal pattern, which
+nobody had listed. Gates: `parse::tests::a_negative_literal_pattern_is_one_report_and_the_match_survives`
+(one line, several lines, two in a row, and `10\n- 1` still one body),
+`a_match_guard_is_one_report_and_the_match_survives`, the AST's `-1` →
+`PatternKind::Error`, `coverage_tests::a_match_with_an_unreadable_arm_has_no_coverage_answer`,
+and the CLI's `an_unsupported_pattern_is_one_diagnostic` (exactly one error for
+each of the three shapes, two for both in one match). pattern-matching.md says
+what each now reports.
+
 ---
 
 # Part B — decisions

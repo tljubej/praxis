@@ -285,8 +285,9 @@ fn only_the_three_type_node_kinds_are_annotations() {
 /// those is silently wrong at one end, and both failures are the *same* failure
 /// — the pattern becomes something that matches more than it should. A headless
 /// `{a, b}` has no direct `Ident` (its names are inside `PATTERN_FIELD` nodes),
-/// so it would reach the final `PatternKind::Wildcard` fallthrough and the arm
-/// would be an irrefutable catch-all. `P {}` has no `PATTERN_FIELD` at all, so
+/// so it would reach the final fallthrough — a `PatternKind::Wildcard` when
+/// this test was written, a `PatternKind::Error` covering nothing now — and the
+/// arm would not be the record pattern it says it is. `P {}` has no `PATTERN_FIELD` at all, so
 /// it would read as `PatternKind::Name("P")` — a *binding*, making
 /// `match q { P {} => 1 }` run the arm for a `q` of some other type. This test
 /// is the gate on both.
@@ -315,6 +316,9 @@ fn a_patterns_brace_is_what_makes_it_a_record_pattern() {
     assert_eq!(kind_of("P()"), PatternKind::Variant("P".into()));
     assert_eq!(kind_of("P"), PatternKind::Name("P".into()));
     assert_eq!(kind_of("(a, b)"), PatternKind::Tuple);
+    // A pattern the parser refused is its own kind, never a wildcard: `-1`
+    // read as one would swallow every later arm.
+    assert_eq!(kind_of("-1"), PatternKind::Error);
     assert_eq!(kind_of("_"), PatternKind::Wildcard);
 
     // A headless pattern has no head token to read, which is what the `Option`

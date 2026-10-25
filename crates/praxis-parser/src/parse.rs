@@ -231,6 +231,10 @@ enum StmtSeparator {
 /// thing to forget to change.
 const ONE_ELEMENT_TUPLE_MSG: &str = "a tuple has two elements or more, so this comma names nothing";
 
+/// A guard's report. The fix is a rewrite of the arm, not of these tokens, so it
+/// is said rather than offered.
+const MATCH_GUARD_MSG: &str = "`match` has no guards; test the condition in the arm body";
+
 /// `enum E { A() }`'s report: a declared payload holds at least one type, so
 /// empty parentheses declare nothing a bare `A` does not.
 const EMPTY_PAYLOAD_MSG: &str =
@@ -1097,6 +1101,19 @@ impl<'t> Parser<'t> {
             if bp.left < min_bp {
                 break;
             }
+            // `-1 =>` is never the rest of an expression — nothing an operand
+            // can be is followed by `=>` — so it is the next match arm, written
+            // as the `-1` pattern a pattern cannot be. Folding it into the
+            // previous arm's body (`10\n-1` read as `10 - 1`) is what turned
+            // that one refused pattern into a cascade about the rest of the
+            // match. Only this exact shape stops here: what a line-leading `-`
+            // means anywhere else is unchanged.
+            if op == SyntaxKind::MINUS
+                && self.nth_kind(1) == SyntaxKind::IntLit
+                && self.nth_kind(2) == SyntaxKind::FAT_ARROW
+            {
+                break;
+            }
             // Wrap the already-emitted lhs + operator + rhs in a BIN_EXPR (or a
             // RANGE_EXPR), retroactively opening the node at the checkpoint taken
             // before lhs.
@@ -1686,6 +1703,9 @@ impl<'t> Parser<'t> {
                 let before = self.meaningful_index();
                 self.start_node(SyntaxKind::MATCH_ARM);
                 self.parse_pattern();
+                if self.at(SyntaxKind::KW_IF) {
+                    self.refuse_match_guard();
+                }
                 self.expect(SyntaxKind::FAT_ARROW, "`=>` in match arm");
                 // Arm body: a record literal is legal here. The `{` that could be
                 // confused with a block belongs to the *match*, and it was
@@ -1695,8 +1715,13 @@ impl<'t> Parser<'t> {
                 self.finish_node(); // MATCH_ARM
                 // Arms are comma-OR-newline separated (§4.6).
                 let comma = self.eat(SyntaxKind::COMMA);
-                // Stop if we hit `}` or something that can't start a pattern.
-                if self.at(SyntaxKind::R_BRACE) || !is_pattern_start(self.peek()) {
+                // Stop if we hit `}` or something that can't start a pattern. A
+                // `-1` cannot either, but it is the arm the author meant, and
+                // stopping at it would turn its one report into a cascade about
+                // the rest of the match.
+                if self.at(SyntaxKind::R_BRACE)
+                    || !(is_pattern_start(self.peek()) || self.at_negative_int_literal())
+                {
                     break;
                 }
                 if !comma && !self.newline_before() {
@@ -1712,6 +1737,46 @@ impl<'t> Parser<'t> {
         }
         self.expect(SyntaxKind::R_BRACE, "`}` to end match arms");
         self.finish_node(); // MATCH_EXPR
+    }
+
+    /// `-` directly followed by an integer literal: the `-1` a pattern cannot
+    /// be, recognized so it is reported once rather than as a cascade.
+    fn at_negative_int_literal(&mut self) -> bool {
+        self.at(SyntaxKind::MINUS) && self.nth_kind(1) == SyntaxKind::IntLit
+    }
+
+    /// **`match` has no guards** (§4.6). `P if cond => …` is reported once,
+    /// over the guard, and the guard is consumed into a `MATCH_GUARD` up to the
+    /// arm's `=>` — at bracket depth zero, so a guard holding a call or a block
+    /// is skipped whole — so the arm's body still parses and the arms after it
+    /// are still arms.
+    ///
+    /// The `MATCH_GUARD` is how coverage knows the arm was not what it looks
+    /// like: its pattern alone would claim every value a guarded arm only
+    /// claims some of.
+    fn refuse_match_guard(&mut self) {
+        let start = self.current_span();
+        let mut end = start;
+        self.start_node(SyntaxKind::MATCH_GUARD);
+        let mut depth = 0usize;
+        while !self.at_end() {
+            match self.peek() {
+                SyntaxKind::FAT_ARROW | SyntaxKind::COMMA if depth == 0 => break,
+                SyntaxKind::R_BRACE | SyntaxKind::R_PAREN | SyntaxKind::R_BRACK if depth == 0 => {
+                    break;
+                }
+                SyntaxKind::L_BRACE | SyntaxKind::L_PAREN | SyntaxKind::L_BRACK => depth += 1,
+                SyntaxKind::R_BRACE | SyntaxKind::R_PAREN | SyntaxKind::R_BRACK => depth -= 1,
+                _ => {}
+            }
+            end = self.current_span();
+            self.bump();
+        }
+        self.finish_node();
+        self.error(
+            Span::new(start.start().to_u32(), end.end().to_u32()),
+            MATCH_GUARD_MSG,
+        );
     }
 
     /// Parse a pattern (§4.6). Grammar:
@@ -1754,6 +1819,31 @@ impl<'t> Parser<'t> {
             }
             k if k.is_pattern_literal() => {
                 self.bump(); // literal
+            }
+            // **A pattern has no operators**, so `-1` is not a pattern — the
+            // `-` is the unary operator and `1` the literal it would apply to.
+            // Reported once, over both, and the pair is consumed into a
+            // `PARSE_ERROR` so the arm's `=>` and body parse as written. The
+            // pattern is then an unreadable one (`PatternKind::Error`), which
+            // coverage does not count — read as `1` it would make a real `1`
+            // arm unreachable, and read as a wildcard every later arm.
+            SyntaxKind::MINUS if self.at_negative_int_literal() => {
+                let start = self.current_span();
+                self.start_node(SyntaxKind::PARSE_ERROR);
+                self.bump(); // `-`
+                let literal = self.current_span();
+                let text = self.text
+                    [literal.start().to_u32() as usize..literal.end().to_u32() as usize]
+                    .to_string();
+                self.bump(); // the literal
+                self.finish_node();
+                self.error(
+                    Span::new(start.start().to_u32(), literal.end().to_u32()),
+                    format!(
+                        "a pattern has no operators, so `-{text}` is not a pattern; bind the \
+                         value and compare it with `==` in the arm body"
+                    ),
+                );
             }
             // An interpolated literal is not a constant, so it is not a pattern
             // (§8.1, ADR-147). It is refused *here*, with the whole run consumed
@@ -3318,6 +3408,102 @@ mod tests {
         let pair = construct_names(&parse_text("(1, 2)").tree);
         assert!(pair.contains(&SyntaxKind::TUPLE_EXPR));
         assert!(!pair.contains(&SyntaxKind::PAREN_EXPR));
+    }
+
+    /// **A pattern has no operators**, so `-1` is one `P001` over both tokens
+    /// — not ten `P001`s and seven `P002`s — and every arm around it still
+    /// parses as an arm, on one line or on several.
+    #[test]
+    fn a_negative_literal_pattern_is_one_report_and_the_match_survives() {
+        for src in [
+            "var r = match n { -1 => 0, _ => 1 }\n",
+            "var r = match n {\n    1 => 10\n    -1 => 20\n    _ => 0\n}\n",
+            "var r = match n {\n    -1 => 20\n    -2 => 30\n    _ => 0\n}\n",
+        ] {
+            let parsed = parse_text(src);
+            let refused = src.matches("-").count();
+            assert_eq!(
+                parsed.diagnostics.len(),
+                refused,
+                "{src}\n{:?}",
+                parsed.diagnostics
+            );
+            assert!(
+                parsed.diagnostics[0]
+                    .message()
+                    .starts_with("a pattern has no operators, so `-"),
+                "{}",
+                parsed.diagnostics[0].message()
+            );
+            let arms = construct_names(&parsed.tree)
+                .iter()
+                .filter(|k| **k == SyntaxKind::MATCH_ARM)
+                .count();
+            assert_eq!(arms, src.matches("=>").count(), "{src}");
+        }
+        // The caret covers the `-` and the literal, and nothing else.
+        let src = "var r = match n { -12 => 0, _ => 1 }\n";
+        let d = &parse_text(src).diagnostics[0];
+        let at = src.find("-12").unwrap() as u32;
+        assert_eq!(d.primary().span, Span::new(at, at + 3));
+        assert!(d.message().contains("`-12`"), "{}", d.message());
+
+        // A line-leading `-` that is *not* followed by a literal and `=>` is the
+        // expression it always was — this is the one shape that ends an arm.
+        let body = parse_text("var r = match n {\n    1 => 10\n    - 1\n    _ => 0\n}\n");
+        let arms = construct_names(&body.tree)
+            .iter()
+            .filter(|k| **k == SyntaxKind::MATCH_ARM)
+            .count();
+        assert_eq!(
+            arms, 2,
+            "`10\\n- 1` is still one body: {:?}",
+            body.diagnostics
+        );
+    }
+
+    /// **`match` has no guards**, so `P if cond => …` is one `P001` over the
+    /// guard, which is wrapped in a `MATCH_GUARD` — never read as the arm's
+    /// body — and the arm's own body and the arms after it parse as written.
+    #[test]
+    fn a_match_guard_is_one_report_and_the_match_survives() {
+        for src in [
+            "var r = match n { a if a > 0 => 1, _ => 0 }\n",
+            "var r = match n {\n    a if f(a, [1, 2]) => {\n        1\n    }\n    _ => 0\n}\n",
+            "var r = match p { (a, b) if a == b => 1, _ => 0 }\n",
+        ] {
+            let parsed = parse_text(src);
+            assert_eq!(
+                parsed.diagnostics.len(),
+                1,
+                "{src}\n{:?}",
+                parsed.diagnostics
+            );
+            assert_eq!(parsed.diagnostics[0].message(), MATCH_GUARD_MSG);
+            let kinds = construct_names(&parsed.tree);
+            assert_eq!(
+                kinds
+                    .iter()
+                    .filter(|k| **k == SyntaxKind::MATCH_ARM)
+                    .count(),
+                2
+            );
+            assert_eq!(
+                kinds
+                    .iter()
+                    .filter(|k| **k == SyntaxKind::MATCH_GUARD)
+                    .count(),
+                1
+            );
+        }
+        let src = "var r = match n { a if a > 0 => 1, _ => 0 }\n";
+        let d = &parse_text(src).diagnostics[0];
+        let at = src.find("if").unwrap() as u32;
+        assert_eq!(
+            d.primary().span,
+            Span::new(at, at + "if a > 0".len() as u32),
+            "the caret is the guard"
+        );
     }
 
     /// **A declared payload holds at least one type** (§4.6, the appendix's

@@ -882,7 +882,9 @@ impl Resolver {
     /// and a record recurse into their sub-patterns.
     fn resolve_pattern_bindings(&mut self, scope: ScopeId, pat: &praxis_ast::Pattern) {
         match pat.kind() {
-            praxis_ast::PatternKind::Wildcard | praxis_ast::PatternKind::Literal => {}
+            praxis_ast::PatternKind::Wildcard
+            | praxis_ast::PatternKind::Literal
+            | praxis_ast::PatternKind::Error => {}
             praxis_ast::PatternKind::Name(name) => {
                 if let Some(tok) = pat.name_token() {
                     self.bind(scope, SymbolKind::Var, name, tok.text_range());

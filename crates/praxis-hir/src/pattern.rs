@@ -79,6 +79,11 @@ impl PatternBuilder<'_> {
         use praxis_ast::PatternKind;
         match pat.kind() {
             PatternKind::Wildcard => TypedPattern::Wildcard,
+            // The parser reported it, so the program never runs; what this
+            // stands in for only has to type and bind nothing. Coverage does not
+            // see it at all: `check_matches` skips a match with an unreadable
+            // arm, because the wildcard here is not a claim about any value.
+            PatternKind::Error => TypedPattern::Wildcard,
             PatternKind::Literal => {
                 // Read the literal value from the pattern's token.
                 let Some(tok) = pat.literal_token() else {
@@ -516,7 +521,10 @@ pub(crate) fn check_binding_patterns(
                 continue;
             }
             let Some(pat) = p.pattern() else { continue };
-            if matches!(pat.kind(), praxis_ast::PatternKind::Wildcard) {
+            if matches!(
+                pat.kind(),
+                praxis_ast::PatternKind::Wildcard | praxis_ast::PatternKind::Error
+            ) {
                 continue;
             }
             let Some(symbol) = decls.get(&pat.syntax().text_range()).copied() else {

@@ -420,3 +420,44 @@ fn empty_parentheses_in_an_enum_declaration_are_one_report_with_a_fix() {
         "no parse errors beside them: {stderr}"
     );
 }
+
+/// One unsupported pattern is **one** diagnostic: a `-1` was seventeen (ten
+/// `P001`s and seven `P002`s) and a guard ten, which buried the one line that
+/// said what happened. Each shape is reported once and the rest of the match
+/// is checked as written — on one line or across several.
+#[test]
+fn an_unsupported_pattern_is_one_diagnostic() {
+    for (name, src, want) in [
+        (
+            "neg_pattern.px",
+            "var n = 1\nout(match n { -1 => 0, _ => 1 })\n",
+            "a pattern has no operators, so `-1` is not a pattern",
+        ),
+        (
+            "guard_pattern.px",
+            "var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })\n",
+            "`match` has no guards; test the condition in the arm body",
+        ),
+        (
+            "interp_pattern.px",
+            "var s = \"a\"\nvar x = 1\nout(match s { \"{x}\" => 1, _ => 2 })\n",
+            "an interpolated text literal is not a pattern",
+        ),
+    ] {
+        let (code, stderr) = check_source(name, src);
+        assert_eq!(code, 1, "{stderr}");
+        assert!(stderr.contains(want), "{stderr}");
+        assert!(
+            stderr.contains("praxis: 1 error(s)"),
+            "exactly one: {stderr}"
+        );
+    }
+
+    // Both shapes in one newline-separated match: two reports, one each.
+    let (code, stderr) = check_source(
+        "two_unsupported_patterns.px",
+        "var n = 1\nout(match n {\n    1 => 10\n    -1 => 20\n    a if a > 5 => 30\n    _ => 0\n})\n",
+    );
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("praxis: 2 error(s)"), "{stderr}");
+}

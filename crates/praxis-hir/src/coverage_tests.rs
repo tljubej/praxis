@@ -177,6 +177,49 @@ fn the_fix_copies_the_files_indentation() {
     assert_eq!(replacement, "\n\t\tB => panic(\"todo\")");
 }
 
+// --- An arm the parser could not read ----------------------------------------
+
+/// A match with an arm the parser refused — `-1`, a guard, an interpolated
+/// literal — gets **no** coverage answer. Its pattern is a stand-in: as a
+/// wildcard it would make every later arm `Y121`, and as nothing it would make
+/// the match `Y120`. The parser has said what is wrong, and only that.
+#[test]
+fn a_match_with_an_unreadable_arm_has_no_coverage_answer() {
+    for src in [
+        "var n = 1\nout(match n { -1 => 0, _ => 1 })\n",
+        "var n = 1\nout(match n { -1 => 0 })\n",
+        "var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })\n",
+        "var n = 1\nout(match n { a if a > 0 => 1 })\n",
+        "var s = \"a\"\nvar x = 1\nout(match s { \"{x}\" => 1, _ => 2 })\n",
+    ] {
+        let analysis = analyze(src);
+        assert!(
+            analysis.diagnostics.is_empty(),
+            "{src}\nanalysis must add nothing to the parser's one report, got {:?}",
+            analysis
+                .diagnostics
+                .iter()
+                .map(|d| format!("{} {}", d.code(), d.message()))
+                .collect::<Vec<_>>()
+        );
+    }
+    // …and a guarded arm's binding is still a binding its body can use.
+    assert!(
+        analyze("var n = 1\nout(match n { a if a > 0 => a, _ => 0 })\n")
+            .diagnostics
+            .is_empty()
+    );
+    // A match whose arms all read is still checked.
+    assert_eq!(
+        codes(
+            &analyze("var n = 1\nout(match n { 1 => 0 })\n"),
+            DiagCode::NonExhaustiveMatch
+        )
+        .len(),
+        1
+    );
+}
+
 // --- ADR-133: the codes ADR-130 did not move -------------------------------
 
 /// **The gate.** Every diagnostic a *well-formed* program can earn is analysis's,

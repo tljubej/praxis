@@ -151,6 +151,16 @@ pub(crate) fn check_matches(
 
         crate::pattern::merge_pattern_diagnostics(built, out);
 
+        // An arm the parser could not read — a `-1`, a guard — has a pattern
+        // that is not what the author meant it to test, and the parser has
+        // already said so. Any coverage answer would be about that stand-in:
+        // the guarded `a` would make every later arm unreachable, and dropping
+        // the arm would call the match non-exhaustive. There is no right
+        // answer about a match that is not the program, so there is none.
+        if m.arms().any(|arm| arm.is_unreadable()) {
+            continue;
+        }
+
         check(
             db,
             file,

@@ -327,6 +327,12 @@ pub enum SyntaxKind {
     CLOSURE_EXPR,
     /// One `pattern => expr` arm of a match expression.
     MATCH_ARM,
+    /// An `if cond` written between an arm's pattern and its `=>` — a guard,
+    /// which `match` does not have (§4.6). The parser reports it and wraps it
+    /// here rather than in a `PARSE_ERROR`, so it can never be read as the
+    /// arm's body (a `PARSE_ERROR` casts to an error *expression*), and so
+    /// coverage can see that the arm's pattern is not all the arm tested.
+    MATCH_GUARD,
     /// A pattern (§4.6): wildcard `_`, literal, variable bind, enum variant,
     /// or tuple/record destructuring.
     PATTERN,

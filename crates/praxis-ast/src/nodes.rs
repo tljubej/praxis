@@ -745,6 +745,17 @@ impl MatchArm {
     pub fn pattern(&self) -> Option<Pattern> {
         child(&self.syntax)
     }
+    /// Whether the parser could not read this arm as written: its pattern is
+    /// one it gave up on ([`PatternKind::Error`]), or a guard (`P if cond`,
+    /// which `match` does not have) stands between the pattern and the `=>`.
+    /// Either way the pattern is not the whole of what the author meant the
+    /// arm to test, so no coverage answer drawn from it is about their program.
+    pub fn is_unreadable(&self) -> bool {
+        self.syntax.children().any(|c| c.kind() == K::MATCH_GUARD)
+            || self
+                .pattern()
+                .is_some_and(|p| p.kind() == PatternKind::Error)
+    }
     /// The arm's body expression (after `=>`).
     pub fn body(&self) -> Option<Expr> {
         // The body is the expression child that is not the Pattern.
@@ -795,9 +806,17 @@ impl Pattern {
     /// two silent catch-alls at once: `P {}` has no `PATTERN_FIELD` child and
     /// would fall through to a **binding** named `P` matching every value, and a
     /// headless `{ a, b }` has no direct `Ident` either and would reach the final
-    /// `Wildcard` below — both irrefutable arms.
+    /// fallback below — both catch-alls, where the fallback is now an
+    /// [`PatternKind::Error`] that covers nothing.
     pub fn kind(&self) -> PatternKind {
         let syntax = &self.syntax;
+        // A pattern the parser refused and recovered from — `-1`, an
+        // interpolated literal — holds its tokens in a `PARSE_ERROR`. It is not
+        // whatever its remaining direct children would make it: read as a
+        // wildcard it would swallow every later arm.
+        if syntax.children().any(|c| c.kind() == K::PARSE_ERROR) {
+            return PatternKind::Error;
+        }
         // Check for wildcard.
         if syntax
             .children_with_tokens()
@@ -851,7 +870,10 @@ impl Pattern {
         {
             return PatternKind::Tuple;
         }
-        PatternKind::Wildcard
+        // Nothing the grammar builds a pattern from: a node the parser gave up
+        // on, which has already reported. A wildcard here would be an
+        // irrefutable arm the author never wrote.
+        PatternKind::Error
     }
     /// Sub-patterns, in order: a variant pattern's payload (`Number(n, _)`) or a
     /// tuple pattern's elements (`(a, b)`). A record pattern's are reached
@@ -911,6 +933,11 @@ pub enum PatternKind {
     Variant(String),
     /// A tuple: `(a, b)` — matches by position (§4.4).
     Tuple,
+    /// A pattern the parser could not read and has already reported — `-1`, an
+    /// interpolated literal, a token no pattern starts with. It tests nothing
+    /// and binds nothing, and it is not a wildcard: one would make every later
+    /// arm unreachable and the match exhaustive by accident.
+    Error,
     /// A record: `P { x, y: p }` or a headless `{ x, y: p }` — matches by field
     /// name (§4.5, ADR-091). The string is the record's name when the pattern
     /// names one; a headless pattern pins its record from the *scrutinee*, the
