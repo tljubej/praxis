@@ -52,6 +52,14 @@ if [[ -z "$praxis" ]]; then
     done
     praxis="${praxis:-$root/target/release/praxis}"
 fi
+# Every example runs from its own directory (see `run_example`), so a `PRAXIS`
+# relative to where this script was started would stop resolving there. Make it
+# absolute once, here; a bare name is looked up on `PATH` instead.
+if [[ "$praxis" != */* ]]; then
+    praxis="$(command -v "$praxis" || printf '%s' "$praxis")"
+elif [[ "$praxis" != /* ]]; then
+    praxis="$PWD/$praxis"
+fi
 
 bless=0
 if [[ "${1:-}" == "--bless" ]]; then

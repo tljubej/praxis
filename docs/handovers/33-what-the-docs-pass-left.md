@@ -837,6 +837,15 @@ The script `cd`s into each example's directory before running it, so a relative
 binary path stops resolving. `just book-verify` passes an absolute one, which is
 why CI never sees it. Resolve `PRAXIS` to an absolute path once at the top.
 
+**Fixed** as proposed: after the binary is chosen, a path with a slash that is
+not absolute is prefixed with the starting directory, and a bare name is looked
+up on `PATH` — `PRAXIS=praxis` would otherwise have become `$PWD/praxis`. Gate:
+`book::verify_sh_runs_with_a_relative_praxis`, a new integration test file for
+the book's gates, which runs `verify.sh intro` (a success, an input and a crash
+session) with `PRAXIS` written relative to the binary's own grandparent, so it is
+relative wherever the target directory is. It failed with three exit-127s before
+the change.
+
 ## 38. Two code comments say what the code does not
 
 - `crates/praxis-stdlib/src/capability.rs:50`: `Numeric` — "`Int`, `UInt`, `Byte`
