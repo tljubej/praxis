@@ -1,0 +1,7 @@
+error[Y004]: values of type `(Int) -> Int` cannot be compared with `==`
+
+  contains-needs-equality.px:3:11
+  3 | out(steps.contains(steps[0]))
+    |           ^^^^^^^^ values of type `(Int) -> Int` cannot be compared with `==`
+
+praxis: 1 error(s)

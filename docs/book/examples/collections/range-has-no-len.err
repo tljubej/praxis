@@ -1,7 +1,7 @@
 error[Y110]: no method `len` on type `Range` taking 0 argument(s)
 
-  range-has-no-methods.px:3:7
-  3 | out(r.len())
+  range-has-no-len.px:4:7
+  4 | out(r.len())
     |       ^^^ no method `len` on type `Range` taking 0 argument(s)
 
 praxis: 1 error(s)

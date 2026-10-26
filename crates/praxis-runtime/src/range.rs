@@ -93,6 +93,14 @@ impl RangeVal {
         self.end == self.start
     }
 
+    /// Whether `value` is one of the integers the range walks (ADR-173) — the
+    /// same half-open test [`len`](Self::len) and [`get`](Self::get) answer, so
+    /// `contains` and a `for` loop cannot disagree about a member.
+    #[must_use]
+    pub const fn contains(&self, value: i64) -> bool {
+        self.start <= value && value < self.end
+    }
+
     /// The `index`-th integer, or `None` if `index` is outside the range.
     ///
     /// The addition is done in `i128` and checked on the way back, so a
@@ -224,6 +232,30 @@ mod tests {
         // saturation costs, and it costs it at the very top of the range rather
         // than reporting a fault for a range the program legitimately wrote.
         assert_eq!(r.get(2), None);
+    }
+
+    /// **ADR-173.** `contains` is the membership `get` walks, for every range
+    /// shape — empty, descending, one wide, inclusive, and the two at the ends
+    /// of `Int` — so a `contains` and a `for` loop cannot disagree.
+    #[test]
+    fn contains_is_exactly_what_get_walks() {
+        let ranges = [
+            RangeVal::new(0, 10),
+            RangeVal::new(5, 0),
+            RangeVal::new(3, 3),
+            RangeVal::new(-4, 2),
+            RangeVal::new_inclusive(0, 0),
+            RangeVal::new_inclusive(-2, 2),
+            RangeVal::new_inclusive(i64::MAX - 2, i64::MAX),
+            RangeVal::new(i64::MIN, i64::MIN + 3),
+        ];
+        for r in ranges {
+            let walked: Vec<i64> = (0..).map_while(|i| r.get(i)).take(64).collect();
+            let probes = [r.start().saturating_sub(2), r.end().saturating_add(2)];
+            for x in probes[0]..=probes[1] {
+                assert_eq!(r.contains(x), walked.contains(&x), "{r:?} contains {x}");
+            }
+        }
     }
 
     /// An index outside the range has no element, and the arithmetic that

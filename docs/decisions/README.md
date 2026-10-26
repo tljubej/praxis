@@ -205,7 +205,7 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-170: A remainder that always fits does not fault, and a power is checked](./170-a-remainder-that-always-fits-does-not-fault-and-a-power-is-checked.md)
 - [ADR-171: *owed* — handover 33 item 20, `\{` and `\}` in templates](./171-slug.md)
 - [ADR-172: *owed* — handover 33 item 21, integers in other bases](./172-slug.md)
-- [ADR-173: *owed* — handover 33 item 22, `contains` on `Vec`, `Deque` and `Range`](./173-slug.md)
+- [ADR-173: Membership is a row on each receiver that has members, and a sequence's compares with `==`](./173-membership-is-a-row-on-each-receiver-that-has-members.md)
 - [ADR-174: A `Vec` is a stack, and its two reads differ only in what they change](./174-a-vec-is-a-stack.md)
 - [ADR-175: *owed* — handover 33 item 24, `min_by_key` and `max_by_key`](./175-slug.md)
 - [ADR-176: *owed* — handover 33 item 25, match guards](./176-slug.md)

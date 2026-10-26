@@ -566,6 +566,34 @@ fn record_with_function_field_not_equatable() {
     assert!(has_type_error(src));
 }
 
+/// **ADR-173.** `contains` on a `Vec` or `Deque` asks for an element `==`
+/// can compare, so a vector of closures is refused at `check` with the
+/// equality diagnostic rather than resolving and answering `false`.
+#[test]
+fn contains_asks_for_an_element_equality_can_compare() {
+    for src in [
+        "var fs = [|n: Int| n]\nout(fs.contains(fs[0]))",
+        "var d = Deque()\nd.push_back(|n: Int| n)\nvar f = d[0]\nout(d.contains(f))",
+    ] {
+        let codes: Vec<String> = analyze(src)
+            .diagnostics
+            .iter()
+            .map(|d| d.code().to_string())
+            .collect();
+        assert_eq!(codes, vec!["Y004".to_string()], "{src}");
+    }
+    // A comparable element is accepted, a record included.
+    for src in [
+        "out([1, 2].contains(2))",
+        "struct P { x: Int }\nout([P { x: 1 }].contains(P { x: 1 }))",
+        "out((0..3).contains(2))",
+    ] {
+        assert!(errors_of(src).is_empty(), "{src}: {:?}", errors_of(src));
+    }
+    // `Range.contains` takes an `Int`.
+    assert!(has_type_error("out((0..3).contains(\"a\"))"));
+}
+
 #[test]
 fn int_equality_still_typechecks() {
     // `==` on Int typechecks.

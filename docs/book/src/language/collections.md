@@ -466,6 +466,7 @@ together, and reports as such.
 | `push(T)` | `Unit` — append to the end |
 | `pop()` | `T` — remove and answer the last element; faults on an empty vector |
 | `last()` | `T` — the last element, left in place; faults on an empty vector |
+| `contains(T)` | `Bool` — some element `==` the value |
 | `len()` | `Int` |
 | `get(Int)` | `T` — faults `IndexOutOfBounds` if out of range |
 | `is_empty()` | `Bool` |
@@ -474,9 +475,9 @@ together, and reports as such.
 
 `get(i)` and `v[i]` are two spellings of one row and behave identically —
 neither answers an `Option`, and both fault out of range. There is no
-`contains`, `insert`, `remove` or `first` — `v[0]` is the first element — and
-the [pipeline](pipelines.md) stages (`any`, `find`, `position`, `sorted`, …) are
-where those questions get asked. Reversing is one of them: `v.reversed()`
+`insert`, `remove` or `first` — `v[0]` is the first element — and the
+[pipeline](pipelines.md) stages (`any`, `find`, `position`, `sorted`, …) are
+where the other questions get asked. Reversing is one of them: `v.reversed()`
 answers a new `Vec` and leaves the receiver alone, and there is no in-place
 `reverse`. The example under [the list literal](#the-list-literal) exercises
 every row above.
@@ -574,6 +575,63 @@ A `for` over a vector re-reads its length every step (see
 [iteration](#iteration-and-its-order)), so a `pop` inside the loop ends it early rather
 than reading past the end.
 
+### Asking whether a value is there
+
+`contains` is on every collection that holds members — `Vec`, `Deque`, `Set`,
+`BitSet`, and a `Map`'s keys — and on `Range`. It answers the same question
+everywhere and costs what the collection makes it cost: a `Vec` or a `Deque`
+compares against each element from the front, a `Set`, a `Map` or a `BitSet`
+looks the value up, and a `Range` compares it with its bounds.
+
+```praxis
+// `contains` on a Vec or a Deque is `==` against each element, front to back.
+var seen = [(0, 0), (1, 0)]
+out(seen.contains((1, 0)))
+out(seen.contains((0, 1)))
+
+var queue = Deque()
+queue.push_back("ada")
+out(queue.contains("ad" + "a"))
+
+// On a Range it is the bounds, the members a `for` would walk.
+out((0..10).contains(9))
+out((0..10).contains(10))
+out((0..=10).contains(10))
+```
+
+```text
+true
+false
+true
+true
+false
+true
+```
+
+The comparison is `==`, so it is structural — the `Text` built at run time is
+found by its characters — and it needs an element `==` can compare. A function
+has no `==`, so a `Vec` of closures has no `contains`:
+
+```praxis
+// `contains` compares with `==`, and a function has no `==`.
+var steps = [|n: Int| n + 1, |n: Int| n * 2]
+out(steps.contains(steps[0]))
+```
+
+```console
+$ praxis check contains-needs-equality.px --color never
+error[Y004]: values of type `(Int) -> Int` cannot be compared with `==`
+
+  contains-needs-equality.px:3:11
+  3 | out(steps.contains(steps[0]))
+    |           ^^^^^^^^ values of type `(Int) -> Int` cannot be compared with `==`
+
+praxis: 1 error(s)
+```
+
+A `Vec` that is asked `contains` in a loop is a `Set` waiting to happen: the
+scan is linear, and a `Set` built once answers in constant time.
+
 ## `Deque`
 
 | method | answer |
@@ -582,6 +640,7 @@ than reading past the end.
 | `pop_front()`, `pop_back()` | `T` — faults on an empty deque |
 | `len()` | `Int` |
 | `get(Int)` | `T` — 0-based from the front |
+| `contains(T)` | `Bool` — some element `==` the value |
 | `is_empty()` | `Bool` |
 | `d[i]`, `d[i] = x` | 0-based from the front |
 
@@ -877,7 +936,9 @@ A member outside `0..=4294967295` faults with `size or extent out of range`.
 `b`. Both build the same value — the inclusive form is normalized into its
 half-open equivalent, which is why `1..=4` prints as `1..5`.
 
-**A `Range` has no methods at all**, and no subscript:
+**A `Range` has one method, `contains`**, and no subscript.
+`(0..10).contains(x)` compares `x` with the bounds rather than walking anything,
+and it agrees with a `for` loop about every member. Anything else is a `Y110`:
 
 ```text
 error[Y110]: no method `len` on type `Range` taking 0 argument(s)
@@ -1243,12 +1304,12 @@ belong here:
   `Char`-specific one cannot both exist under one name.
 
 Also absent, and a reader coming from Python or Rust will look for them:
-`Vec.contains` / `insert` / `remove`, in-place `reverse` and `sort`
+`Vec.insert` / `remove`, in-place `reverse` and `sort`
 (`reversed()` and `sorted()` answer new `Vec`s instead), set algebra,
 `Deque.rotate`, and a `Range` with a step. Each is a `Y110` naming the receiver
 and the arity, so the compiler says which method on which type it could not
 find rather than guessing:
 
 ```text
-error[Y110]: no method `contains` on type `Vec[Int]` taking 1 argument(s)
+error[Y110]: no method `insert` on type `Vec[Int]` taking 2 argument(s)
 ```

@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 166 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 167th
+Every method in Praxis is a row in one table. There are 169 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 170th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -83,6 +83,7 @@ the loop, so their tables below carry no **Allocates** column and their
 
 | Method | Result | Mutates | Faults | Allocates | What it does |
 |---|---|---|---|---|---|
+| `contains(T)` | `Bool` | no | no | no | True iff some element `==` `value`; a scan from the front. The element type must be comparable. |
 | `get(Int)` | `T` | no | yes | no | The element at `index`; faults `IndexOutOfBounds` if out of range. |
 | `is_empty()` | `Bool` | no | no | no | True iff the vector has no elements. |
 | `last()` | `T` | no | yes | no | The last element, left in place; faults if empty. |
@@ -116,6 +117,7 @@ false
 
 | Method | Result | Mutates | Faults | Allocates | What it does |
 |---|---|---|---|---|---|
+| `contains(T)` | `Bool` | no | no | no | True iff some element `==` `value`; a scan from the front. The element type must be comparable. |
 | `get(Int)` | `T` | no | yes | no | The element at `index` (0-based from the front); faults if out of range. |
 | `is_empty()` | `Bool` | no | no | no | True iff the deque has no elements. |
 | `len()` | `Int` | no | no | yes | Number of elements in the deque. |
@@ -148,6 +150,15 @@ false
 ```
 
 Index 0 is the front, whichever end you have been pushing to.
+
+### `Range`
+
+| Method | Result | Mutates | Faults | Allocates | What it does |
+|---|---|---|---|---|---|
+| `contains(Int)` | `Bool` | no | no | no | True iff the integer is one the range walks; two comparisons, not a scan. |
+
+A `Range` has no other method. Everything else it answers — `count()`, `sum()`,
+`to_vec()` — it answers as one of [the pipeline](#the-pipeline)'s ten receivers.
 
 ## Keyed collections
 
@@ -357,7 +368,7 @@ false
 
 `insert` faults on a negative or oversized member; `remove` does not, because
 clearing a bit that was never in range is not a question the set has to answer.
-`contains` is the one row in the catalog that lowers to a dedicated
+`BitSet.contains` is the one row in the catalog that lowers to a dedicated
 scalar-producing instruction rather than a call, which is why it is not a
 safepoint.
 

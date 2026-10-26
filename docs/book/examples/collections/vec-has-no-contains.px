@@ -1,4 +1,0 @@
-// `Vec.contains` is deliberately absent, and the compiler names the receiver and
-// the arity it could not find rather than guessing.
-var v = [1, 2, 3]
-out(v.contains(2))

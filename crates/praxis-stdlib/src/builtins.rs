@@ -36,6 +36,12 @@ pub fn builtin_catalog() -> MethodCatalog {
         // A stack's two reads (ADR-174): `pop` mutates, `last` does not.
         .entry(vec_pop())
         .entry(vec_last())
+        // Membership (ADR-173). Concrete rows on the three iterables that had
+        // none: a generic `Iterable.contains` would shadow `Set`'s, `Map`'s and
+        // `BitSet`'s, and `Map`'s asks about keys where a Map yields pairs.
+        .entry(vec_contains())
+        .entry(deque_contains())
+        .entry(range_contains())
         .entry(deque_push_front())
         .entry(deque_push_back())
         .entry(deque_pop_front())
@@ -1321,6 +1327,45 @@ fn vec_last() -> MethodEntry {
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecLast),
         doc: "The last element, left in place; faults if empty.",
+    }
+}
+
+fn vec_contains() -> MethodEntry {
+    MethodEntry {
+        receiver: vec_of_t(),
+        name: "contains",
+        params: vec![TypePattern::of_kind("T", crate::CapKind::Eq)],
+        result: TypePattern::Scalar(ScalarType::Bool),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecContains),
+        doc: "True iff some element `==` `value`; a scan from the front.",
+    }
+}
+
+fn deque_contains() -> MethodEntry {
+    MethodEntry {
+        receiver: deque_of_t(),
+        name: "contains",
+        params: vec![TypePattern::of_kind("T", crate::CapKind::Eq)],
+        result: TypePattern::Scalar(ScalarType::Bool),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::DequeContains),
+        doc: "True iff some element `==` `value`; a scan from the front.",
+    }
+}
+
+fn range_contains() -> MethodEntry {
+    MethodEntry {
+        receiver: TypePattern::Collection {
+            ctor: CollectionCtor::Range,
+            args: vec![],
+        },
+        name: "contains",
+        params: vec![TypePattern::Scalar(ScalarType::Int)],
+        result: TypePattern::Scalar(ScalarType::Bool),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::RangeContains),
+        doc: "True iff the integer is one the range walks; two comparisons, not a scan.",
     }
 }
 
@@ -4295,6 +4340,50 @@ mod tests {
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
             );
         }
+    }
+
+    /// **ADR-173.** Every collection that holds members, and `Range`, has a
+    /// `contains/1`, and none of them is the generic pipeline receiver's.
+    ///
+    /// A generic `Iterable.contains` is the row a reader would add to save three
+    /// — and the catalog refuses it beside `Set`'s, `Map`'s and `BitSet`'s
+    /// (ADR-127 decision 1). The sequence rows ask for `==` on the element; the
+    /// `Range` row takes an `Int` and needs nothing.
+    #[test]
+    fn membership_is_a_concrete_row_on_each_receiver_that_has_members() {
+        use crate::CapKind;
+        let cat = builtin_catalog();
+        // The one `contains/1` on `receiver`: its parameters, and whether it can
+        // fault or allocate.
+        let one = |receiver: TypePattern| {
+            let rows: Vec<_> = cat
+                .by_receiver_and_name(&receiver, "contains")
+                .filter(|e| e.arity() == 1)
+                .map(|e| (e.params.clone(), e.can_fault(), e.allocates()))
+                .collect();
+            assert_eq!(rows.len(), 1, "one `{receiver}.contains/1`");
+            rows.into_iter().next().unwrap()
+        };
+        for receiver in [vec_of_t(), deque_of_t()] {
+            let (params, faults, allocates) = one(receiver);
+            assert_eq!(params, vec![TypePattern::of_kind("T", CapKind::Eq)]);
+            assert!(!faults && !allocates);
+        }
+        let (params, _, _) = one(TypePattern::Collection {
+            ctor: CollectionCtor::Range,
+            args: vec![],
+        });
+        assert_eq!(params, vec![TypePattern::Scalar(ScalarType::Int)]);
+        for receiver in [set_of_t(), bitset_receiver()] {
+            let _ = one(receiver);
+        }
+        assert!(
+            cat.entries()
+                .iter()
+                .all(|e| !(e.name == "contains"
+                    && matches!(e.receiver, TypePattern::Iterable { .. }))),
+            "no generic `Iterable.contains`"
+        );
     }
 
     /// **ADR-174.** A stack's two reads differ in exactly one column: `pop`

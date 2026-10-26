@@ -261,6 +261,7 @@ runtime_symbols! {
     CounterIsEmpty = "praxis_counter_is_empty": (Ctx, Gc) -> Gc, Pure;
     CounterLen = "praxis_counter_len": (Ctx, Gc) -> Gc, Allocates;
     CounterNew = "praxis_counter_new": (Ctx, Ptr) -> Gc, Allocates;
+    DequeContains = "praxis_deque_contains": (Ctx, Gc, Gc) -> Gc, Pure;
     DequeGet = "praxis_deque_get": (Ctx, Gc, Gc) -> Gc, Faults;
     DequeIsEmpty = "praxis_deque_is_empty": (Ctx, Gc) -> Gc, Pure;
     DequeLen = "praxis_deque_len": (Ctx, Gc) -> Gc, Allocates;
@@ -393,6 +394,7 @@ runtime_symbols! {
     IntWrappingMul = "praxis_int_wrapping_mul": (Ctx, Gc, Gc) -> Gc, Allocates;
     IntWrappingSub = "praxis_int_wrapping_sub": (Ctx, Gc, Gc) -> Gc, Allocates;
     MapContains = "praxis_map_contains": (Ctx, Gc, Gc) -> Gc, Pure;
+    RangeContains = "praxis_range_contains": (Ctx, Gc, Gc) -> Gc, Pure;
     RangeGet = "praxis_range_get": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     RangeLen = "praxis_range_len": (Ctx, Gc) -> Gc, AllocatesAndFaults;
     RangeNew = "praxis_range_new": (Ctx, Gc, Gc) -> Gc, Allocates;
@@ -476,6 +478,10 @@ runtime_symbols! {
     // negative or oversized one (ADR-041 decision 1).
     VecFilled = "praxis_vec_filled": (Ctx, Ptr, Gc, Gc) -> Gc, AllocatesAndFaults;
     VecFrequencies = "praxis_vec_frequencies": (Ctx, Gc) -> Gc, Allocates;
+    // ADR-173: membership by structural equality on the two sequences, and
+    // by the bounds on a range. A `Bool` is an immortal singleton, so none of
+    // the three allocates, and none can fault.
+    VecContains = "praxis_vec_contains": (Ctx, Gc, Gc) -> Gc, Pure;
     VecGet = "praxis_vec_get": (Ctx, Gc, Gc) -> Gc, Faults;
     VecIsEmpty = "praxis_vec_is_empty": (Ctx, Gc) -> Gc, Pure;
     // `join` and `to_text` fault for `praxis_vec_sorted`'s reason and not for

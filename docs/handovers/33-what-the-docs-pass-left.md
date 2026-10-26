@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19 and 23. The documentation half of the
+19, 22 and 23. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1025,10 +1025,26 @@ literal.
 **21.** Both: `Text.int_radix(r) -> Option[Int]` (trim, optional `-`, digits of
 base `r`, no prefix; `r` outside `2..=36` faults `InvalidSize`), and `hex` and
 `bin` atomics.
-**22.** ⚠ yes: `Vec.contains(T)` and `Deque.contains(T)` with `T` comparable,
-and `Range.contains(Int)`. A generic `Iterable.contains` is not possible: ADR-127
-decision 1 refuses a concrete row beside a generic one, and `Map.contains`
-asks about keys where a `Map`'s item is a pair.
+**22. `contains` — ⚠ reversed with the user's yes, and fixed**
+([ADR-173](../decisions/173-membership-is-a-row-on-each-receiver-that-has-members.md)).
+Concrete rows, `Vec.contains(T)` and `Deque.contains(T)` with `T` bounded by
+`==` (a `Vec` of closures is `Y004` at `check`), and `Range.contains(Int)`. A
+generic `Iterable.contains` is not possible: ADR-127 decision 1 refuses a
+concrete row beside a generic one, and `Map.contains` asks about keys where a
+`Map`'s item is a pair. The sequence rows compare structurally; the range row
+reads the same interval `for` walks — including the pre-existing loss of
+`Int::MAX` from `..=Int::MAX`, which is reported separately rather than made a
+disagreement. collections.md's "no `contains`" and "A `Range` has no methods at
+all" are rewritten; `vec-has-no-contains` became `vec-has-no-insert`, and
+`range-has-no-methods` became `range-has-no-len`. Gates:
+`jit::a_sequence_contains_by_structural_equality`,
+`a_range_contains_what_it_iterates`,
+`infer_tests::contains_asks_for_an_element_equality_can_compare` (all failed
+first); `range::contains_is_exactly_what_get_walks`;
+`runtime::abi::a_sequence_contains_by_value_not_by_reference`;
+`builtins::membership_is_a_concrete_row_on_each_receiver_that_has_members`.
+Book: `collections/contains`, `contains-needs-equality`; corpus:
+`adr173_contains` (AoC 2018 day 1 part 2).
 **23. `Vec.pop` and `Vec.last` — ⚠ reversed with the user's yes, and fixed**
 ([ADR-174](../decisions/174-a-vec-is-a-stack.md)). `pop()` mutates and `last()`
 does not; both answer `T` and fault `EmptyCollection` on an empty vector, as

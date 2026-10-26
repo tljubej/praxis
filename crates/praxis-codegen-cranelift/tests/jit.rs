@@ -1097,6 +1097,73 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- contains on Vec, Deque and Range (ADR-173) ----------------------------
+
+/// **ADR-173.** `contains` on a `Vec` and a `Deque` is structural equality, the
+/// `==` a program would write in `any(|y| y == x)` — so a `Text` built at run
+/// time is found by its characters and a tuple by its components, not by
+/// reference.
+#[test]
+fn a_sequence_contains_by_structural_equality() {
+    for (src, want) in [
+        (
+            "fn main() -> Int {\n  if [3, 1, 4].contains(4) { 1 } else { 0 }\n}\n",
+            1,
+        ),
+        (
+            "fn main() -> Int {\n  if [3, 1, 4].contains(5) { 1 } else { 0 }\n}\n",
+            0,
+        ),
+        (
+            "fn main() -> Int {\n  var w = \"ab\" + \"c\"\n  \
+             if [\"x\", \"abc\"].contains(w) { 1 } else { 0 }\n}\n",
+            1,
+        ),
+        (
+            "fn main() -> Int {\n  if [(1, 2), (3, 4)].contains((3, 4)) { 1 } else { 0 }\n}\n",
+            1,
+        ),
+        (
+            "fn main() -> Int {\n  if [(1, 2), (3, 4)].contains((4, 3)) { 1 } else { 0 }\n}\n",
+            0,
+        ),
+        (
+            "fn main() -> Int {\n  var v: Vec[Int] = Vec()\n  if v.contains(0) { 1 } else { 0 }\n}\n",
+            0,
+        ),
+        (
+            "fn main() -> Int {\n  var d = Deque()\n  d.push_back(7)\n  d.push_front(9)\n  \
+             if d.contains(7) && d.contains(9) && !d.contains(8) { 1 } else { 0 }\n}\n",
+            1,
+        ),
+        (
+            "fn main() -> Int {\n  var v = [[1], [2, 3]]\n  if v.contains([2, 3]) { 1 } else { 0 }\n}\n",
+            1,
+        ),
+    ] {
+        assert_eq!(int_of_program(src), want, "{src}");
+    }
+}
+
+/// **ADR-173.** `Range.contains` is the membership `for` walks: half-open for
+/// `..`, the end included for `..=`, and empty for a descending range.
+#[test]
+fn a_range_contains_what_it_iterates() {
+    for (expr, want) in [
+        ("(0..10).contains(0)", 1),
+        ("(0..10).contains(9)", 1),
+        ("(0..10).contains(10)", 0),
+        ("(0..10).contains(-1)", 0),
+        ("(0..=10).contains(10)", 1),
+        ("(5..0).contains(3)", 0),
+        ("(5..0).contains(5)", 0),
+        ("(-3..3).contains(-3)", 1),
+    ] {
+        let src = format!("fn main() -> Int {{\n  if {expr} {{ 1 }} else {{ 0 }}\n}}\n");
+        assert_eq!(int_of_program(&src), want, "{expr}");
+    }
+}
+
 // --- Deque[T] (§6.1) --------------------------------------------------------
 
 #[test]

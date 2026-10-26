@@ -165,6 +165,7 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::CounterNew => praxis_counter_new as *const (),
         RuntimeSymbol::CounterSet => praxis_counter_set as *const (),
         RuntimeSymbol::CounterValues => praxis_counter_values as *const (),
+        RuntimeSymbol::DequeContains => praxis_deque_contains as *const (),
         RuntimeSymbol::DequeGet => praxis_deque_get as *const (),
         RuntimeSymbol::DequeSet => praxis_deque_set as *const (),
         RuntimeSymbol::DequeUpdateMax => praxis_deque_update_max as *const (),
@@ -269,6 +270,7 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::IntWrappingMul => praxis_int_wrapping_mul as *const (),
         RuntimeSymbol::IntWrappingSub => praxis_int_wrapping_sub as *const (),
         RuntimeSymbol::MapContains => praxis_map_contains as *const (),
+        RuntimeSymbol::RangeContains => praxis_range_contains as *const (),
         RuntimeSymbol::RangeGet => praxis_range_get as *const (),
         RuntimeSymbol::RangeLen => praxis_range_len as *const (),
         RuntimeSymbol::RangeNew => praxis_range_new as *const (),
@@ -332,6 +334,7 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::VarCellGet => praxis_var_cell_get as *const (),
         RuntimeSymbol::VarCellSet => praxis_var_cell_set as *const (),
         RuntimeSymbol::VecFrequencies => praxis_vec_frequencies as *const (),
+        RuntimeSymbol::VecContains => praxis_vec_contains as *const (),
         RuntimeSymbol::VecGet => praxis_vec_get as *const (),
         RuntimeSymbol::VecSet => praxis_vec_set as *const (),
         RuntimeSymbol::VecIsEmpty => praxis_vec_is_empty as *const (),
@@ -3418,6 +3421,31 @@ pub unsafe extern "C" fn praxis_vec_last(ctx: *mut RuntimeContext, vec: GcRef) -
     })
 }
 
+/// Whether `value` is an element of `items`, by structural equality (ADR-173):
+/// the `==` the type checker made sure the element has.
+fn contains_equal<'a>(mut items: impl Iterator<Item = &'a GcRef>, value: GcRef) -> bool {
+    items.any(|item| item.equals(&value))
+}
+
+/// True iff some element equals `value` (ADR-173), as a boxed `Bool`. A linear
+/// scan; the catalog row asks for an element `==` can compare, so the
+/// descriptor's `equals` callback is there to call.
+///
+/// # Safety
+/// `ctx` must be live and wired; `vec` must be a valid `Vec` `GcRef`; `value`
+/// must be a valid `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_vec_contains(
+    ctx: *mut RuntimeContext,
+    vec: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_vec_contains", ctx, {
+        let p = unsafe { vec_payload(vec) };
+        unsafe { bool_ref(ctx, contains_equal(p.items.iter(), value)) }
+    })
+}
+
 /// Replace the element at `index`; faults `IndexOutOfBounds` if out of range
 /// (§9.2, §11.1). Returns the Unit sentinel.
 ///
@@ -4280,6 +4308,24 @@ pub unsafe extern "C" fn praxis_deque_len(ctx: *mut RuntimeContext, deque: GcRef
         let p = unsafe { deque_payload(deque) };
         let len = p.items.len() as i64;
         unsafe { int_ref(ctx, len) }
+    })
+}
+
+/// True iff some element equals `value` (ADR-173), as a boxed `Bool` — the
+/// `Vec` row's scan over a deque's elements, front to back.
+///
+/// # Safety
+/// `ctx` must be live and wired; `deque` must be a valid `Deque` `GcRef`;
+/// `value` must be a valid `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_deque_contains(
+    ctx: *mut RuntimeContext,
+    deque: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_deque_contains", ctx, {
+        let p = unsafe { deque_payload(deque) };
+        unsafe { bool_ref(ctx, contains_equal(p.items.iter(), value)) }
     })
 }
 
@@ -7075,6 +7121,26 @@ pub unsafe extern "C" fn praxis_range_get(
     })
 }
 
+/// True iff `value` is one of the integers the range walks (ADR-173), as a
+/// boxed `Bool`. Constant time: two comparisons against the bounds.
+///
+/// # Safety
+/// `ctx` must be live and wired; `r` must be a valid `Range` `GcRef` and
+/// `value` a valid `Int` `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_range_contains(
+    ctx: *mut RuntimeContext,
+    r: GcRef,
+    value: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_range_contains", ctx, {
+        // SAFETY: the compiler only emits this with a Range-typed receiver.
+        let range = unsafe { &*r.payload::<crate::range::RangeVal>() };
+        let x = unsafe { int_payload(value) };
+        unsafe { bool_ref(ctx, range.contains(x)) }
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Input parser (§7).
 //
@@ -9633,6 +9699,37 @@ mod tests {
             let _ = praxis_vec_last(ctx, v);
             assert_eq!(rt.take_fault(), Some(FaultKind::EmptyCollection));
             assert!(vec_payload(v).items.is_empty());
+        }
+        unsafe { drop_ctx(ctx) };
+    }
+
+    /// **ADR-173.** `contains` on a `Vec` and a `Deque` compares by `==`, not by
+    /// reference: two `Int`s above the interned range are distinct objects with
+    /// one value, and an element of another type is never equal.
+    #[test]
+    fn a_sequence_contains_by_value_not_by_reference() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        // SAFETY: ctx wired; every operand is allocated here with its type.
+        unsafe {
+            let v = praxis_vec_new(ctx, &scalars::INT as *const _);
+            let d = praxis_deque_new(ctx, &scalars::INT as *const _);
+            let stored = praxis_alloc_int(ctx, UNINTERNED);
+            let _ = praxis_vec_push(ctx, v, stored);
+            let _ = praxis_deque_push_back(ctx, d, stored);
+            let probe = praxis_alloc_int(ctx, UNINTERNED);
+            assert_ne!(stored, probe, "two allocations, one value");
+            let other = praxis_alloc_int(ctx, UNINTERNED + 1);
+            let text = praxis_alloc_text(ctx, "x".as_ptr(), 1);
+            for (coll, f) in [
+                (v, praxis_vec_contains as unsafe extern "C" fn(_, _, _) -> _),
+                (d, praxis_deque_contains),
+            ] {
+                assert!(praxis_bool_load(ctx, f(ctx, coll, probe)) != 0);
+                assert!(praxis_bool_load(ctx, f(ctx, coll, other)) == 0);
+                assert!(praxis_bool_load(ctx, f(ctx, coll, text)) == 0);
+            }
+            assert!(!rt.has_pending_fault());
         }
         unsafe { drop_ctx(ctx) };
     }

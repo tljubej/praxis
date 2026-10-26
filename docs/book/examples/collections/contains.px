@@ -1,0 +1,13 @@
+// `contains` on a Vec or a Deque is `==` against each element, front to back.
+var seen = [(0, 0), (1, 0)]
+out(seen.contains((1, 0)))
+out(seen.contains((0, 1)))
+
+var queue = Deque()
+queue.push_back("ada")
+out(queue.contains("ad" + "a"))
+
+// On a Range it is the bounds, the members a `for` would walk.
+out((0..10).contains(9))
+out((0..10).contains(10))
+out((0..=10).contains(10))

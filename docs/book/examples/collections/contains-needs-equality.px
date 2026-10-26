@@ -1,0 +1,3 @@
+// `contains` compares with `==`, and a function has no `==`.
+var steps = [|n: Int| n + 1, |n: Int| n * 2]
+out(steps.contains(steps[0]))

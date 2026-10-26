@@ -328,7 +328,7 @@ the same key — and the inclusive spelling is the one thing about a range that 
 not recoverable from it afterwards. Being a key is safe because a range has no
 mutator at all: its two bounds are as fixed as a tuple's elements.
 
-`Range` is a collection type with no methods of its own, so `r.len()` is `Y110`.
+`Range` has one method of its own, `contains`, so `r.len()` is `Y110`.
 The [pipeline](pipelines.md) methods do work on it: `(1..5).count()` is `4` and
 `(1..5).sum()` is `10`.
 

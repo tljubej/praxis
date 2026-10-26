@@ -314,7 +314,7 @@ A program with no marker in it emits nothing at all.
 `:bp COND` is that same call with a branch in front of it, so a pass the
 condition declines costs the test and nothing else — plus whatever the condition
 itself is, which is your code and priced like it. `n < 0` is a comparison;
-`xs.any(|x| x == target)` is a scan of `xs` on every pass.
+`xs.contains(target)` is a scan of `xs` on every pass.
 
 That is worth knowing because it means you can leave a bare marker in a loop that
 runs a million times and, under `--debug never`, pay only the call. A guard is

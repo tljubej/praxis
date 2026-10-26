@@ -1,0 +1,7 @@
+error[Y110]: no method `insert` on type `Vec[Int]` taking 2 argument(s)
+
+  vec-has-no-insert.px:4:3
+  4 | v.insert(0, 9)
+    |   ^^^^^^ no method `insert` on type `Vec[Int]` taking 2 argument(s)
+
+praxis: 1 error(s)

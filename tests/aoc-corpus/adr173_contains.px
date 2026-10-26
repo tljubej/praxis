@@ -1,0 +1,36 @@
+// ADR-173: `contains` on a Vec, a Deque and a Range.
+//
+// AoC 2018 day 1 part 2, on the puzzle's five examples: the first running total
+// the device reaches twice, cycling through the changes as often as it takes.
+fn first_twice(changes: Vec[Int]) -> Int {
+    var seen = [0]
+    var total = 0
+    loop {
+        for c in changes {
+            total += c
+            if seen.contains(total) { return total }
+            seen.push(total)
+        }
+    }
+}
+
+out(first_twice([1, -2, 3, 1]))
+out(first_twice([1, -1]))
+out(first_twice([3, 3, 4, -2, -4]))
+out(first_twice([-6, 3, 8, 5, -6]))
+out(first_twice([7, 7, -2, -7, -4]))
+
+// A sliding window of the last three characters, as a Deque.
+var window = Deque()
+var repeats = Vec()
+for ch in "abcabdd" {
+    if window.contains(ch) { repeats.push(ch) }
+    window.push_back(ch)
+    if window.len() > 3 { var _ = window.pop_front() }
+}
+out(repeats)
+
+// A board's columns, as a Range: the bounds, not a walk.
+var columns = 0..8
+out([-1, 0, 7, 8].filter(|x| columns.contains(x)))
+out([(1, 2), (3, 4)].contains((3, 4)))
