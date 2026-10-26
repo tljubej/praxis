@@ -161,6 +161,7 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::CounterInc => praxis_counter_inc as *const (),
         RuntimeSymbol::CounterIsEmpty => praxis_counter_is_empty as *const (),
         RuntimeSymbol::CounterLen => praxis_counter_len as *const (),
+        RuntimeSymbol::CounterMostCommon => praxis_counter_most_common as *const (),
         RuntimeSymbol::CounterKeys => praxis_counter_keys as *const (),
         RuntimeSymbol::CounterNew => praxis_counter_new as *const (),
         RuntimeSymbol::CounterSet => praxis_counter_set as *const (),
@@ -5239,6 +5240,64 @@ pub unsafe extern "C" fn praxis_counter_values(ctx: *mut RuntimeContext, counter
     })
 }
 
+/// The rows `most_common` keeps, in its order (ADR-183): every `(key, count)`
+/// sorted by descending count, a tie broken by the key's own order — the one
+/// [`crate::maps::ordered_entries`] already gives, kept by a *stable* sort on
+/// the count alone — and the first `n` of them.
+///
+/// # Safety
+/// Every row's count must be a valid `Int` `GcRef`.
+unsafe fn most_common_rows(mut rows: Vec<(GcRef, GcRef)>, n: usize) -> Vec<(GcRef, GcRef)> {
+    rows.sort_by_key(|&(_, count)| std::cmp::Reverse(unsafe { int_payload(count) }));
+    rows.truncate(n);
+    rows
+}
+
+/// `c.most_common(n)` (ADR-183): the `n` largest counts as `(key, count)` pairs,
+/// largest first, ties by the key's order; all of them when `n` exceeds the
+/// number of keys. Faults `InvalidSize` on a negative `n`, as `chunks` does.
+///
+/// The counter is rooted across the tuple allocations, because the keys and
+/// counts the pairs hold are its own and are reachable from nothing else until
+/// the answer holds them; the answer is rooted across each pair's allocation.
+///
+/// # Safety
+/// `ctx` must be live and wired; `counter` must be a valid `Counter` `GcRef` and
+/// `n` a valid `Int` `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_counter_most_common(
+    ctx: *mut RuntimeContext,
+    counter: GcRef,
+    n: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_counter_most_common", ctx, {
+        let Ok(n) = usize::try_from(unsafe { int_payload(n) }) else {
+            unsafe { set_fault(ctx, RaisedFault::INVALID_SIZE) };
+            return unsafe { unit_sentinel(ctx) };
+        };
+        let scope = unsafe { NativeScope::new(ctx) };
+        let counter = scope.root(counter);
+        let rows = unsafe {
+            most_common_rows(
+                crate::maps::ordered_entries(&counter_payload(counter.get()).entries),
+                n,
+            )
+        };
+        let schema = crate::tuples::counted_schema() as *const crate::tuples::TupleSchema;
+        let result = scope.root(unsafe { praxis_vec_new(ctx, &crate::tuples::TUPLE as *const _) });
+        for (key, count) in rows {
+            let pair = unsafe { praxis_alloc_tuple(ctx, schema) };
+            unsafe { praxis_tuple_set(ctx, pair, 0, key) };
+            unsafe { praxis_tuple_set(ctx, pair, 1, count) };
+            // Pushed before the next allocation, so the answer roots it.
+            unsafe { payload_mut::<VecPayload>(result) }
+                .items
+                .push(pair);
+        }
+        result.get()
+    })
+}
+
 /// The number of distinct keys, as a boxed Int.
 ///
 /// # Safety
@@ -9937,6 +9996,29 @@ mod tests {
             assert_eq!(rotate_right_by(n, 0), None, "rotate({n}) on empty");
             assert!(rotate_right_by(n, 3).is_some_and(|k| k < 3));
         }
+    }
+
+    /// **ADR-183.** `most_common_rows` sorts by descending count and keeps
+    /// the incoming order — the key order — among equal counts, then keeps the
+    /// first `n`: the stability is the tie-break, so an unstable sort here
+    /// would answer differently from run to run.
+    #[test]
+    fn most_common_rows_sort_by_count_and_keep_key_order_for_ties() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        // SAFETY: ctx wired; keys and counts are allocated here as Ints.
+        unsafe {
+            let row = |k: i64, c: i64| (praxis_alloc_int(ctx, k), praxis_alloc_int(ctx, c));
+            // Keys already in key order, as `ordered_entries` gives them.
+            let rows = vec![row(1, 2), row(2, 5), row(3, 2), row(4, 5), row(5, 1)];
+            let keys = |rows: &[(GcRef, GcRef)]| -> Vec<i64> {
+                rows.iter().map(|&(k, _)| int_payload(k)).collect()
+            };
+            assert_eq!(keys(&most_common_rows(rows.clone(), 99)), [2, 4, 1, 3, 5]);
+            assert_eq!(keys(&most_common_rows(rows.clone(), 3)), [2, 4, 1]);
+            assert!(most_common_rows(rows, 0).is_empty());
+        }
+        unsafe { drop_ctx(ctx) };
     }
 
     #[test]

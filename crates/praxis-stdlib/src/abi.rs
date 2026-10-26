@@ -260,6 +260,8 @@ runtime_symbols! {
     CounterValues = "praxis_counter_values": (Ctx, Gc) -> Gc, Allocates;
     CounterIsEmpty = "praxis_counter_is_empty": (Ctx, Gc) -> Gc, Pure;
     CounterLen = "praxis_counter_len": (Ctx, Gc) -> Gc, Allocates;
+    // ADR-183: faults `InvalidSize` on a negative count.
+    CounterMostCommon = "praxis_counter_most_common": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     CounterNew = "praxis_counter_new": (Ctx, Ptr) -> Gc, Allocates;
     DequeContains = "praxis_deque_contains": (Ctx, Gc, Gc) -> Gc, Pure;
     DequeGet = "praxis_deque_get": (Ctx, Gc, Gc) -> Gc, Faults;

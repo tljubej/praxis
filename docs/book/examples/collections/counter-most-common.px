@@ -1,0 +1,9 @@
+// `most_common(n)` is the `n` largest counts, largest first. A tie goes to the
+// key that comes first in the key's own order, so `s` follows `i`.
+var letters = "mississippi".frequencies()
+out(letters.most_common(2))
+out(letters.most_common(10))
+out(letters.most_common(0))
+
+var top = letters.most_common(1)[0]
+out("{top.0} x {top.1}")

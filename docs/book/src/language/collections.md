@@ -835,6 +835,7 @@ A `Counter[T]` is a map from `T` to `Int` whose absent values read as zero.
 | `len()`, `is_empty()` | `Int`, `Bool` — `len` counts distinct keys |
 | `keys()` | `Vec[T]` |
 | `values()` | `Vec[Int]` |
+| `most_common(Int)` | `Vec[(T, Int)]` — the largest counts, largest first |
 | `c[k]`, `c[k] = n` | see [Subscripting](#subscripting) |
 
 ```praxis
@@ -877,6 +878,31 @@ Reading an absent key does not create it — `len()` is 3 before and after
 `counts["dog"]`. Storing one does, even a zero. If you want a counter built
 from a sequence in one call, `frequencies()` is it; see
 [pipelines](pipelines.md).
+
+`most_common(n)` answers the `n` largest counts as `(key, count)` pairs, largest
+first — all of them when `n` is more than there are keys. Two equal counts are
+ordered by their keys, in the same order `keys()` walks, so the answer does not
+depend on the order the keys were counted in. A negative `n` faults with `size
+or extent out of range`.
+
+```praxis
+// `most_common(n)` is the `n` largest counts, largest first. A tie goes to the
+// key that comes first in the key's own order, so `s` follows `i`.
+var letters = "mississippi".frequencies()
+out(letters.most_common(2))
+out(letters.most_common(10))
+out(letters.most_common(0))
+
+var top = letters.most_common(1)[0]
+out("{top.0} x {top.1}")
+```
+
+```text
+[(i, 4), (s, 4)]
+[(i, 4), (s, 4), (p, 2), (m, 1)]
+[]
+i x 4
+```
 
 ## `MinHeap` and `MaxHeap`
 

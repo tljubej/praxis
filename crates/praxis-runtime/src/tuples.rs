@@ -296,10 +296,48 @@ pub fn point_schema() -> &'static TupleSchema {
         .0
 }
 
+/// The cached `'static` schema for a `(key, count)` pair — `Counter.most_common`'s
+/// element (ADR-183). The key slot is **null**: a counter's key type is
+/// whatever its program counted, the runtime has no static descriptor to
+/// intern per key type, and a null slot is the documented way to say so — the
+/// key's own header answers for it, which is never wrong. The count slot is
+/// `INT`.
+pub fn counted_schema() -> &'static TupleSchema {
+    use std::sync::OnceLock;
+    struct SyncPtr(&'static TupleSchema);
+    unsafe impl Send for SyncPtr {}
+    unsafe impl Sync for SyncPtr {}
+    static COUNTED: OnceLock<SyncPtr> = OnceLock::new();
+    COUNTED
+        .get_or_init(|| {
+            let descriptors: &'static [*const TypeDescriptor] = Box::leak(
+                vec![std::ptr::null(), &crate::scalars::INT as *const _].into_boxed_slice(),
+            );
+            SyncPtr(Box::leak(Box::new(TupleSchema { descriptors })))
+        })
+        .0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::abi::{praxis_alloc_tuple, praxis_tuple_set};
+
+    /// **ADR-183.** The `(key, count)` schema has an unknown key slot and an
+    /// `Int` count, and it is the same shape as any `(K, Int)` the compiler
+    /// interns — which is what lets the pairs compare equal to its tuples.
+    #[test]
+    fn the_counted_schema_is_an_unknown_key_and_an_int() {
+        let counted = counted_schema();
+        assert_eq!(counted.arity(), 2);
+        assert!(counted.descriptors[0].is_null());
+        assert!(std::ptr::eq(counted.descriptors[1], &crate::scalars::INT));
+        assert!(
+            counted.same_shape(point_schema()),
+            "(?, Int) fits (Int, Int)"
+        );
+        assert!(std::ptr::eq(counted, counted_schema()), "built once");
+    }
 
     #[test]
     fn tuple_descriptor_reports_capabilities() {

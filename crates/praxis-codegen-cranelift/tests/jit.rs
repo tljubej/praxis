@@ -745,6 +745,69 @@ fn a_power_is_checked_and_a_negative_exponent_has_no_answer() {
     assert_eq!(fault_of("2.pow(-1)"), praxis_runtime::FaultKind::NoAnswer);
 }
 
+/// **ADR-183.** `most_common(n)` answers the `n` largest counts as
+/// `(key, count)` pairs, largest first; a tie goes to the key that comes first
+/// in the key's own order, the one `keys()` walks — so the answer does not
+/// depend on the order the keys were counted in.
+#[test]
+fn most_common_answers_the_largest_counts_first_and_breaks_ties_by_key() {
+    // "mississippi": i 4, s 4, p 2, m 1. `i` and `s` tie, and `i` sorts first.
+    let digits = |n: &str| {
+        let src = format!(
+            "fn main() -> Int {{\n  var c = \"mississippi\".frequencies()\n  \
+             c.most_common({n}).fold(0, |acc, p| acc * 100 + p.0.to_int() - 100 + p.1)\n}}\n"
+        );
+        int_of_program(&src)
+    };
+    // i = 105, s = 115, p = 112, m = 109; each pair contributes (code - 100 + count).
+    let i = 105 - 100 + 4;
+    let s = 115 - 100 + 4;
+    let p = 112 - 100 + 2;
+    let m = 109 - 100 + 1;
+    assert_eq!(digits("0"), 0);
+    assert_eq!(digits("1"), i);
+    assert_eq!(digits("2"), i * 100 + s);
+    assert_eq!(digits("4"), ((i * 100 + s) * 100 + p) * 100 + m);
+    assert_eq!(digits("99"), ((i * 100 + s) * 100 + p) * 100 + m);
+}
+
+/// **ADR-183.** The tie-break is the key's order and not insertion order: the
+/// same counts reached in the opposite order answer the same pairs.
+#[test]
+fn most_common_does_not_depend_on_the_order_keys_were_counted_in() {
+    let src = "fn main() -> Int {\n  var a = Counter()\n  var b = Counter()\n  \
+               for w in [\"x\", \"y\", \"z\", \"y\"] { a.inc(w) }\n  \
+               for w in [\"y\", \"z\", \"y\", \"x\"] { b.inc(w) }\n  \
+               if a.most_common(3) == b.most_common(3) && a.most_common(2)[1].0 == \"x\" { 1 } else { 0 }\n}\n";
+    assert_eq!(int_of_program(src), 1);
+}
+
+/// **ADR-183.** A pair `most_common` builds is a tuple like any other: it
+/// equals the literal the compiler builds for the same values, hashes the same
+/// way as a `Set` member, and prints the same — although the runtime built it
+/// with an unknown key slot and the compiler with a known one.
+#[test]
+fn a_most_common_pair_is_the_tuple_the_compiler_would_build() {
+    let src = "fn main() -> Int {\n  var c = Counter()\n  c.inc(\"ab\")\n  c.inc(\"ab\")\n  \
+               var top = c.most_common(1)[0]\n  var seen = Set()\n  seen.insert((\"ab\", 2))\n  \
+               var hits = 0\n  if top == (\"ab\", 2) { hits += 1 }\n  \
+               if seen.contains(top) { hits += 1 }\n  if \"{top}\" == \"(ab, 2)\" { hits += 1 }\n  hits\n}\n";
+    assert_eq!(int_of_program(src), 3);
+}
+
+/// **ADR-183.** A negative `n` is an invalid size, as `chunks` and `windows`
+/// treat one; an empty counter answers `[]` for every other `n`.
+#[test]
+fn most_common_of_a_negative_count_is_an_invalid_size() {
+    let src = "fn main() -> Int {\n  var c = Counter()\n  c.inc(1)\n  c.most_common(-1).len()\n}\n";
+    let (rt, _result) = run_main(src);
+    assert!(rt.has_pending_fault());
+    assert_eq!(rt.fault(), praxis_runtime::FaultKind::InvalidSize);
+    let src =
+        "fn main() -> Int {\n  var c: Counter[Int] = Counter()\n  c.most_common(3).len()\n}\n";
+    assert_eq!(int_of_program(src), 0);
+}
+
 /// `Counter.inc` is arithmetic, and §4.12's arithmetic is checked.
 ///
 /// A `Counter`'s values are ordinary `Int`s a program can store with

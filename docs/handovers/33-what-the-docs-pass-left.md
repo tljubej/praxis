@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 22, 23, 29 and 33. The documentation half of the
+19, 22, 23, 29, 32 and 33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1086,8 +1086,23 @@ are no set operations" is replaced by the rows and an example. Gates:
 **31.** `components(Vec[T], (T) -> Vec[T]) -> Vec[Vec[T]]` and
 `topo_sort(Vec[T], (T) -> Vec[T]) -> Vec[T]` (Kahn, earliest-listed ready node
 first; a cycle or an edge leaving the list faults `NoAnswer`).
-**32.** `Counter.most_common(n) -> Vec[(T, Int)]`, descending count, ties by
-the key's order; a negative `n` faults `InvalidSize`.
+**32. `Counter.most_common` — fixed**
+([ADR-183](../decisions/183-the-most-common-counts-come-first-and-a-tie-goes-to-the-key.md)).
+`most_common(n) -> Vec[(T, Int)]`, largest count first, all of them when `n`
+exceeds the keys, a tie going to the key that sorts first (the order `keys()`
+walks, so two counters with the same counts answer the same pairs — not
+insertion order, which a `Counter` does not keep); a negative `n` faults
+`InvalidSize`. The pairs use a runtime `(?, Int)` tuple schema whose null key
+slot agrees with the compiler's tuples. Gates:
+`jit::most_common_answers_the_largest_counts_first_and_breaks_ties_by_key`,
+`most_common_does_not_depend_on_the_order_keys_were_counted_in`,
+`most_common_of_a_negative_count_is_an_invalid_size` (all three failed first),
+`a_most_common_pair_is_the_tuple_the_compiler_would_build`;
+`runtime::abi::most_common_rows_sort_by_count_and_keep_key_order_for_ties`;
+`tuples::the_counted_schema_is_an_unknown_key_and_an_int`;
+`builtins::most_common_answers_key_count_pairs_and_can_fault`. Book:
+`collections/counter-most-common`; corpus: `adr183_most_common` (AoC 2016
+day 6).
 **33. `Deque.rotate` — ⚠ reversed with the user's yes, and fixed**
 ([ADR-184](../decisions/184-a-deque-turns-in-place-and-the-sign-is-the-direction.md)).
 `Deque[T].rotate(Int)` mutates: a positive `n` moves the back element to the

@@ -673,7 +673,9 @@ The closure extracts an orderable key from an item that is not one, so the
 ordering requirement moves off the element and onto the key. There is still no
 reverse flag on `sorted`, but there are now two ways to write a descending sort:
 `0 - p.1` as the key, or `sorted().reversed()`. The first is one pass and the
-second is two, which is the whole difference.
+second is two, which is the whole difference. For a `Counter` the descending sort
+by count already exists as a row: `tally.most_common(n)` is its first `n`, with
+ties broken by the key ([collections](collections.md#counter)).
 
 `unique()` and `to_set()` answer different questions: `unique` keeps
 first-occurrence order in a `Vec`, and a `Set` has no order to preserve.

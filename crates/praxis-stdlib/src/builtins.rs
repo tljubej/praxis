@@ -70,6 +70,8 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(counter_inc())
         .entry(counter_len())
         .entry(counter_is_empty())
+        // The largest counts, largest first (ADR-183).
+        .entry(counter_most_common())
         .entry(max_heap_push())
         .entry(max_heap_pop())
         .entry(max_heap_peek())
@@ -1699,6 +1701,25 @@ fn counter_inc() -> MethodEntry {
         purity: Purity::Impure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::CounterInc),
         doc: "Increment the count for `key` by one; returns Unit.",
+    }
+}
+
+fn counter_most_common() -> MethodEntry {
+    MethodEntry {
+        receiver: counter_of_t(),
+        name: "most_common",
+        params: vec![TypePattern::Scalar(ScalarType::Int)],
+        result: TypePattern::Collection {
+            ctor: CollectionCtor::Vec,
+            args: vec![TypePattern::Tuple(vec![
+                TypePattern::var("T"),
+                TypePattern::Scalar(ScalarType::Int),
+            ])],
+        },
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::CounterMostCommon),
+        doc: "The `n` largest counts as `(key, count)` pairs, largest first, ties by \
+              the key's order; faults if `n` is negative.",
     }
 }
 
@@ -4397,6 +4418,32 @@ mod tests {
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
             );
         }
+    }
+
+    /// **ADR-183.** `Counter.most_common` takes a count and answers pairs of a
+    /// key and its count; it is pure and can fault (a negative count).
+    #[test]
+    fn most_common_answers_key_count_pairs_and_can_fault() {
+        let cat = builtin_catalog();
+        let counter_t = counter_of_t();
+        let rows: Vec<_> = cat
+            .by_receiver_and_name(&counter_t, "most_common")
+            .collect();
+        assert_eq!(rows.len(), 1);
+        let row = rows[0];
+        assert_eq!(row.params, vec![TypePattern::Scalar(ScalarType::Int)]);
+        assert_eq!(
+            row.result,
+            TypePattern::Collection {
+                ctor: CollectionCtor::Vec,
+                args: vec![TypePattern::Tuple(vec![
+                    TypePattern::var("T"),
+                    TypePattern::Scalar(ScalarType::Int),
+                ])],
+            }
+        );
+        assert_eq!(row.purity, Purity::Pure);
+        assert!(row.can_fault() && row.allocates());
     }
 
     /// **ADR-184.** `Deque.rotate` is one mutating row whose sign is the

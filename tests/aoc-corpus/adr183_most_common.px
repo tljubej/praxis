@@ -1,0 +1,24 @@
+// ADR-183: `Counter.most_common(n)` — the largest counts, largest first, ties by
+// the key's own order.
+//
+// AoC 2016 day 6 on the puzzle's example: the message is the most common letter
+// in each column, and the corrected one the least common.
+var lines = [
+    "eedadn", "drvtee", "eandsr", "raavrd", "atevrs", "tsrnev", "sdttsa", "rasrtv",
+    "nssdts", "ntnada", "svetve", "tesnvt", "vntsnd", "vrdear", "dvrsen", "enarar",
+]
+
+var most = Vec()
+var least = Vec()
+for column in 0..lines[0].len() {
+    var counts = lines.map(|l| l[column]).frequencies()
+    var ranked = counts.most_common(counts.len())
+    most.push(ranked[0].0)
+    least.push(ranked.last().0)
+}
+out(most.to_text())
+out(least.to_text())
+
+// Ties go to the key that sorts first, whatever order the keys arrived in.
+out("bbaacc".frequencies().most_common(3))
+out([3, 1, 3, 2, 1].frequencies().most_common(2))

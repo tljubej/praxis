@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 173 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 174th
+Every method in Praxis is a row in one table. There are 174 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 175th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -261,6 +261,7 @@ collection, and each answers a new one: they are pure, so the crash debugger's
 | `is_empty()` | `Bool` | no | no | no | True iff the counter has no keys. |
 | `keys()` | `Vec[T]` | no | no | yes | Every key, as a `Vec[T]`, ordered with `values()`. |
 | `len()` | `Int` | no | no | yes | Number of distinct keys in the counter. |
+| `most_common(Int)` | `Vec[(T, Int)]` | no | yes | yes | The `n` largest counts as `(key, count)` pairs, largest first, ties by the key's order; faults if `n` is negative. |
 | `values()` | `Vec[Int]` | no | no | yes | Every count, as a `Vec[Int]`, ordered with `keys()`. |
 
 ```praxis

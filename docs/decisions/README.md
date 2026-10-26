@@ -215,5 +215,5 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-180: Set algebra answers a new set, and takes a set](./180-set-algebra-answers-a-new-set.md)
 - [ADR-181: *owed* — handover 33 item 30, `Option.unwrap_or`](./181-slug.md)
 - [ADR-182: *owed* — handover 33 item 31, `components` and `topo_sort`](./182-slug.md)
-- [ADR-183: *owed* — handover 33 item 32, `Counter.most_common`](./183-slug.md)
+- [ADR-183: The most common counts come first, and a tie goes to the key](./183-the-most-common-counts-come-first-and-a-tie-goes-to-the-key.md)
 - [ADR-184: A deque turns in place, and the sign of the count is the direction](./184-a-deque-turns-in-place-and-the-sign-is-the-direction.md)
