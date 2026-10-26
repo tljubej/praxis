@@ -217,3 +217,4 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-182: A whole-graph helper takes every node, and a topological order takes the earliest listed](./182-a-whole-graph-helper-takes-every-node.md)
 - [ADR-183: The most common counts come first, and a tie goes to the key](./183-the-most-common-counts-come-first-and-a-tie-goes-to-the-key.md)
 - [ADR-184: A deque turns in place, and the sign of the count is the direction](./184-a-deque-turns-in-place-and-the-sign-is-the-direction.md)
+- [ADR-185: A range to the last `Int` holds it, and its end is past every `Int`](./185-a-range-to-the-last-int-holds-it.md)

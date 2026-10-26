@@ -131,6 +131,12 @@ owed to whichever stage next spends one, and these two are its cases.
 top: the range is perfectly well defined, and there is no `Int` above `Int::MAX`
 that it would otherwise have excluded.
 
+> **Superseded in part by ADR-185.** The saturation did cost a member: the
+> half-open `[start, Int::MAX)` it built excludes `Int::MAX`, so `..=Int::MAX`
+> walked, counted and contained one integer fewer than it was written to. The
+> exclusive end is now an `Int` or "past every `Int`", so `..=Int::MAX` holds
+> `Int::MAX`, still without a second spelling of any range.
+
 ## Consequences
 
 - **`RUNTIME_ABI_VERSION` stays 13.** `BuiltinTypeId::Range` is appended, so

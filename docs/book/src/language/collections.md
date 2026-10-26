@@ -1079,6 +1079,41 @@ A descending range is empty rather than reversed, matching Python and Rust.
 `5..0` earns no diagnostic — it is a legal empty collection, and the constructor
 clamps rather than the literal being refused.
 
+One inclusive range has no half-open equivalent: one that ends at the largest
+`Int`, `9223372036854775807`, because no `Int` is past it. It still holds its
+end — a `for`, `count()` and `contains` all reach it — and it is the one range
+that prints with `..=`, since that is the only way to write it:
+
+```praxis
+// `..=` includes its end, even when the end is the largest Int.
+var top = 9223372036854775807
+for i in (top - 2)..=top {
+    out(i)
+}
+out(((top - 2)..=top).count())
+out(((top - 2)..=top).contains(top))
+
+// No Int is past `top`, so this range prints with the `..=` it was written with.
+out((top - 2)..=top)
+out((top - 2)..top)
+```
+
+```text
+9223372036854775805
+9223372036854775806
+9223372036854775807
+3
+true
+9223372036854775805..=9223372036854775807
+9223372036854775805..9223372036854775807
+```
+
+A range that wide can hold more members than an `Int` can count: `0..=top` has
+one more than `top`. Walking it — a `for`, `count()`, any pipeline — faults with
+`integer overflow` before the first step rather than counting wrong. Asking it
+`contains` does not fault, because membership compares bounds and counts
+nothing.
+
 A range has no step of its own. The stride is the pipeline stage `step_by(n)`,
 which keeps the elements at positions 0, n, 2n, … of whatever reaches it — a
 range, a reversed one, a `Text` — and answers a `Vec`, like every stage:

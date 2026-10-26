@@ -1,0 +1,11 @@
+// `..=` includes its end, even when the end is the largest Int.
+var top = 9223372036854775807
+for i in (top - 2)..=top {
+    out(i)
+}
+out(((top - 2)..=top).count())
+out(((top - 2)..=top).contains(top))
+
+// No Int is past `top`, so this range prints with the `..=` it was written with.
+out((top - 2)..=top)
+out((top - 2)..top)

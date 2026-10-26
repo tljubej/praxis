@@ -1187,7 +1187,8 @@ fn lower_expr_gc(b: &mut Builder<'_>, e: &TypedExpr) -> LocalId {
             };
             let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, espan);
             // Neither form faults: a descending range is empty rather than an
-            // error, and `..=Int::MAX` saturates (ADR-059 D3). Both rows say
+            // error (ADR-059 D3), and `..=Int::MAX` ends past every `Int` and
+            // holds it (ADR-185). Both rows say
             // `Effect::Allocates`, so `call_runtime` emits no check.
             b.call_runtime(dst, sym, vec![lo, hi]);
             dst

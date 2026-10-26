@@ -1,9 +1,10 @@
 # What closing handover 33 turned up: two silent wrong answers, two noisy diagnostics, and three things in the tooling
 
 **Date:** 2026-10-26
-**Status:** **open — nothing here is fixed yet.** Two items need the user's
-decision before any code (marked **Ask first**); the other five have a proposed
-fix and can be worked straight through.
+**Status:** **open — item 1 is fixed**, with a **Fixed** line below it. The
+user has decided both **Ask first** items: item 2 is refused (a local binding
+that reuses a prelude name is `N004`), and item 4 is a record type writable in
+an annotation. Items 2 to 7 are still to do.
 **Build:** every reproduction below was run against `target/debug/praxis` built
 from `6638ec8`, the commit that closed
 [handover 33](./33-what-the-docs-pass-left.md). Run them against the current
@@ -98,6 +99,34 @@ or fault, never wrap.
 
 **Done means.** The three answers above are `…805`, `…806`, `…807`, then `3`, then
 `true`, and an ADR records the representation chosen.
+
+**Fixed** ([ADR-185](../decisions/185-a-range-to-the-last-int-holds-it.md)), with
+the explicit case. `RangeVal`'s exclusive end is now `range::End`, either
+`Before(i64)` or `PastMax`: exactly the ends a range can have, where an `i128`
+would also have held `2^64` and every other end no range has. `..=b` builds
+`Before(b + 1)` when that fits and `PastMax` only at `Int::MAX`, and `..` never
+builds `PastMax`, so `(top - 2)..=top` and `(top - 2)..top` are two values and
+every non-empty set of members still has one `(start, end)`. `len`, `get` and
+`contains` read the end as the integer it stands for; `range_equals`,
+`range_hash` and `range_compare` read the same two fields, and `End`'s derived
+order puts `PastMax` above every `Before`. A range past every `Int` prints as
+`start..=9223372036854775807`, the one way a program writes it. `0..=Int::MAX`
+holds `2^63` members, so walking it faults `IntOverflow` at the first count, as
+`Int::MIN..Int::MAX` always did, and its `contains` still answers. The program
+above now prints `…805`, `…806`, `…807`, `3`, `true`. Gates:
+`jit::an_inclusive_range_to_the_last_int_walks_counts_and_contains_that_int`
+(the walk ran twice, and nothing else could pass after it) and
+`range::an_inclusive_range_to_the_last_int_keeps_that_int` (`len` was `2`), both
+failing before the change; `jit::a_range_to_the_last_int_with_no_countable_length_faults_rather_than_wrapping`
+(walked without faulting before), and in `range`,
+`only_an_inclusive_range_to_the_last_int_ends_past_every_int`,
+`one_set_of_members_has_one_representation`,
+`a_range_past_every_int_prints_as_it_is_written`, and the existing
+`contains_is_exactly_what_get_walks` and
+`range_compare_is_start_then_end_and_agrees_with_equality` over the new shapes.
+ADR-059's saturation paragraph and ADR-173 decision 3 carry a note pointing
+here. collections.md's `Range` section gains the new example
+`collections/range-to-the-last-int.px`.
 
 ## 2. A local closure named like a numeric prelude helper calls the helper — **Ask first**
 

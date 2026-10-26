@@ -55,6 +55,10 @@ payload is lossy: `..=Int::MAX` saturates its exclusive end and drops
 saturation predates this decision and is reported as its own finding; making
 `contains` disagree with the loop would have been a second defect, not a fix.
 
+> **Amended by ADR-185.** The payload is no longer lossy: `..=Int::MAX` ends
+> past every `Int` and holds `Int::MAX`, so `contains` answers `true` for it —
+> still because it reads the same interval the loop does.
+
 ## Consequences
 
 - Three wrappers, all `Pure`: a `Bool` is an immortal singleton, so none

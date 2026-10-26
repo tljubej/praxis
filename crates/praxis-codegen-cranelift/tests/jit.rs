@@ -1670,6 +1670,90 @@ fn a_range_contains_what_it_iterates() {
     }
 }
 
+/// **ADR-185.** `..=Int::MAX` holds `Int::MAX`. The range's exclusive end is
+/// past every `Int`, and the walk, `count()` and `contains` all read that end —
+/// so none of them loses the last member, and they still agree with one another.
+#[test]
+fn an_inclusive_range_to_the_last_int_walks_counts_and_contains_that_int() {
+    for (body, want) in [
+        // The walk: three iterations, and the last one is `Int::MAX` itself.
+        (
+            "var n = 0\n  var last = 0\n  for i in (top - 2)..=top { n += 1\n  last = i }\n  \
+             if last == top { n } else { 0 - n }",
+            3,
+        ),
+        // The first two members are the ones the walk always reached.
+        (
+            "var t = 0\n  for i in (top - 2)..=top { t = t * 10 + (i - (top - 3)) }\n  t",
+            123,
+        ),
+        ("((top - 2)..=top).count()", 3),
+        ("(top..=top).count()", 1),
+        ("if ((top - 2)..=top).contains(top) { 1 } else { 0 }", 1),
+        ("if (top..=top).contains(top) { 1 } else { 0 }", 1),
+        ("if ((top - 2)..=top).contains(top - 3) { 1 } else { 0 }", 0),
+        // The half-open spelling still stops before `Int::MAX`: `..` is not `..=`.
+        ("((top - 2)..top).count()", 2),
+        ("if ((top - 2)..top).contains(top) { 1 } else { 0 }", 0),
+        ("(top..top).count()", 0),
+        // A pipeline walks the same members a `for` does.
+        ("((top - 2)..=top).filter(|i| i == top).count()", 1),
+        // One value, one key: the inclusive range is equal to itself built again,
+        // differs from the half-open one, and finds itself in a `Map`.
+        (
+            "if ((top - 2)..=top) == ((top - 2)..=top) && ((top - 2)..=top) != ((top - 2)..top) { 1 } else { 0 }",
+            1,
+        ),
+        (
+            "var m = Map()\n  m.insert((top - 2)..=top, 7)\n  m.insert((top - 2)..top, 8)\n  \
+             m[(top - 2)..=top] * 10 + m.len()",
+            72,
+        ),
+        // It prints the way it is written: no `Int` spells its exclusive end.
+        (
+            "var r = (top - 2)..=top\n  if \"{r}\" == \"9223372036854775805..=9223372036854775807\" { 1 } else { 0 }",
+            1,
+        ),
+    ] {
+        let src = format!("fn main() -> Int {{\n  var top = 9223372036854775807\n  {body}\n}}\n");
+        assert_eq!(int_of_program(&src), want, "{body}");
+    }
+}
+
+/// **ADR-185.** A range to `Int::MAX` whose member count has no `Int` faults
+/// when it is walked, rather than wrapping. `0..=Int::MAX` holds `2^63`
+/// members, one more than `Int::MAX`, and a walk reads the count before its
+/// first step — so even a walk that would stop at once faults. Its `contains`
+/// still answers, because membership is two comparisons and needs no count.
+#[test]
+fn a_range_to_the_last_int_with_no_countable_length_faults_rather_than_wrapping() {
+    for body in [
+        "var n = 0\n  for _i in 0..=top { n += 1\n  break }\n  n",
+        "(0..=top).take(1).count()",
+        "var n = 0\n  for _i in (0 - top - 1)..=top { n += 1\n  break }\n  n",
+    ] {
+        let src = format!("fn main() -> Int {{\n  var top = 9223372036854775807\n  {body}\n}}\n");
+        let (rt, _) = run_main(&src);
+        assert!(rt.has_pending_fault(), "{body}");
+        assert_eq!(rt.fault(), praxis_runtime::FaultKind::IntOverflow, "{body}");
+    }
+    // One fewer member is countable, so the refusal is the edge and not the rule.
+    assert_eq!(
+        int_of_program(
+            "fn main() -> Int {\n  var top = 9223372036854775807\n  var n = 0\n  \
+             for i in 1..=top { n += i\n  break }\n  n\n}\n"
+        ),
+        1
+    );
+    assert_eq!(
+        int_of_program(
+            "fn main() -> Int {\n  var top = 9223372036854775807\n  \
+             if (0..=top).contains(top) && (0..=top).contains(0) && !(0..=top).contains(0 - 1) { 1 } else { 0 }\n}\n"
+        ),
+        1
+    );
+}
+
 // --- Set algebra (ADR-180) -------------------------------------------------
 
 /// Build `{1, 2, 3}` and `{2, 3, 4}`, apply `op` to them, and answer the result
