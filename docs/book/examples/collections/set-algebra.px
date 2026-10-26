@@ -1,0 +1,14 @@
+// Set algebra answers a new set and leaves both operands as they were.
+var left = "vJrwpWtwJgWr".to_set()
+var right = "hcsFMMfFFhFp".to_set()
+
+out(left.intersection(right))
+out(left.union(right).len())
+out(left.difference(right))
+out(left.len())
+
+// Three sets meet the way two do, one call at a time.
+var a = [1, 2, 3, 4].to_set()
+var b = [2, 3, 4, 5].to_set()
+var c = [3, 4, 5, 6].to_set()
+out(a.intersection(b).intersection(c))

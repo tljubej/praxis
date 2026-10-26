@@ -433,12 +433,16 @@ runtime_symbols! {
     RecordSetField = "praxis_record_set_field": (Ctx, Gc, RawU32, Gc) -> Gc, Pure;
     RunParser = "praxis_run_parser": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     SetContains = "praxis_set_contains": (Ctx, Gc, Gc) -> Gc, Pure;
+    // ADR-180: set algebra answers a new set and cannot fault.
+    SetDifference = "praxis_set_difference": (Ctx, Gc, Gc) -> Gc, Allocates;
     SetInsert = "praxis_set_insert": (Ctx, Gc, Gc) -> GcUnit, Allocates;
+    SetIntersection = "praxis_set_intersection": (Ctx, Gc, Gc) -> Gc, Allocates;
     SetIsEmpty = "praxis_set_is_empty": (Ctx, Gc) -> Gc, Pure;
     SetItems = "praxis_set_items": (Ctx, Gc) -> Gc, Allocates;
     SetLen = "praxis_set_len": (Ctx, Gc) -> Gc, Allocates;
     SetNew = "praxis_set_new": (Ctx, Ptr) -> Gc, Allocates;
     SetRemove = "praxis_set_remove": (Ctx, Gc, Gc) -> GcUnit, Pure;
+    SetUnion = "praxis_set_union": (Ctx, Gc, Gc) -> Gc, Allocates;
     SnapshotDebugChain = "praxis_snapshot_debug_chain": (Ctx) -> Void, Pure;
     StructEq = "praxis_struct_eq": (Ctx, Gc, Gc) -> RawI64, Pure;
     TextConcat = "praxis_text_concat": (Ctx, Gc, Gc) -> Gc, Allocates;

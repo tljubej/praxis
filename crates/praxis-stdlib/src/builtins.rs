@@ -60,6 +60,10 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(set_contains())
         .entry(set_len())
         .entry(set_is_empty())
+        // Set algebra (ADR-180): each answers a new set and changes neither.
+        .entry(set_union())
+        .entry(set_intersection())
+        .entry(set_difference())
         .entry(counter_get())
         .entry(counter_inc())
         .entry(counter_len())
@@ -1571,6 +1575,44 @@ fn set_insert() -> MethodEntry {
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::SetInsert),
         doc: "Add `value` to the set; returns Unit.",
     }
+}
+
+/// A `Set[T]` row taking another `Set[T]` and answering a new one — the shape
+/// of all three set operations (ADR-180).
+fn set_binary(name: &'static str, symbol: abi::RuntimeSymbol, doc: &'static str) -> MethodEntry {
+    MethodEntry {
+        receiver: set_of_t(),
+        name,
+        params: vec![set_of_t()],
+        result: set_of_t(),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(symbol),
+        doc,
+    }
+}
+
+fn set_union() -> MethodEntry {
+    set_binary(
+        "union",
+        abi::RuntimeSymbol::SetUnion,
+        "A new set of the members of either; neither set changes.",
+    )
+}
+
+fn set_intersection() -> MethodEntry {
+    set_binary(
+        "intersection",
+        abi::RuntimeSymbol::SetIntersection,
+        "A new set of the members of both; neither set changes.",
+    )
+}
+
+fn set_difference() -> MethodEntry {
+    set_binary(
+        "difference",
+        abi::RuntimeSymbol::SetDifference,
+        "A new set of this set's members that are not in `other`; neither set changes.",
+    )
 }
 
 fn set_remove() -> MethodEntry {
@@ -4340,6 +4382,29 @@ mod tests {
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
             );
         }
+    }
+
+    /// **ADR-180.** The three set operations take a `Set[T]` of the receiver's
+    /// own `T`, answer a new one, mutate nothing and cannot fault — and the
+    /// operator spellings and `symmetric_difference` are not rows.
+    #[test]
+    fn set_algebra_is_three_pure_rows_from_two_sets_to_a_new_one() {
+        let cat = builtin_catalog();
+        let set_t = set_of_t();
+        for name in ["union", "intersection", "difference"] {
+            let rows: Vec<_> = cat.by_receiver_and_name(&set_t, name).collect();
+            assert_eq!(rows.len(), 1, "one `Set.{name}`");
+            let row = rows[0];
+            assert_eq!(row.params, vec![set_of_t()], "`{name}` takes a Set[T]");
+            assert_eq!(row.result, set_of_t(), "`{name}` answers a Set[T]");
+            assert_eq!(row.purity, Purity::Pure, "`{name}` changes neither set");
+            assert!(!row.can_fault() && row.allocates(), "`{name}`");
+        }
+        for absent in ["symmetric_difference", "is_subset", "extend"] {
+            assert!(cat.by_receiver_and_name(&set_t, absent).next().is_none());
+        }
+        let bitset = bitset_receiver();
+        assert!(cat.by_receiver_and_name(&bitset, "union").next().is_none());
     }
 
     /// **ADR-173.** Every collection that holds members, and `Range`, has a

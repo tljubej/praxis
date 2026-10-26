@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 22 and 23. The documentation half of the
+19, 22, 23 and 29. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1069,7 +1069,19 @@ range as in an expression.
 **27.** Both: `pairs() -> Vec[(T, T)]` and `combinations(k) -> Vec[Vec[T]]`,
 barriers; a negative `k` faults `InvalidSize`.
 **28.** `step_by(n)`, a fused stage; `n <= 0` faults `InvalidSize`.
-**29.** ⚠ yes: `Set.union`, `intersection`, `difference`, each `-> Set[T]`.
+**29. Set algebra — ⚠ reversed with the user's yes, and fixed**
+([ADR-180](../decisions/180-set-algebra-answers-a-new-set.md)).
+`Set[T].union`, `intersection` and `difference`, each taking a `Set[T]` and
+answering a **new** `Set[T]`; pure, so they chain and `p` evaluates them. Not on
+`BitSet`, and no `symmetric_difference` or `is_subset`. collections.md's "There
+are no set operations" is replaced by the rows and an example. Gates:
+`jit::set_algebra_answers_either_both_and_only_the_receivers`,
+`set_algebra_answers_a_new_set_and_leaves_its_operands_alone`,
+`set_algebra_compares_members_by_value` (all three failed first),
+`set_algebra_keeps_its_members_across_collections`;
+`runtime::abi::set_ops_are_either_both_and_the_receivers_alone`;
+`builtins::set_algebra_is_three_pure_rows_from_two_sets_to_a_new_one`. Book:
+`collections/set-algebra`; corpus: `adr180_set_algebra` (AoC 2022 day 3).
 **30.** ⚠ yes: `Option.unwrap_or(T)` only — no `unwrap`, `is_some`, `?`.
 **31.** `components(Vec[T], (T) -> Vec[T]) -> Vec[Vec[T]]` and
 `topo_sort(Vec[T], (T) -> Vec[T]) -> Vec[T]` (Kahn, earliest-listed ready node

@@ -727,6 +727,7 @@ both halves joined, iterate the map or call `to_vec()`, which answers the
 | `remove(T)` | `Unit` — a no-op if absent |
 | `contains(T)` | `Bool` |
 | `len()`, `is_empty()` | `Int`, `Bool` |
+| `union(Set[T])`, `intersection(Set[T])`, `difference(Set[T])` | `Set[T]` — a new set |
 
 ```praxis
 var seen = Set()
@@ -753,8 +754,40 @@ false
 false
 ```
 
-There are no set operations — no union, intersection or difference. A `filter`
-over one and `to_set()` on the result is the spelling.
+`union`, `intersection` and `difference` are the set operations: the members
+of either, of both, and of the receiver but not the argument. Each answers a
+**new** set and leaves both operands as they were, so they chain, and a program
+that wants the receiver changed assigns the answer back to it.
+
+```praxis
+// Set algebra answers a new set and leaves both operands as they were.
+var left = "vJrwpWtwJgWr".to_set()
+var right = "hcsFMMfFFhFp".to_set()
+
+out(left.intersection(right))
+out(left.union(right).len())
+out(left.difference(right))
+out(left.len())
+
+// Three sets meet the way two do, one call at a time.
+var a = [1, 2, 3, 4].to_set()
+var b = [2, 3, 4, 5].to_set()
+var c = [3, 4, 5, 6].to_set()
+out(a.intersection(b).intersection(c))
+```
+
+```text
+{p}
+14
+{J, W, g, r, t, v, w}
+8
+{3, 4}
+```
+
+The argument is a `Set` of the same element type, not any sequence: a `Vec`
+becomes one with `to_set()` first, which is where its duplicates go. There is no
+`symmetric_difference` — `a.union(b).difference(a.intersection(b))` spells it —
+and `BitSet` has none of the three.
 
 ## `Counter`
 
@@ -1305,7 +1338,7 @@ belong here:
 
 Also absent, and a reader coming from Python or Rust will look for them:
 `Vec.insert` / `remove`, in-place `reverse` and `sort`
-(`reversed()` and `sorted()` answer new `Vec`s instead), set algebra,
+(`reversed()` and `sorted()` answer new `Vec`s instead),
 `Deque.rotate`, and a `Range` with a step. Each is a `Y110` naming the receiver
 and the arity, so the compiler says which method on which type it could not
 find rather than guessing:

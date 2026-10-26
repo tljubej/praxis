@@ -1,0 +1,47 @@
+// ADR-180: set algebra — `union`, `intersection` and `difference`.
+//
+// AoC 2022 day 3 on the puzzle's example: the item type in both halves of each
+// rucksack, and the badge common to each group of three.
+var sacks = [
+    "vJrwpWtwJgWrhcsFMMfFFhFp",
+    "jqHRNqRjqzjGDLGLrsFMfFZSrLrFZsSL",
+    "PmmdzqPrVvPwwTWBwg",
+    "wMqvLMZHhHMvwLHjbvcjnnSBnvTQFn",
+    "ttgJtRGJQctTZtZT",
+    "CrZsJsPPZsGzwwsLwLmpwMDw",
+]
+
+fn priority(c: Char) -> Int {
+    var n = c.to_int()
+    if n >= 'a'.to_int() { n - 'a'.to_int() + 1 } else { n - 'A'.to_int() + 27 }
+}
+
+fn only(s: Set[Char]) -> Char {
+    assert(s.len() == 1)
+    s.to_vec()[0]
+}
+
+var total = 0
+for sack in sacks {
+    var half = sack.len() / 2
+    var left = sack.take(half).to_set()
+    var right = sack.skip(half).to_set()
+    total += priority(only(left.intersection(right)))
+}
+out(total)
+
+var badges = 0
+for group in sacks.chunks(3) {
+    var common = group[0].to_set().intersection(group[1].to_set()).intersection(group[2].to_set())
+    badges += priority(only(common))
+}
+out(badges)
+
+// Neither operand changes, and the answer is a set like any other.
+var a = [1, 2, 3].to_set()
+var b = [3, 4].to_set()
+var u = a.union(b)
+u.insert(9)
+out([a.len(), b.len(), u.len()])
+out(a.difference(b))
+out(b.difference(a))

@@ -1164,6 +1164,69 @@ fn a_range_contains_what_it_iterates() {
     }
 }
 
+// --- Set algebra (ADR-180) -------------------------------------------------
+
+/// Build `{1, 2, 3}` and `{2, 3, 4}`, apply `op` to them, and answer the result
+/// as one number: the sum of `10^m` over its members `m`, plus a hundred
+/// thousand times its length — so a missing, extra or duplicated member each
+/// changes the answer.
+fn set_op_digits(op: &str) -> i64 {
+    let src = format!(
+        "fn main() -> Int {{\n  var a = [1, 2, 3].to_set()\n  var b = [2, 3, 4].to_set()\n  \
+         var r = {op}\n  r.fold(r.len() * 100000, |acc, m| acc + 10.pow(m))\n}}\n"
+    );
+    int_of_program(&src)
+}
+
+/// **ADR-180.** `union`, `intersection` and `difference` answer the members
+/// in either, in both, and in the receiver but not the argument.
+#[test]
+fn set_algebra_answers_either_both_and_only_the_receivers() {
+    assert_eq!(set_op_digits("a.union(b)"), 4 * 100_000 + 11110);
+    assert_eq!(set_op_digits("a.intersection(b)"), 2 * 100_000 + 1100);
+    assert_eq!(set_op_digits("a.difference(b)"), 100_000 + 10);
+    assert_eq!(set_op_digits("b.difference(a)"), 100_000 + 10000);
+    assert_eq!(set_op_digits("a.intersection(a)"), 3 * 100_000 + 1110);
+    assert_eq!(set_op_digits("a.difference(a)"), 0);
+    assert_eq!(set_op_digits("a.union(Set())"), 3 * 100_000 + 1110);
+    assert_eq!(set_op_digits("Set().intersection(b)"), 0);
+}
+
+/// **ADR-180.** The three answer a new set and leave both operands as they
+/// were — and the answer is a set like any other, so inserting into it
+/// changes neither operand.
+#[test]
+fn set_algebra_answers_a_new_set_and_leaves_its_operands_alone() {
+    let src = "fn main() -> Int {\n  var a = [1, 2].to_set()\n  var b = [2, 3].to_set()\n  \
+               var u = a.union(b)\n  var i = a.intersection(b)\n  var d = a.difference(b)\n  \
+               u.insert(9)\n  i.insert(9)\n  d.insert(9)\n  \
+               a.len() * 1000 + b.len() * 100 + (if a.contains(9) || b.contains(9) { 1 } else { 0 }) * 10 + u.len()\n}\n";
+    assert_eq!(int_of_program(src), 2000 + 200 + 4);
+}
+
+/// **ADR-180.** Members are compared the way a `Set` always compares them, by
+/// value: `Text` built at run time and tuples meet their equals.
+#[test]
+fn set_algebra_compares_members_by_value() {
+    let src = "fn main() -> Int {\n  var a = Set()\n  a.insert(\"ab\" + \"c\")\n  a.insert(\"x\")\n  \
+               var b = Set()\n  b.insert(\"abc\")\n  \
+               var p = [(1, 2), (3, 4)].to_set()\n  var q = [(3, 4)].to_set()\n  \
+               a.intersection(b).len() * 10 + p.difference(q).len()\n}\n";
+    assert_eq!(int_of_program(src), 11);
+}
+
+/// **ADR-180.** The answer's members are the operands' own objects, and they
+/// survive the collections a long loop of unions provokes: every probe made
+/// at the start, the middle and the end of the loop is still found.
+#[test]
+fn set_algebra_keeps_its_members_across_collections() {
+    let src = "fn main() -> Int {\n  var acc = Set()\n  var i = 0\n  while i < 1500 {\n    \
+               var one = Set()\n    one.insert(i.to_text() + \"!\")\n    acc = acc.union(one)\n    \
+               i += 1\n  }\n  var hits = 0\n  for probe in [\"0!\", \"750!\", \"1499!\", \"1500!\"] {\n    \
+               if acc.contains(probe) { hits += 1 }\n  }\n  acc.len() * 10 + hits\n}\n";
+    assert_eq!(int_of_program(src), 15003);
+}
+
 // --- Deque[T] (§6.1) --------------------------------------------------------
 
 #[test]

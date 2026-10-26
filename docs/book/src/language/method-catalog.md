@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 169 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 170th
+Every method in Praxis is a row in one table. There are 172 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 173rd
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -218,10 +218,13 @@ and the pipeline rows below both yield `(K, V)` pairs, and `m.to_vec()` is the
 | Method | Result | Mutates | Faults | Allocates | What it does |
 |---|---|---|---|---|---|
 | `contains(T)` | `Bool` | no | no | no | True iff `value` is in the set. |
+| `difference(Set[T])` | `Set[T]` | no | no | yes | A new set of this set's members that are not in `other`; neither set changes. |
 | `insert(T)` | `Unit` | yes | no | yes | Add `value` to the set; returns Unit. |
+| `intersection(Set[T])` | `Set[T]` | no | no | yes | A new set of the members of both; neither set changes. |
 | `is_empty()` | `Bool` | no | no | no | True iff the set has no elements. |
 | `len()` | `Int` | no | no | yes | Number of elements in the set. |
 | `remove(T)` | `Unit` | yes | no | no | Remove `value` if present; returns Unit. |
+| `union(Set[T])` | `Set[T]` | no | no | yes | A new set of the members of either; neither set changes. |
 
 ```praxis
 var s = Set()
@@ -243,6 +246,10 @@ true
 {1}
 false
 ```
+
+`union`, `intersection` and `difference` are the three rows here that answer a
+collection, and each answers a new one: they are pure, so the crash debugger's
+`p` evaluates them. [Collections](collections.md#set) runs all three.
 
 ### `Counter[T]`
 

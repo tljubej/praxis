@@ -212,7 +212,7 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-177: *owed* — handover 33 item 26, negative integer literal patterns](./177-slug.md)
 - [ADR-178: *owed* — handover 33 item 27, `pairs` and `combinations`](./178-slug.md)
 - [ADR-179: *owed* — handover 33 item 28, `step_by`](./179-slug.md)
-- [ADR-180: *owed* — handover 33 item 29, set algebra](./180-slug.md)
+- [ADR-180: Set algebra answers a new set, and takes a set](./180-set-algebra-answers-a-new-set.md)
 - [ADR-181: *owed* — handover 33 item 30, `Option.unwrap_or`](./181-slug.md)
 - [ADR-182: *owed* — handover 33 item 31, `components` and `topo_sort`](./182-slug.md)
 - [ADR-183: *owed* — handover 33 item 32, `Counter.most_common`](./183-slug.md)

@@ -309,12 +309,15 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::RecordSetField => praxis_record_set_field as *const (),
         RuntimeSymbol::RunParser => praxis_run_parser as *const (),
         RuntimeSymbol::SetContains => praxis_set_contains as *const (),
+        RuntimeSymbol::SetDifference => praxis_set_difference as *const (),
         RuntimeSymbol::SetInsert => praxis_set_insert as *const (),
+        RuntimeSymbol::SetIntersection => praxis_set_intersection as *const (),
         RuntimeSymbol::SetIsEmpty => praxis_set_is_empty as *const (),
         RuntimeSymbol::SetItems => praxis_set_items as *const (),
         RuntimeSymbol::SetLen => praxis_set_len as *const (),
         RuntimeSymbol::SetNew => praxis_set_new as *const (),
         RuntimeSymbol::SetRemove => praxis_set_remove as *const (),
+        RuntimeSymbol::SetUnion => praxis_set_union as *const (),
         RuntimeSymbol::SnapshotDebugChain => {
             crate::crash_snapshot::praxis_snapshot_debug_chain as *const ()
         }
@@ -4952,6 +4955,104 @@ pub unsafe extern "C" fn praxis_set_items(ctx: *mut RuntimeContext, set: GcRef) 
         let elem_desc = unsafe { set_payload(set) }.element_descriptor;
         let members = unsafe { crate::maps::ordered_members(&set_payload(set).entries) };
         unsafe { vec_of(ctx, elem_desc, members.into_iter()) }
+    })
+}
+
+/// Which of the three set operations [`set_algebra`] computes (ADR-180).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SetOp {
+    /// The members of either.
+    Union,
+    /// The members of both.
+    Intersection,
+    /// The members of the receiver that are not in the argument.
+    Difference,
+}
+
+impl SetOp {
+    /// The members `op` keeps from two sets' entries. A free function of the two
+    /// key sets, so it can be tested without a heap.
+    fn apply(
+        self,
+        a: &crate::dynamic_key::KeySet,
+        b: &crate::dynamic_key::KeySet,
+    ) -> crate::dynamic_key::KeySet {
+        match self {
+            SetOp::Union => a.union(b).copied().collect(),
+            SetOp::Intersection => a.intersection(b).copied().collect(),
+            SetOp::Difference => a.difference(b).copied().collect(),
+        }
+    }
+}
+
+/// A new `Set` holding `op` of `a` and `b` (ADR-180). Neither operand changes.
+///
+/// Both operands are rooted across the allocation, because the members of the
+/// answer are the operands' own members and are reachable from nothing else
+/// until the new payload holds them. The label is the receiver's, or the
+/// argument's when the receiver was never told one — the two have one static
+/// type, so either is the right answer when present.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `b` must be valid `Set` `GcRef`s.
+unsafe fn set_algebra(ctx: *mut RuntimeContext, a: GcRef, b: GcRef, op: SetOp) -> GcRef {
+    let scope = unsafe { NativeScope::new(ctx) };
+    let (ra, rb) = (scope.root(a), scope.root(b));
+    unsafe {
+        gc_alloc_owned(ctx, &crate::maps::SET, || {
+            let (pa, pb) = (set_payload(ra.get()), set_payload(rb.get()));
+            let element_descriptor = if pa.element_descriptor.is_null() {
+                pb.element_descriptor
+            } else {
+                pa.element_descriptor
+            };
+            SetPayload {
+                element_descriptor,
+                entries: op.apply(&pa.entries, &pb.entries),
+            }
+        })
+    }
+}
+
+/// `a.union(b)` (ADR-180): a new set of the members of either.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `b` must be valid `Set` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_set_union(ctx: *mut RuntimeContext, a: GcRef, b: GcRef) -> GcRef {
+    abi_guard!("praxis_set_union", ctx, {
+        unsafe { set_algebra(ctx, a, b, SetOp::Union) }
+    })
+}
+
+/// `a.intersection(b)` (ADR-180): a new set of the members of both.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `b` must be valid `Set` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_set_intersection(
+    ctx: *mut RuntimeContext,
+    a: GcRef,
+    b: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_set_intersection", ctx, {
+        unsafe { set_algebra(ctx, a, b, SetOp::Intersection) }
+    })
+}
+
+/// `a.difference(b)` (ADR-180): a new set of the members of `a` that are not
+/// in `b`.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `b` must be valid `Set` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_set_difference(
+    ctx: *mut RuntimeContext,
+    a: GcRef,
+    b: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_set_difference", ctx, {
+        unsafe { set_algebra(ctx, a, b, SetOp::Difference) }
     })
 }
 
@@ -9730,6 +9831,45 @@ mod tests {
                 assert!(praxis_bool_load(ctx, f(ctx, coll, text)) == 0);
             }
             assert!(!rt.has_pending_fault());
+        }
+        unsafe { drop_ctx(ctx) };
+    }
+
+    /// **ADR-180.** `SetOp::apply` over key sets, against the three
+    /// definitions written as filters: either, both, the receiver's but not the
+    /// argument's — with the empty set on each side.
+    #[test]
+    fn set_ops_are_either_both_and_the_receivers_alone() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        // SAFETY: ctx wired; every key is an `Int` allocated here.
+        let keys: Vec<DynamicKey> = (0..6)
+            .map(|n| DynamicKey::new(unsafe { praxis_alloc_int(ctx, n) }))
+            .collect();
+        let set = |members: &[usize]| -> crate::dynamic_key::KeySet {
+            members.iter().map(|&i| keys[i]).collect()
+        };
+        let members = |s: &crate::dynamic_key::KeySet| -> Vec<i64> {
+            let mut v: Vec<i64> = s
+                .iter()
+                .map(|k| unsafe { int_payload(k.value()) })
+                .collect();
+            v.sort_unstable();
+            v
+        };
+        let (a, b, empty) = (set(&[0, 1, 2, 3]), set(&[2, 3, 4, 5]), set(&[]));
+        assert_eq!(members(&SetOp::Union.apply(&a, &b)), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(members(&SetOp::Intersection.apply(&a, &b)), [2, 3]);
+        assert_eq!(members(&SetOp::Difference.apply(&a, &b)), [0, 1]);
+        assert_eq!(members(&SetOp::Difference.apply(&b, &a)), [4, 5]);
+        for op in [SetOp::Union, SetOp::Intersection, SetOp::Difference] {
+            let with_empty = members(&op.apply(&a, &empty));
+            let want: &[i64] = if op == SetOp::Intersection {
+                &[]
+            } else {
+                &[0, 1, 2, 3]
+            };
+            assert_eq!(with_empty, want, "{op:?} with the empty set");
         }
         unsafe { drop_ctx(ctx) };
     }
