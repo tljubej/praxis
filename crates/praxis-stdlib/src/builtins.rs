@@ -33,6 +33,9 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(vec_get())
         .entry(vec_is_empty())
         .entry(vec_to_text())
+        // A stack's two reads (ADR-174): `pop` mutates, `last` does not.
+        .entry(vec_pop())
+        .entry(vec_last())
         .entry(deque_push_front())
         .entry(deque_push_back())
         .entry(deque_pop_front())
@@ -1297,6 +1300,30 @@ fn vec_to_text() -> MethodEntry {
 // --- Deque methods (§6.1) ------------------------------------------------
 
 /// The `Deque[T]` receiver pattern, used by every Deque method entry.
+fn vec_pop() -> MethodEntry {
+    MethodEntry {
+        receiver: vec_of_t(),
+        name: "pop",
+        params: vec![],
+        result: TypePattern::var("T"),
+        purity: Purity::Impure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecPop),
+        doc: "Remove and return the last element; faults if empty.",
+    }
+}
+
+fn vec_last() -> MethodEntry {
+    MethodEntry {
+        receiver: vec_of_t(),
+        name: "last",
+        params: vec![],
+        result: TypePattern::var("T"),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecLast),
+        doc: "The last element, left in place; faults if empty.",
+    }
+}
+
 fn deque_of_t() -> TypePattern {
     TypePattern::Collection {
         ctor: CollectionCtor::Deque,
@@ -4266,6 +4293,39 @@ mod tests {
                 "§4.12 closes the family before `{absent}`: division's escape \
                  hatch is closed by \"Division by zero always faults\", and \
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
+            );
+        }
+    }
+
+    /// **ADR-174.** A stack's two reads differ in exactly one column: `pop`
+    /// mutates and `last` does not. Both answer the element type, both fault
+    /// and neither allocates — and `first`, `insert` and `remove` are still not
+    /// rows.
+    ///
+    /// The purity column is the one a copy-paste would get wrong, and it is
+    /// visible from a program: the crash debugger's `p` reads it.
+    #[test]
+    fn a_stacks_two_reads_differ_only_in_purity() {
+        let cat = builtin_catalog();
+        let vec_t = vec_of_t();
+        let row = |name| {
+            let rows: Vec<_> = cat.by_receiver_and_name(&vec_t, name).collect();
+            assert_eq!(rows.len(), 1, "one `Vec.{name}`");
+            rows[0]
+        };
+        let (pop, last) = (row("pop"), row("last"));
+        assert_eq!(pop.purity, Purity::Impure);
+        assert_eq!(last.purity, Purity::Pure);
+        for r in [pop, last] {
+            assert!(r.params.is_empty(), "`{}` takes nothing", r.name);
+            assert_eq!(r.result, TypePattern::var("T"), "`{}` answers T", r.name);
+            assert!(r.can_fault(), "`{}` faults on an empty Vec", r.name);
+            assert!(!r.allocates(), "`{}` hands back an element", r.name);
+        }
+        for absent in ["first", "insert", "remove"] {
+            assert!(
+                cat.by_receiver_and_name(&vec_t, absent).next().is_none(),
+                "`Vec.{absent}` is not a row"
             );
         }
     }

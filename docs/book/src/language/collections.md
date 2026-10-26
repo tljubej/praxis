@@ -464,6 +464,8 @@ together, and reports as such.
 | method | answer |
 |---|---|
 | `push(T)` | `Unit` — append to the end |
+| `pop()` | `T` — remove and answer the last element; faults on an empty vector |
+| `last()` | `T` — the last element, left in place; faults on an empty vector |
 | `len()` | `Int` |
 | `get(Int)` | `T` — faults `IndexOutOfBounds` if out of range |
 | `is_empty()` | `Bool` |
@@ -472,8 +474,8 @@ together, and reports as such.
 
 `get(i)` and `v[i]` are two spellings of one row and behave identically —
 neither answers an `Option`, and both fault out of range. There is no
-`contains`, `pop`, `insert`, `remove`, `first` or `last`; the
-[pipeline](pipelines.md) stages (`any`, `find`, `position`, `sorted`, …) are
+`contains`, `insert`, `remove` or `first` — `v[0]` is the first element — and
+the [pipeline](pipelines.md) stages (`any`, `find`, `position`, `sorted`, …) are
 where those questions get asked. Reversing is one of them: `v.reversed()`
 answers a new `Vec` and leaves the receiver alone, and there is no in-place
 `reverse`. The example under [the list literal](#the-list-literal) exercises
@@ -482,6 +484,95 @@ every row above.
 `to_text()` is the odd one out on this table, because it is the only row here
 that is not about a `Vec` of anything — a `Vec[Char]` becomes the line it
 spells, which is how a `Grid` row is drawn back.
+
+### A `Vec` is a stack
+
+`push` puts on top, `pop` takes off it and `last` looks without taking. Both of
+the reads answer an element rather than an `Option`, and both fault on an empty
+vector, exactly as `Deque.pop_back` and a heap's `peek` do: a stack is popped
+after checking it, so the empty case is a mistake rather than an answer.
+
+```praxis
+// A Vec is a stack: `push` puts on top, `pop` takes off it, `last` looks.
+fn balanced(line: Text) -> Bool {
+    var closers = Vec()
+    for ch in line {
+        match ch {
+            '(' => closers.push(')')
+            '[' => closers.push(']')
+            _ => if closers.is_empty() || closers.pop() != ch { return false }
+        }
+    }
+    closers.is_empty()
+}
+
+for line in ["([])", "(]", "((", "])"] {
+    out("{line}: {balanced(line)}")
+}
+
+var stack = [1, 2, 3]
+out(stack.last())
+out(stack.pop())
+out(stack)
+```
+
+```text
+([]): true
+(]: false
+((: false
+]): false
+3
+3
+[1, 2]
+```
+
+```praxis
+var stack = [1]
+out(stack.pop())
+out(stack.pop())
+```
+
+```console
+$ praxis run vec-pop-empty.px --debug never
+error: program faulted: empty collection
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    stack: Vec[Int] = []
+  temps:
+    <tmp#1: Vec[Int]> @ "[1]" = []
+    <tmp#2: Int> @ "1" = 1
+    <tmp#3: Unit> = Unit
+    <tmp#5: Int> @ "stack.pop()" = 1
+    <tmp#6: Unit> @ "out(stack.pop())" = Unit
+    <tmp#7: Int> @ "stack.pop()" = <uninit>
+    <tmp#8: Unit> @ "out(stack.pop())" = <uninit>
+```
+
+`pop` changes the vector and `last` does not, and that is visible from the crash
+debugger: its `p` evaluates the read and refuses the pop, because a debugger
+that mutated a faulted state could not resume it.
+
+```praxis
+var stack = [10, 20, 30]
+var top = stack.pop()
+out(top / (stack.len() - 2))
+```
+
+```text,excerpt
+error: program faulted: division by zero
+Entered crash debugger. 1 frame(s). Type `help` for commands.
+Praxis crash> p stack.last()
+20
+Praxis crash> p stack.pop()
+error: method `pop` is impure (may mutate state) — `p` rejects mutating expressions
+```
+
+A `for` over a vector re-reads its length every step (see
+[iteration](#iteration-and-its-order)), so a `pop` inside the loop ends it early rather
+than reading past the end.
 
 ## `Deque`
 
@@ -1152,7 +1243,7 @@ belong here:
   `Char`-specific one cannot both exist under one name.
 
 Also absent, and a reader coming from Python or Rust will look for them:
-`Vec.contains` / `pop` / `insert` / `remove`, in-place `reverse` and `sort`
+`Vec.contains` / `insert` / `remove`, in-place `reverse` and `sort`
 (`reversed()` and `sorted()` answer new `Vec`s instead), set algebra,
 `Deque.rotate`, and a `Range` with a step. Each is a `Y110` naming the receiver
 and the arity, so the compiler says which method on which type it could not

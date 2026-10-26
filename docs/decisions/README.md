@@ -206,7 +206,7 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-171: *owed* — handover 33 item 20, `\{` and `\}` in templates](./171-slug.md)
 - [ADR-172: *owed* — handover 33 item 21, integers in other bases](./172-slug.md)
 - [ADR-173: *owed* — handover 33 item 22, `contains` on `Vec`, `Deque` and `Range`](./173-slug.md)
-- [ADR-174: *owed* — handover 33 item 23, `Vec.pop` and `Vec.last`](./174-slug.md)
+- [ADR-174: A `Vec` is a stack, and its two reads differ only in what they change](./174-a-vec-is-a-stack.md)
 - [ADR-175: *owed* — handover 33 item 24, `min_by_key` and `max_by_key`](./175-slug.md)
 - [ADR-176: *owed* — handover 33 item 25, match guards](./176-slug.md)
 - [ADR-177: *owed* — handover 33 item 26, negative integer literal patterns](./177-slug.md)

@@ -1,0 +1,3 @@
+var stack = [1]
+out(stack.pop())
+out(stack.pop())

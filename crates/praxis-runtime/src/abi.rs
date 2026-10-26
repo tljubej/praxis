@@ -336,7 +336,9 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::VecSet => praxis_vec_set as *const (),
         RuntimeSymbol::VecIsEmpty => praxis_vec_is_empty as *const (),
         RuntimeSymbol::VecJoin => praxis_vec_join as *const (),
+        RuntimeSymbol::VecLast => praxis_vec_last as *const (),
         RuntimeSymbol::VecLen => praxis_vec_len as *const (),
+        RuntimeSymbol::VecPop => praxis_vec_pop as *const (),
         RuntimeSymbol::VecChunks => praxis_vec_chunks as *const (),
         RuntimeSymbol::VecFilled => praxis_vec_filled as *const (),
         RuntimeSymbol::VecNew => praxis_vec_new as *const (),
@@ -3369,6 +3371,50 @@ pub unsafe extern "C" fn praxis_vec_get(
         // Return the element by value (a copy of the GcRef). No allocation, so no
         // collection is needed; the vec stays live via `vec`.
         p.items[idx]
+    })
+}
+
+/// Remove and answer the last element; faults `EmptyCollection` if empty
+/// (ADR-174) — `Deque.pop_back`'s contract on the receiver a stack is.
+///
+/// Nothing is allocated and the spine's capacity is kept, so no growth is
+/// charged and none is refunded: `push`'s charge is for capacity, and a pop
+/// does not give any back.
+///
+/// # Safety
+/// `ctx` must be live and wired; `vec` must be a valid `Vec` `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_vec_pop(ctx: *mut RuntimeContext, vec: GcRef) -> GcRef {
+    abi_guard!("praxis_vec_pop", ctx, {
+        let scope = unsafe { NativeScope::new(ctx) };
+        let p = unsafe { vec_payload_mut(scope.root(vec)) };
+        match p.items.pop() {
+            Some(v) => v,
+            None => {
+                unsafe { set_fault(ctx, RaisedFault::EMPTY_COLLECTION) };
+                unsafe { unit_sentinel(ctx) }
+            }
+        }
+    })
+}
+
+/// The last element, left in place; faults `EmptyCollection` if empty
+/// (ADR-174). Pure, so the crash debugger's `p` evaluates it where it refuses
+/// `pop`.
+///
+/// # Safety
+/// `ctx` must be live and wired; `vec` must be a valid `Vec` `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_vec_last(ctx: *mut RuntimeContext, vec: GcRef) -> GcRef {
+    abi_guard!("praxis_vec_last", ctx, {
+        let p = unsafe { vec_payload(vec) };
+        match p.items.last() {
+            Some(&v) => v,
+            None => {
+                unsafe { set_fault(ctx, RaisedFault::EMPTY_COLLECTION) };
+                unsafe { unit_sentinel(ctx) }
+            }
+        }
     })
 }
 
@@ -9555,6 +9601,39 @@ mod tests {
             assert_eq!(rt.fault(), FaultKind::DivByZero);
         }
         let _ = rt.take_fault();
+        unsafe { drop_ctx(ctx) };
+    }
+
+    /// **ADR-174.** `pop` answers the last element and shortens the vector;
+    /// `last` answers it and does not; on an empty vector both fault
+    /// `EmptyCollection` and leave it empty.
+    #[test]
+    fn pop_shortens_and_last_does_not_and_both_fault_when_empty() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        // SAFETY: ctx wired; every operand is allocated here with its type.
+        unsafe {
+            let v = praxis_vec_new(ctx, &scalars::INT as *const _);
+            for n in [UNINTERNED, UNINTERNED + 1] {
+                let boxed = praxis_alloc_int(ctx, n);
+                let _ = praxis_vec_push(ctx, v, boxed);
+            }
+            assert_eq!(
+                praxis_int_load(ctx, praxis_vec_last(ctx, v)),
+                UNINTERNED + 1
+            );
+            assert_eq!(vec_payload(v).items.len(), 2, "`last` leaves it in place");
+            assert_eq!(praxis_int_load(ctx, praxis_vec_pop(ctx, v)), UNINTERNED + 1);
+            assert_eq!(vec_payload(v).items.len(), 1, "`pop` removes it");
+            assert_eq!(praxis_int_load(ctx, praxis_vec_pop(ctx, v)), UNINTERNED);
+            assert!(!rt.has_pending_fault());
+
+            let _ = praxis_vec_pop(ctx, v);
+            assert_eq!(rt.take_fault(), Some(FaultKind::EmptyCollection));
+            let _ = praxis_vec_last(ctx, v);
+            assert_eq!(rt.take_fault(), Some(FaultKind::EmptyCollection));
+            assert!(vec_payload(v).items.is_empty());
+        }
         unsafe { drop_ctx(ctx) };
     }
 

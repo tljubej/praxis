@@ -1,0 +1,15 @@
+error: program faulted: empty collection
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    stack: Vec[Int] = []
+  temps:
+    <tmp#1: Vec[Int]> @ "[1]" = []
+    <tmp#2: Int> @ "1" = 1
+    <tmp#3: Unit> = Unit
+    <tmp#5: Int> @ "stack.pop()" = 1
+    <tmp#6: Unit> @ "out(stack.pop())" = Unit
+    <tmp#7: Int> @ "stack.pop()" = <uninit>
+    <tmp#8: Unit> @ "out(stack.pop())" = <uninit>

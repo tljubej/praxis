@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 164 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 165th
+Every method in Praxis is a row in one table. There are 166 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 167th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -85,7 +85,9 @@ the loop, so their tables below carry no **Allocates** column and their
 |---|---|---|---|---|---|
 | `get(Int)` | `T` | no | yes | no | The element at `index`; faults `IndexOutOfBounds` if out of range. |
 | `is_empty()` | `Bool` | no | no | no | True iff the vector has no elements. |
+| `last()` | `T` | no | yes | no | The last element, left in place; faults if empty. |
 | `len()` | `Int` | no | no | yes | Number of elements in the vector. |
+| `pop()` | `T` | yes | yes | no | Remove and return the last element; faults if empty. |
 | `push(T)` | `Unit` | yes | yes | yes | Append a value to the end; returns Unit. |
 | `to_text()` | `Text` | no | yes | yes | These Chars as one Text, with nothing between them; the element type must be `Char`. |
 
@@ -107,8 +109,8 @@ false
 [10, 20, 30, 40]
 ```
 
-`push` is the only way a vector grows. `v[v.len()] = x` is an
-`IndexOutOfBounds` fault and not an append.
+`push` is the only way a vector grows, and `pop` the only way it shrinks.
+`v[v.len()] = x` is an `IndexOutOfBounds` fault and not an append.
 
 ### `Deque[T]`
 

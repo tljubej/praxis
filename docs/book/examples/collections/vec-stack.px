@@ -1,0 +1,21 @@
+// A Vec is a stack: `push` puts on top, `pop` takes off it, `last` looks.
+fn balanced(line: Text) -> Bool {
+    var closers = Vec()
+    for ch in line {
+        match ch {
+            '(' => closers.push(')')
+            '[' => closers.push(']')
+            _ => if closers.is_empty() || closers.pop() != ch { return false }
+        }
+    }
+    closers.is_empty()
+}
+
+for line in ["([])", "(]", "((", "])"] {
+    out("{line}: {balanced(line)}")
+}
+
+var stack = [1, 2, 3]
+out(stack.last())
+out(stack.pop())
+out(stack)

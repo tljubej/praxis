@@ -1017,6 +1017,86 @@ fn vec_of_vec_inequality_after_construction() {
     assert_eq!(result.as_int(), 0);
 }
 
+// --- Vec.pop and Vec.last (ADR-174) ----------------------------------------
+
+/// **ADR-174.** `pop` removes and answers the last element, and `last` answers
+/// it and leaves it there — so a stack is a `Vec`.
+///
+/// The `len()` after each call is half the assertion: a `last` that removed or
+/// a `pop` that did not would answer the same element and differ only there.
+#[test]
+fn pop_removes_the_last_element_and_last_reads_it_in_place() {
+    let src = "fn main() -> Int {\n  var v = [10, 20, 30]\n  var a = v.last()\n  \
+               var l1 = v.len()\n  var b = v.pop()\n  var l2 = v.len()\n  var c = v.last()\n  \
+               a * 10000 + l1 * 1000 + b * 10 + l2 + c * 100000\n}\n";
+    // a = 30, l1 = 3, b = 30, l2 = 2, c = 20.
+    assert_eq!(
+        int_of_program(src),
+        30 * 10000 + 3 * 1000 + 30 * 10 + 2 + 20 * 100_000
+    );
+}
+
+/// **ADR-174.** On an empty `Vec` both fault `EmptyCollection`, as
+/// `Deque.pop_back` and `MinHeap.peek` do — and a `Vec` emptied by `pop` is as
+/// empty as one never filled.
+#[test]
+fn pop_and_last_on_an_empty_vec_fault_empty_collection() {
+    for src in [
+        "fn main() -> Int {\n  var v: Vec[Int] = Vec()\n  v.pop()\n}\n",
+        "fn main() -> Int {\n  var v: Vec[Int] = Vec()\n  v.last()\n}\n",
+        "fn main() -> Int {\n  var v = [1]\n  var _ = v.pop()\n  v.pop()\n}\n",
+        "fn main() -> Int {\n  var v = [1]\n  var _ = v.pop()\n  v.last()\n}\n",
+    ] {
+        let (rt, _result) = run_main(src);
+        assert!(rt.has_pending_fault(), "{src}");
+        assert_eq!(
+            rt.fault(),
+            praxis_runtime::FaultKind::EmptyCollection,
+            "{src}"
+        );
+    }
+}
+
+/// **ADR-174.** A `for` over a `Vec` re-reads its length every step, so a
+/// `pop` inside the loop ends it early rather than reading past the end.
+///
+/// This is the case a cached length would turn into a read of a slot `pop`
+/// has already given up.
+#[test]
+fn a_vec_popped_inside_its_own_loop_ends_the_loop() {
+    let src = "fn main() -> Int {\n  var v = [1, 2, 3, 4, 5, 6]\n  var seen = 0\n  \
+               for x in v {\n    seen = seen * 10 + x\n    var _ = v.pop()\n  }\n  seen\n}\n";
+    // Step 0 sees 1 and pops 6; step 1 sees 2 and pops 5; step 2 sees 3 and
+    // pops 4; the length is now 3 and the loop is done.
+    assert_eq!(int_of_program(src), 123);
+}
+
+/// **ADR-174.** A stack of `Char`s, the bracket-matching shape the handover
+/// names: `pop` answers the element type, so it compares with `!=` directly.
+#[test]
+fn a_vec_is_a_stack_of_any_element_type() {
+    let src = "fn balanced(line: Text) -> Bool {\n  var stack = Vec()\n  for ch in line {\n    \
+               if ch == '(' { stack.push(')') }\n    \
+               else if ch == '[' { stack.push(']') }\n    \
+               else if stack.is_empty() || stack.pop() != ch { return false }\n  }\n  \
+               stack.is_empty()\n}\n\
+               fn main() -> Int {\n  var n = 0\n  for line in [\"([])\", \"(]\", \"((\", \"\", \"])\"] {\n    \
+               n = n * 10 + if balanced(line) { 1 } else { 0 }\n  }\n  n\n}\n";
+    assert_eq!(int_of_program(src), 10010);
+}
+
+/// Run a whole program's `main` and answer its `Int`, asserting nothing
+/// faulted.
+fn int_of_program(src: &str) -> i64 {
+    let (rt, result) = run_main(src);
+    assert!(
+        !rt.has_pending_fault(),
+        "faulted with {:?}:\n{src}",
+        rt.fault()
+    );
+    result.as_int()
+}
+
 // --- Deque[T] (§6.1) --------------------------------------------------------
 
 #[test]

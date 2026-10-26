@@ -9,8 +9,8 @@ fixed** — a warning, `P003`; `byte` reads an `Int` and `Byte` is retired; an
 unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
-each item's answer and, once it lands, its **Fixed** line. Landed so far: 18
-and 19. The documentation half of the
+each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
+19 and 23. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1029,8 +1029,22 @@ base `r`, no prefix; `r` outside `2..=36` faults `InvalidSize`), and `hex` and
 and `Range.contains(Int)`. A generic `Iterable.contains` is not possible: ADR-127
 decision 1 refuses a concrete row beside a generic one, and `Map.contains`
 asks about keys where a `Map`'s item is a pair.
-**23.** ⚠ yes: `Vec.pop()` (mutates) and `Vec.last()` (pure), both faulting
-`EmptyCollection`.
+**23. `Vec.pop` and `Vec.last` — ⚠ reversed with the user's yes, and fixed**
+([ADR-174](../decisions/174-a-vec-is-a-stack.md)). `pop()` mutates and `last()`
+does not; both answer `T` and fault `EmptyCollection` on an empty vector, as
+`Deque.pop_back` does. `first`, `insert` and `remove` stay absent. A `pop` inside
+a `for` over the same vector ends the loop early, because the loop re-reads the
+length — no change needed, now pinned. collections.md's two absence sentences
+are rewritten and the Vec table and catalog gain the rows. Gates:
+`jit::pop_removes_the_last_element_and_last_reads_it_in_place`,
+`pop_and_last_on_an_empty_vec_fault_empty_collection`,
+`a_vec_popped_inside_its_own_loop_ends_the_loop`,
+`a_vec_is_a_stack_of_any_element_type` (all four failed first);
+`runtime::abi::pop_shortens_and_last_does_not_and_both_fault_when_empty`;
+`builtins::a_stacks_two_reads_differ_only_in_purity`. Book:
+`collections/vec-stack`, `vec-pop-empty`, and the `vec-stack-debugger` session
+(`p` takes `last()` and refuses `pop()`); corpus: `adr174_vec_as_a_stack` (AoC
+2022 day 5's crane).
 **24.** `min_by_key` / `max_by_key`, fused sinks, first wins ties (as
 `min_by`/`max_by` do), `EmptyCollection` on empty.
 **25.** Guards: `P if cond => …`; a guarded arm covers nothing.

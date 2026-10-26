@@ -484,7 +484,11 @@ runtime_symbols! {
     // report one is `TypeMismatch`, not reading a foreign payload as a `Text`
     // (ADR-144).
     VecJoin = "praxis_vec_join": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    // ADR-174: a stack's two reads. `pop` mutates and `last` does not; both
+    // fault on an empty vector and neither allocates.
+    VecLast = "praxis_vec_last": (Ctx, Gc) -> Gc, Faults;
     VecLen = "praxis_vec_len": (Ctx, Gc) -> Gc, Allocates;
+    VecPop = "praxis_vec_pop": (Ctx, Gc) -> Gc, Faults;
     VecNew = "praxis_vec_new": (Ctx, Ptr) -> Gc, Allocates;
     VecPush = "praxis_vec_push": (Ctx, Gc, Gc) -> GcUnit, AllocatesAndFaults;
     // `reversed` reads no descriptor callback at all — not `compare`, not
