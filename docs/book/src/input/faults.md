@@ -431,6 +431,32 @@ wrong *and* the argument kind is wrong, and reporting only one would send you
 round the loop twice. Note also that the misspelt `skip:` policy is an error and
 not a silent fall back to the default.
 
+The same call written inside a template capture is checked by the same rules,
+and the report underlines the call where it sits:
+
+```praxis
+// Inside a template, a capture's parser is checked by the same rules, and the
+// report underlines the call where it sits in the template.
+var pairs = read `{xs:lines(int, int)} then {n:int}`
+```
+
+```console
+$ praxis check f-err-shape-in-capture.px --color never
+```
+
+```text
+error[I022]: `lines` expects 1 argument, got 2
+
+  f-err-shape-in-capture.px:3:23
+  3 | var pairs = read `{xs:lines(int, int)} then {n:int}`
+    |                       ^^^^^^^^^^^^^^^ `lines` expects 1 argument, got 2
+
+praxis: 1 error(s)
+```
+
+A template is read in one pass, so inside one the first problem is the one
+reported; the rest of the template is checked once that one is fixed.
+
 ### Values that have no representation, and a marker in the wrong place
 
 ```praxis

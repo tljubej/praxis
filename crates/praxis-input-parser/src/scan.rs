@@ -72,19 +72,30 @@ pub enum ScanError {
 }
 
 impl ScanError {
-    /// The byte offset in the scanned text this error is anchored at.
+    /// The extent in the scanned text this error is about — the only position
+    /// it answers, so a report built from it cannot drop the width.
+    ///
+    /// An error that carries the text it is about underlines that text: a bad
+    /// escape its escape, a bad capture name or an unknown parser its word, and
+    /// a malformed constructor call the call, from its name to its closing
+    /// parenthesis, which is the extent the same call is underlined by outside
+    /// a template. The rest are about a *position* — where a capture failed to
+    /// close, or a body stopped making sense, or the nesting bound was hit —
+    /// and answer a point there. **Exhaustive on purpose**, as [`code`](Self::code)
+    /// is: a new variant has to say which it is.
     #[must_use]
-    pub fn byte_offset(&self) -> usize {
+    pub fn span(&self) -> Span {
+        let over = |at: usize, text: &str| Span::new(at as u32, (at + text.len()) as u32);
         match self {
-            ScanError::InvalidEscape { byte_offset, .. }
-            | ScanError::UnterminatedCapture { byte_offset }
+            ScanError::InvalidEscape { byte_offset, seq } => over(*byte_offset, seq),
+            ScanError::InvalidCaptureName { byte_offset, name }
+            | ScanError::UnknownCaptureKind { byte_offset, name }
+            | ScanError::UnknownConstructor { byte_offset, name } => over(*byte_offset, name),
+            ScanError::CallShape(err) => err.span,
+            ScanError::UnterminatedCapture { byte_offset }
             | ScanError::EmptyCapture { byte_offset }
-            | ScanError::InvalidCaptureName { byte_offset, .. }
-            | ScanError::UnknownCaptureKind { byte_offset, .. }
-            | ScanError::UnknownConstructor { byte_offset, .. }
             | ScanError::MalformedCaptureBody { byte_offset, .. }
-            | ScanError::NestingTooDeep { byte_offset, .. } => *byte_offset,
-            ScanError::CallShape(err) => err.span.start().to_u32() as usize,
+            | ScanError::NestingTooDeep { byte_offset, .. } => Span::at(*byte_offset as u32),
         }
     }
 
@@ -358,7 +369,7 @@ pub(crate) fn scan_template_at(
                 let span = Span::new(at as u32, cur.pos() as u32);
                 let name_span = name.map(|(raw, raw_at)| trimmed_span(raw, raw_at));
                 let name = match name {
-                    Some((raw, _)) => Some(capture_name(raw, at)?),
+                    Some((raw, raw_at)) => Some(capture_name(raw, raw_at)?),
                     None => None,
                 };
                 // **Not `depth + 1`.** A capture body is inside *this*
@@ -744,10 +755,14 @@ pub(crate) fn take_template<'a>(cur: &mut Scan<'a>) -> Result<&'a str, ScanError
 /// named capture at all — the whole body `λ:int` would be reinterpreted as the
 /// parser expression, and fail for an unrelated reason. A name the lexer would
 /// not have produced is *reported*, never silently re-read as something else.
-fn capture_name(raw: &str, at: usize) -> Result<crate::ast::CaptureName, ScanError> {
-    crate::ast::CaptureName::parse(raw.trim()).map_err(|_| ScanError::InvalidCaptureName {
-        byte_offset: at,
-        name: raw.trim().to_string(),
+///
+/// `raw_at` is where `raw` starts, so the error is anchored at the name it
+/// quotes — past any leading whitespace — and not at the capture's `{`.
+fn capture_name(raw: &str, raw_at: usize) -> Result<crate::ast::CaptureName, ScanError> {
+    let name = raw.trim();
+    crate::ast::CaptureName::parse(name).map_err(|_| ScanError::InvalidCaptureName {
+        byte_offset: raw_at + (raw.len() - raw.trim_start().len()),
+        name: name.to_string(),
     })
 }
 
@@ -1238,10 +1253,51 @@ mod tests {
         let interior = "{g:choice(A: `{x:csv(int, int)}`)}";
         let err = scan_template(interior).unwrap_err();
         assert_eq!(
-            err.byte_offset(),
-            interior.find("csv").unwrap(),
-            "the offset must name the `csv` that is wrong, not the `choice` around it"
+            text_at(interior, err.span()),
+            "csv(int, int)",
+            "the span must name the `csv` that is wrong, not the `choice` around it"
         );
+    }
+
+    /// **An error's span is the text it is about** (handover 34 item 5): a
+    /// malformed call from its name to its `)`, a quoted escape or word by that
+    /// text, and a point only where the error is about a position. The
+    /// diagnostic is built from this span and nothing else, so a width the
+    /// error knows cannot be dropped on the way to the caret.
+    #[test]
+    fn an_errors_span_is_the_text_it_is_about() {
+        let text_at = |interior: &str, span: Span| {
+            interior[span.start().to_usize()..span.end().to_usize()].to_string()
+        };
+        for (interior, about) in [
+            // A call whose arguments have the wrong shape, at every depth.
+            ("{v:lines(int, int)}", "lines(int, int)"),
+            ("x {v:choice(int)} y", "choice(int)"),
+            ("{v:lines(csv(int, int))}", "csv(int, int)"),
+            ("{v:lines(`a {w:csv(int, int)}`)}", "csv(int, int)"),
+            ("{v:grid(digit, fill: 1, 2)}", "grid(digit, fill: 1, 2)"),
+            // `repeated`'s marker call and its count, which is a word.
+            ("{v:sections(a: repeated(int, int))}", "repeated(int, int)"),
+            ("{v:sections(a: repeated(int, count))}", "count"),
+            // The text an error quotes.
+            ("{v:int} \\q", "\\q"),
+            ("{9v:int}", "9v"),
+            ("{v:integr}", "integr"),
+            ("{v:lnes(int)}", "lnes"),
+        ] {
+            let err = scan_template(interior).unwrap_err();
+            assert_eq!(text_at(interior, err.span()), about, "{interior}: {err:?}");
+        }
+        // Errors about a position answer a point there.
+        for (interior, at) in [("ab {v:int", 3), ("ab {}", 3), ("{v:int(}", 0)] {
+            let err = scan_template(interior).unwrap_err();
+            assert_eq!(err.span(), Span::at(at as u32), "{interior}: {err:?}");
+        }
+        // Shifting moves the extent and keeps its width.
+        let err = scan_template("{v:lines(int, int)}").unwrap_err();
+        let span = err.span();
+        assert_eq!(err.shifted(10).span(), span.shifted(10));
+        assert_eq!(span.len(), "lines(int, int)".len() as u32);
     }
 
     /// A compiler must not answer adversarial input with a stack overflow

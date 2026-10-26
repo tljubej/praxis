@@ -705,3 +705,80 @@ fn an_unused_binding_is_a_warning_silenced_only_by_naming() {
     assert_eq!(code, 1);
     assert!(!stderr.contains("N011"), "{stderr}");
 }
+
+/// The caret line under the first diagnostic in `stderr`: the first line that
+/// holds a `^`, gutter and all.
+fn caret_line(stderr: &str) -> &str {
+    stderr
+        .lines()
+        .find(|l| l.contains('^'))
+        .unwrap_or_else(|| panic!("no caret line:\n{stderr}"))
+}
+
+/// **A malformed call inside a template capture is underlined whole**, exactly
+/// as the same call written outside a template is.
+///
+/// The scanner's error carried the call's span, but the diagnostic was built
+/// from its start alone and underlined one character. The caret is the call's
+/// own extent, shifted onto the source — and the escape, the capture name and
+/// the unknown parser are underlined by the text they quote, for the same
+/// reason.
+#[test]
+fn a_malformed_call_in_a_capture_is_underlined_by_its_whole_extent() {
+    for (name, src, caret) in [
+        // The call, from its name to its closing parenthesis.
+        (
+            "capture_call_shape.px",
+            "var xs = read `{v:lines(int, int)}`\nout(xs)\n",
+            "^^^^^^^^^^^^^^^ `lines` expects 1 argument, got 2",
+        ),
+        (
+            "capture_call_shape_choice.px",
+            "var xs = read `x {v:choice(int)}`\nout(xs)\n",
+            "^^^^^^^^^^^ `choice` expects at least 1 named argument(s), got 0",
+        ),
+        // Nested in another call, and inside a nested template: the extent is
+        // still the inner call's, wherever it sits.
+        (
+            "capture_call_shape_nested.px",
+            "var xs = read `{v:lines(csv(int, int))}`\nout(xs)\n",
+            "^^^^^^^^^^^^^ `csv` expects 1 argument, got 2",
+        ),
+        (
+            "capture_call_shape_in_template.px",
+            "var xs = read `{v:lines(`a {w:csv(int, int)}`)}`\nout(xs)\n",
+            "^^^^^^^^^^^^^ `csv` expects 1 argument, got 2",
+        ),
+        // A `repeated` marker's call, and its count.
+        (
+            "capture_repeated_count.px",
+            "var xs = read `{v:sections(a: repeated(int, int))}`\nout(xs)\n",
+            "^^^^^^^^^^^^^^^^^^ `repeated` argument 2 is a parser",
+        ),
+        // The text an error quotes is the text it underlines.
+        (
+            "capture_bad_escape.px",
+            "var xs = read `{v:int} \\q`\nout(xs)\n",
+            "^^ invalid escape `\\q` at byte 8",
+        ),
+        (
+            "capture_bad_name.px",
+            "var xs = read `{9v:int}`\nout(xs)\n",
+            "^^ `9v` at byte 1 is not a capture name",
+        ),
+        (
+            "capture_unknown_parser.px",
+            "var xs = read `{v:integr}`\nout(xs)\n",
+            "^^^^^^ unknown parser `integr`",
+        ),
+    ] {
+        let (code, stderr) = check_source(name, src);
+        assert_eq!(code, 1, "{stderr}");
+        let line = caret_line(&stderr);
+        assert!(
+            line.trim_start_matches([' ', '|']).starts_with(caret),
+            "{name}: the caret is `{caret}`:\n{stderr}"
+        );
+        assert!(stderr.contains("praxis: 1 error(s)"), "{name}:\n{stderr}");
+    }
+}

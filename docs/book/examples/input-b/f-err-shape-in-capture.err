@@ -1,0 +1,7 @@
+error[I022]: `lines` expects 1 argument, got 2
+
+  f-err-shape-in-capture.px:3:23
+  3 | var pairs = read `{xs:lines(int, int)} then {n:int}`
+    |                       ^^^^^^^^^^^^^^^ `lines` expects 1 argument, got 2
+
+praxis: 1 error(s)

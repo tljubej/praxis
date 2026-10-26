@@ -255,7 +255,10 @@ fn parse_arg(
                 });
             }
             let args = parse_args(cur, base, depth, Constructor::Repeated)?;
-            return build_repeated_tail(name, args, Span::at((base + at) as u32))
+            // The marker's call, from `repeated` to its `)` — the extent the
+            // rowan front end underlines the same call by.
+            let call = Span::new((base + at) as u32, (base + cur.pos()) as u32);
+            return build_repeated_tail(name, args, call)
                 .map_err(|mut errs| ScanError::CallShape(errs.remove(0)));
         }
         let parser = parse_expr(cur, base, depth)?;
@@ -286,8 +289,10 @@ fn parse_arg(
         && let Some(name) = peek_ident(cur)
         && !crate::parser_names().any(|known| known == name)
     {
+        // The count's word, as the rowan front end underlines the count node.
+        let count_at = base + cur.pos();
         return Err(ScanError::CallShape(crate::validate::ValidationError {
-            span: Span::at((base + cur.pos()) as u32),
+            span: Span::new(count_at as u32, (count_at + name.len()) as u32),
             code: praxis_source::DiagCode::InvalidConstructorArgument,
             message: "`repeated`'s count must be a whole-number literal — the parser \
                               plan is built when the program is compiled, so the count cannot \

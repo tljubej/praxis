@@ -1,10 +1,10 @@
 # What closing handover 33 turned up: two silent wrong answers, two noisy diagnostics, and three things in the tooling
 
 **Date:** 2026-10-26
-**Status:** **open — items 1 and 3 are fixed**, each with a **Fixed** line below
-it. The user has decided both **Ask first** items: item 2 is refused (a local
-binding that reuses a prelude name is `N004`), and item 4 is a record type
-writable in an annotation. Items 2 and 4 to 7 are still to do.
+**Status:** **open — items 1, 3 and 5 are fixed**, each with a **Fixed** line
+below it. The user has decided both **Ask first** items: item 2 is refused (a
+local binding that reuses a prelude name is `N004`), and item 4 is a record type
+writable in an annotation. Items 2, 4, 6 and 7 are still to do.
 **Build:** every reproduction below was run against `target/debug/praxis` built
 from `6638ec8`, the commit that closed
 [handover 33](./33-what-the-docs-pass-left.md). Run them against the current
@@ -256,6 +256,31 @@ source as the other `ScanError` variants are. Make the point-only form
 unrepresentable for an error that knows its extent — for example, have
 `ScanError` answer a span rather than an offset. Gates: a scanner test of the
 reported range, and a `check.rs` test of the caret's width.
+
+**Fixed**, as proposed. `ScanError::byte_offset()` is gone; its one accessor is
+now `ScanError::span()`, an exhaustive match that answers the text each error is
+about — `CallShape` its `ValidationError`'s span, a bad escape its `seq`, a bad
+capture name, unknown parser or unknown constructor its word — and a point only
+for the errors that are about a position (an unterminated or empty capture, a
+malformed body, the nesting bound). `parser_lower.rs` shifts that span onto the
+file and clamps it to the template token, so a report can no longer be built
+from a start alone, and the special case that widened only the name errors is
+gone. Two of the errors the scanner raises carried a point where they knew more:
+the `repeated` marker's call now carries the call's extent, as the rowan front
+end does, and a non-literal count its word; and a bad capture name was anchored
+at the capture's `{`, so its caret (and its "at byte N") named the brace — it is
+anchored at the name now. `` read `{v:lines(int, int)}` `` underlines
+`lines(int, int)`, fifteen carets, as the same call outside a template does.
+Gates: `check::a_malformed_call_in_a_capture_is_underlined_by_its_whole_extent`
+(eight programs: a call at three depths, inside a nested template, the
+`repeated` marker, an escape, a capture name and an unknown parser, each
+required to match the caret the same mistake gets outside a template) failed
+before the change with a one-character caret; `scan::tests::an_errors_span_is_the_text_it_is_about`
+asserts the range for every variant that knows one, the point for three that do
+not, and that `shifted` keeps the width; `every_span_is_the_text_it_names_even_inside_a_nested_template`
+now asserts the nested error's text rather than its offset. The book's input
+faults chapter gains `input-b/f-err-shape-in-capture.px`, the same mistake inside
+a template.
 
 ## 6. Catalog doc strings carry ADR and design-decision tags into hover
 

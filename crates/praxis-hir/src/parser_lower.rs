@@ -234,21 +234,17 @@ fn convert_template(
             // `ScanError` into `TemplateScan` (I030) here would leave those
             // three constructed nowhere in the tree. `ScanError::code` is an
             // exhaustive match, so a new variant has to decide.
-            let at = base + e.byte_offset() as u32;
+            //
+            // **The extent comes from the error too.** `ScanError::span` is the
+            // text the error is about — a malformed call from its name to its
+            // `)`, an unknown parser's word — or a point where there is no such
+            // text, in the interior's offsets; shifted onto the file and kept
+            // inside the token, it is what the report underlines.
             let end = u32::from(token.text_range().end());
-            // An error about a *name* underlines the name: the scanner anchors
-            // at an offset, and the width comes from the word the error carries
-            // as the one it could not resolve. Everything else keeps the point
-            // it was anchored at, because for an unterminated capture or a
-            // nesting bound there is no word to underline.
+            let local = e.span().shifted(base);
+            let stop = local.end().to_u32().min(end);
+            let extent = Span::new(local.start().to_u32().min(stop), stop);
             let name = e.unknown_parser_name();
-            let extent = match name {
-                Some(name) => {
-                    let stop = (at + name.len() as u32).min(end);
-                    Span::new(at.min(stop), stop)
-                }
-                None => Span::at(at.min(end)),
-            };
             let diag = err_diag(file, extent, e.code(), e.to_string());
             // A misspelled parser *inside* a capture is the same mistake as one
             // outside it, and gets the same fix (§15.3, ADR-132) — over the same

@@ -1,0 +1,3 @@
+// Inside a template, a capture's parser is checked by the same rules, and the
+// report underlines the call where it sits in the template.
+var pairs = read `{xs:lines(int, int)} then {n:int}`
