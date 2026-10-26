@@ -495,6 +495,7 @@ fn deque_index_max() -> MethodEntry {
     }
 }
 
+/// `t[i]`, which indexes by Unicode scalar value (ADR-086).
 fn text_index() -> MethodEntry {
     MethodEntry {
         receiver: text_receiver(),
@@ -504,10 +505,12 @@ fn text_index() -> MethodEntry {
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::TextGet),
         doc: "`t[i]` — the `Char` at `i`, indexing by Unicode scalar value and not \
-              by byte; faults if out of range (ADR-086).",
+              by byte; faults if out of range.",
     }
 }
 
+/// `m[key]`, which faults on a missing key where `get` answers with absence
+/// (§4.7).
 fn map_index() -> MethodEntry {
     MethodEntry {
         receiver: map_of_k_v(),
@@ -516,7 +519,7 @@ fn map_index() -> MethodEntry {
         result: TypePattern::var("V"),
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::MapIndex),
-        doc: "`m[key]` — the value for `key`; **faults** if absent (§4.7; `.get` is the \
+        doc: "`m[key]` — the value for `key`; **faults** if absent (`.get` is the \
               spelling that answers with absence).",
     }
 }
@@ -778,6 +781,7 @@ fn text_is_empty() -> MethodEntry {
     }
 }
 
+/// `t.get(i)`, the same row as `t[i]` and the same answer (ADR-086).
 fn text_get() -> MethodEntry {
     MethodEntry {
         receiver: text_receiver(),
@@ -787,7 +791,7 @@ fn text_get() -> MethodEntry {
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::TextGet),
         doc: "The `Char` at `index`; faults if out of range. `t[index]` is the \
-              same row and the same answer (ADR-086).",
+              same row and the same answer.",
     }
 }
 
@@ -946,6 +950,7 @@ fn float_max() -> MethodEntry {
     }
 }
 
+/// The explicit `Int`→`Float` widening (§4.12).
 fn int_to_float() -> MethodEntry {
     MethodEntry {
         receiver: TypePattern::Scalar(ScalarType::Int),
@@ -954,7 +959,7 @@ fn int_to_float() -> MethodEntry {
         result: TypePattern::Scalar(ScalarType::Float),
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::IntToFloat),
-        doc: "Widen to Float (explicit Int→Float conversion, §4.12).",
+        doc: "Widen to Float (the explicit Int→Float conversion).",
     }
 }
 
@@ -986,6 +991,7 @@ fn int_to_float() -> MethodEntry {
 // covered, `"a{n}b"` can desugar to `"a" + n.to_text() + "b"` and needs no new
 // runtime path.
 
+/// The `to_text` family's `Int` row (ADR-143).
 fn int_to_text() -> MethodEntry {
     MethodEntry {
         receiver: TypePattern::Scalar(ScalarType::Int),
@@ -994,7 +1000,7 @@ fn int_to_text() -> MethodEntry {
         result: TypePattern::Scalar(ScalarType::Text),
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::IntToText),
-        doc: "Format as Text — the same digits `out` writes (ADR-143).",
+        doc: "Format as Text — the same digits `out` writes.",
     }
 }
 
@@ -1022,6 +1028,7 @@ fn int_to_text() -> MethodEntry {
 //   `praxis_text_len`/`praxis_text_get` pair. A `chars()` row would be a second
 //   spelling for one question, which is what ADR-077 refused.
 
+/// The widening half of the `Char`/`Int` pair (ADR-086).
 fn char_to_int() -> MethodEntry {
     MethodEntry {
         receiver: TypePattern::Scalar(ScalarType::Char),
@@ -1030,10 +1037,11 @@ fn char_to_int() -> MethodEntry {
         result: TypePattern::Scalar(ScalarType::Int),
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::CharToInt),
-        doc: "The Unicode scalar value, as an `Int`. Never faults (ADR-086).",
+        doc: "The Unicode scalar value, as an `Int`. Never faults.",
     }
 }
 
+/// The `to_text` family's `Char` row (ADR-143).
 fn char_to_text() -> MethodEntry {
     MethodEntry {
         receiver: TypePattern::Scalar(ScalarType::Char),
@@ -1043,10 +1051,11 @@ fn char_to_text() -> MethodEntry {
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::CharToText),
         doc: "The one-character Text holding this scalar — the same character \
-              `out` writes. Never faults (ADR-143).",
+              `out` writes. Never faults.",
     }
 }
 
+/// The narrowing half of the `Char`/`Int` pair (ADR-086).
 fn int_to_char() -> MethodEntry {
     MethodEntry {
         receiver: TypePattern::Scalar(ScalarType::Int),
@@ -1057,8 +1066,7 @@ fn int_to_char() -> MethodEntry {
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::IntToChar),
         doc: "The `Char` with this Unicode scalar value; **faults** \
               (`InvalidChar`) if it is negative, above `0x10FFFF`, or a \
-              surrogate. The narrowing half of the pair, as `Float.to_int` is \
-              (ADR-086).",
+              surrogate. The narrowing half of the pair, as `Float.to_int` is.",
     }
 }
 
@@ -1334,7 +1342,7 @@ fn vec_to_text() -> MethodEntry {
         result: TypePattern::Scalar(ScalarType::Text),
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecToText),
-        doc: "These Chars as one Text, with nothing between them (ADR-144).",
+        doc: "These Chars as one Text, with nothing between them.",
     }
 }
 
@@ -3014,6 +3022,8 @@ fn seq_product() -> MethodEntry {
     }
 }
 
+/// An empty sequence's minimum faults rather than answering `Option`
+/// (ADR-076 decision 2, the "D1" the repair plan named).
 fn seq_min() -> MethodEntry {
     MethodEntry {
         receiver: iterable_of_int_elem(),
@@ -3022,10 +3032,12 @@ fn seq_min() -> MethodEntry {
         result: TypePattern::Scalar(ScalarType::Int),
         purity: Purity::Pure,
         lowering: MethodLowering::Intrinsic("seq_min"),
-        doc: "Smallest (Int) element. Faults on an empty sequence (D1).",
+        doc: "Smallest (Int) element. Faults on an empty sequence.",
     }
 }
 
+/// An empty sequence's maximum faults, as its minimum does (ADR-076
+/// decision 2).
 fn seq_max() -> MethodEntry {
     MethodEntry {
         receiver: iterable_of_int_elem(),
@@ -3034,7 +3046,7 @@ fn seq_max() -> MethodEntry {
         result: TypePattern::Scalar(ScalarType::Int),
         purity: Purity::Pure,
         lowering: MethodLowering::Intrinsic("seq_max"),
-        doc: "Largest (Int) element. Faults on an empty sequence (D1).",
+        doc: "Largest (Int) element. Faults on an empty sequence.",
     }
 }
 

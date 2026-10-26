@@ -1,10 +1,10 @@
 # What closing handover 33 turned up: two silent wrong answers, two noisy diagnostics, and three things in the tooling
 
 **Date:** 2026-10-26
-**Status:** **open — items 1, 3 and 5 are fixed**, each with a **Fixed** line
-below it. The user has decided both **Ask first** items: item 2 is refused (a
-local binding that reuses a prelude name is `N004`), and item 4 is a record type
-writable in an annotation. Items 2, 4, 6 and 7 are still to do.
+**Status:** **open — items 1, 3, 5 and 6 are fixed**, each with a **Fixed**
+line below it. The user has decided both **Ask first** items: item 2 is refused
+(a local binding that reuses a prelude name is `N004`), and item 4 is a record
+type writable in an annotation. Items 2, 4 and 7 are still to do.
 **Build:** every reproduction below was run against `target/debug/praxis` built
 from `6638ec8`, the commit that closed
 [handover 33](./33-what-the-docs-pass-left.md). Run them against the current
@@ -301,6 +301,24 @@ fails on any `doc` containing an ADR number, a `§` reference or a `(D<n>)` tag.
 Run the same sweep over the prelude's `PreludeEntry` descriptions and the
 atomic and constructor `doc()` strings in `crates/praxis-input-parser/src/ast.rs`,
 which also reach hover.
+
+**Fixed**, as proposed. Eleven catalog rows carried a reference, not five: two
+`(D1)`s on `min`/`max`, five `ADR-086`s (`Text.get`, `t[i]`, `Char.to_int`,
+`Int.to_char`), two `ADR-143`s (`Int.to_text`, `Char.to_text`), one `ADR-144`
+(`Vec[Char].to_text`), and two `§`s (`Int.to_float`'s `§4.12`, `m[key]`'s
+`§4.7`). Each `doc` now ends at what the reader can use, and the reference
+moved into the Rust doc comment above the row — `(D1)` as what it is, ADR-076
+decision 2. The gate is a new `praxis-lsp` test file, `shown_text.rs`:
+`nothing_the_editor_shows_carries_an_internal_reference` sweeps every
+description the editor shows — every catalog row, the prelude, the
+built-in types, and every atomic's and constructor's `doc()`, 254 in all, with
+that count as its floor — for an `ADR-<n>`, a `§` or a standalone `D<n>`, and
+failed before the change naming all eleven.
+`an_internal_reference_is_an_adr_a_section_or_a_decision_tag` pins the
+predicate, including what it leaves alone (`2D`, `DFS`, an identifier ending in
+`D1`). The prelude, type, atomic and constructor descriptions were already
+clean. The book's method catalog already wrote these rows without the
+references, so nothing a reader sees there changes.
 
 ## 7. `benchmarks/ab.py`'s quiescence gate voids sweeps on Linux
 
