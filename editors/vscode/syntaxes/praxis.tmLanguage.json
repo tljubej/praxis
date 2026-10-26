@@ -245,9 +245,9 @@
     },
 
     "template-escape": {
-      "comment": "The whitespace policies and the two character escapes. **`\\x20` and no other hex escape**: `escape` in crates/praxis-input-parser/src/scan.rs compares the four characters `\\x20` and reports every other `\\xHH` as I030, so a two-hex-digit class paints `\\x41` valid in a program the compiler refuses. That is the mistake the text literal's rule already declines to make with `\\x41` and `\\u{41}`. One language, one escape table.",
+      "comment": "The whitespace policies and the four character escapes (a backtick, a backslash and the two braces, ADR-171). **`\\x20` and no other hex escape**: `escape` in crates/praxis-input-parser/src/scan.rs compares the four characters `\\x20` and reports every other `\\xHH` as I030, so a two-hex-digit class paints `\\x41` valid in a program the compiler refuses. That is the mistake the text literal's rule already declines to make with `\\x41` and `\\u{41}`. One language, one escape table.",
       "name": "constant.character.escape.praxis",
-      "match": "\\\\(s[*+]|x20|[nt`\\\\])"
+      "match": "\\\\(s[*+]|x20|[nt`\\\\{}])"
     },
 
     "template-capture": {

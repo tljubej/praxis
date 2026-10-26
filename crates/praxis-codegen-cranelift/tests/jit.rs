@@ -1160,6 +1160,22 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- brace escapes in templates (ADR-171) ----------------------------------
+
+/// **ADR-171.** A template reads a literal brace written `\{` or `\}`, with a
+/// capture right beside it, and adds no field for it.
+#[test]
+fn a_template_reads_an_escaped_brace_as_text() {
+    let src = "fn main() -> Int {\n  var p = parse(\"\\{3,4\\} sum\",                `\\{{a:int},{b:int}\\} sum`)\n  p.a * 10 + p.b\n}\n";
+    assert_eq!(int_of_program(src), 34);
+    // A brace the input does not have is a mismatch like any literal text.
+    let src = "fn main() -> Int {\n  parse(\"[3]\", `\\{{a:int}\\}`).a\n}\n";
+    assert_eq!(
+        fault_of_program(src),
+        praxis_runtime::FaultKind::ParseFailed
+    );
+}
+
 // --- components and topo_sort (ADR-182) ------------------------------------
 
 /// **ADR-182.** `components` flood-fills from each listed node no earlier

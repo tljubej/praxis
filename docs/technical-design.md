@@ -1098,7 +1098,7 @@ Inside a backtick template:
 - `\n` matches one line ending.
 - `\t` matches one tab.
 - `\x20` matches exactly one ASCII space.
-- Backticks and backslashes use ordinary escapes.
+- Backticks and backslashes use ordinary escapes, and so do braces: `\{` and `\}` are a literal brace, because a bare `{` opens a capture (ADR-171).
 
 The flexible ordinary-space rule is intentional because AoC inputs frequently align columns with variable spacing.
 

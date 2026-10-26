@@ -633,9 +633,9 @@ Whitespace inside a template:
 A space run at **either** end of a literal is flexible whitespace and not part
 of the text it borders.
 
-The only other escapes inside a template are `` \` `` and `\\`, which stand for
-those characters. There is no escape for `{` or `}` — `\{` is `I030: invalid
-escape`.
+The only other escapes inside a template are `` \` ``, `\\`, `\{` and `\}`,
+which stand for those characters. Any other character after a backslash is
+`I030: invalid escape`.
 
 Named and anonymous captures may not be mixed in one template — that is `I020`.
 All-named produces a record, one anonymous capture produces the scalar, and

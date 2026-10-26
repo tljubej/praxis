@@ -1,0 +1,6 @@
+// A brace opens a capture, so a literal one is escaped: `\{` and `\}`, the same
+// two escapes a text literal uses for its interpolation braces. Here the
+// input's own braces are text, and the two captures sit between them.
+var point = parse("\{3,4\} sum", `\{{a:int},{b:int}\} sum`)
+out(point)
+out(point.a + point.b)

@@ -278,10 +278,11 @@ literal's `{expr}` is an ordinary Praxis expression rendered into text.
 
 ## Escapes
 
-Inside a template, `` \` `` is a backtick and `\\` is a backslash. `\n`, `\t`,
-`\x20`, `\s*` and `\s+` are whitespace policies and are covered in
-[Whitespace, lines and positions](whitespace.md). Anything else after a backslash
-is an error naming exactly the sequence you wrote.
+Inside a template, `` \` `` is a backtick, `\\` is a backslash, and `\{` and
+`\}` are a literal brace. `\n`, `\t`, `\x20`, `\s*` and `\s+` are whitespace
+policies and are covered in [Whitespace, lines and positions](whitespace.md).
+Anything else after a backslash is an error naming exactly the sequence you
+wrote.
 
 A double quote in literal text is a double quote: a string literal is only a
 thing *inside* a capture body, so `` `He said "hi" {x:int}` `` is an ordinary
@@ -300,6 +301,27 @@ out(parse("He said \"hi\" 5", `He said "hi" {x:int}`))
 { x: 4 }
 { x: 5 }
 ```
+
+A brace is structure in a template — `{` opens a capture and `}` closes one — so
+a brace the input has is written escaped. It adds no field: the braces are text
+the template matches, exactly as a comma between captures is.
+
+```praxis
+// A brace opens a capture, so a literal one is escaped: `\{` and `\}`, the same
+// two escapes a text literal uses for its interpolation braces. Here the
+// input's own braces are text, and the two captures sit between them.
+var point = parse("\{3,4\} sum", `\{{a:int},{b:int}\} sum`)
+out(point)
+out(point.a + point.b)
+```
+
+```text
+{ a: 3, b: 4 }
+7
+```
+
+A `}` with no capture open was already text, and still is; `\}` is the spelling
+that reads the same whether or not the reader remembers that.
 
 ## Where templates go
 

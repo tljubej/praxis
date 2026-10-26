@@ -9,8 +9,8 @@ fixed** — a warning, `P003`; `byte` reads an `Int` and `Byte` is retired; an
 unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
-each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 21, 22, 23, 24, 27, 28, 29, 30, 31, 32 and 33. The documentation half of the
+each item's answer and, once it lands, its **Fixed** line. Landed so far: 18–24
+and 27–33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1020,8 +1020,21 @@ truncation), and a negative exponent faults `NoAnswer`. No `checked_pow`, no
 `scalars/rem-euclid`, `scalars/pow`, `scalars/pow-negative-exponent`. The catalog
 chapter's count is 164, and its gate learned to write `171st`.
 
-**20.** `\{` and `\}` are a literal brace in a template; a lone `}` stays
-literal.
+**20. `\{` and `\}` in templates — fixed**
+([ADR-171](../decisions/171-a-literal-brace-in-a-template-is-escaped.md)). Both
+are a literal brace and add no field; a lone `}` stays literal. The change is the
+interior scanner's escape table and the VS Code grammar — **not** the outer
+lexer, which this handover (and the question put to the user) expected to need
+one: `praxis_syntax::template` already lets `\` hide the next scalar, and the
+"unterminated text literal" a probe showed came from the probe's input string
+`"a{b 3"`, whose `{` is an interpolation hole. The grammar gate dropped `{`/`}`
+from its near-misses and gained the reverse check (every escape the scanner
+takes is painted). Gates: `scan::an_escaped_brace_is_literal_text_beside_a_capture`,
+`jit::a_template_reads_an_escaped_brace_as_text`,
+`grammar::the_template_escapes_are_the_ones_the_scanner_accepts` (all failed
+first). Book: `input-a/template-brace-escape` in templates.md's Escapes, the
+grammar appendix, design §7.2; corpus: `adr171_template_brace_escapes` (AoC
+2023 day 19's parts).
 **21. Integers in other bases — fixed, both halves**
 ([ADR-172](../decisions/172-a-number-in-another-base-is-an-atomic-and-a-method.md)).
 `hex` and `bin` atomics: an unsigned run of the base's digits (hex in either

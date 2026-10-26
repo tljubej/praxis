@@ -203,7 +203,7 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-168: There is no formatter](./168-there-is-no-formatter.md)
 - [ADR-169: A bit operation is a method on the word, and a shift count is a bit position](./169-a-bit-operation-is-a-method-on-the-word.md)
 - [ADR-170: A remainder that always fits does not fault, and a power is checked](./170-a-remainder-that-always-fits-does-not-fault-and-a-power-is-checked.md)
-- [ADR-171: *owed* — handover 33 item 20, `\{` and `\}` in templates](./171-slug.md)
+- [ADR-171: A literal brace in a template is escaped, as a backtick is](./171-a-literal-brace-in-a-template-is-escaped.md)
 - [ADR-172: A number in another base is two atomics and a method, sharing one digit rule](./172-a-number-in-another-base-is-an-atomic-and-a-method.md)
 - [ADR-173: Membership is a row on each receiver that has members, and a sequence's compares with `==`](./173-membership-is-a-row-on-each-receiver-that-has-members.md)
 - [ADR-174: A `Vec` is a stack, and its two reads differ only in what they change](./174-a-vec-is-a-stack.md)

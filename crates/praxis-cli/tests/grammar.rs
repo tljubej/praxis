@@ -597,10 +597,22 @@ fn the_template_escapes_are_the_ones_the_scanner_accepts() {
         );
     }
 
+    // The other direction: every escape the scanner takes is one the grammar
+    // paints, so an escape added to the language and not to the grammar —
+    // ADR-171's `\{` and `\}` were the last — shows as an error-coloured
+    // backslash in an editor for a program that compiles.
+    for seq in ["n", "t", "`", "\\", "x20", "s*", "s+", "{", "}"] {
+        assert!(accepted(seq), "`scan_template` refuses `\\{seq}`");
+        assert!(
+            offered.contains(seq),
+            "`scan_template` accepts `\\{seq}` and the grammar does not paint it"
+        );
+    }
+
     // …and the near misses that a wider pattern would wrongly have claimed.
     // Every `\xHH` other than `\x20`, and the escapes the *text* literal has
     // that a template does not.
-    for seq in ["x00", "x41", "xff", "x2A", "r", "0", "\"", "{", "}", "s"] {
+    for seq in ["x00", "x41", "xff", "x2A", "r", "0", "\"", "s"] {
         assert!(
             !accepted(seq),
             "`scan_template` accepts `\\{seq}`; this gate's expectations are stale"

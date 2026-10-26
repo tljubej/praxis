@@ -1,0 +1,15 @@
+// ADR-171: `\{` and `\}` are a literal brace in a template.
+//
+// AoC 2023 day 19's parts on the puzzle's example: each line is a record in
+// braces, and the braces are text the template matches, not captures.
+var parts = read lines(`\{x={x:int},m={m:int},a={a:int},s={s:int}\}`)
+out(parts.len())
+out(parts[0])
+out(parts.map(|p| p.x + p.m + p.a + p.s))
+
+// The parts the example's workflows accept are the first, third and fifth, and
+// their ratings sum to the puzzle's answer.
+out([0, 2, 4].map(|i| parts[i].x + parts[i].m + parts[i].a + parts[i].s).sum())
+
+// A lone `}` with no capture open was already text, and still is.
+out(parse("a}b 1", `a}b {n:int}`).n)

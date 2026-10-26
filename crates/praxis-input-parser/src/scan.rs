@@ -570,7 +570,11 @@ fn escape(cur: &mut Scan<'_>, at: usize) -> Result<Escape, ScanError> {
                 Err(invalid(cur))
             }
         }
-        '`' | '\\' => Ok(Escape::Char(c)),
+        // A brace is structure in a template — it opens or closes a capture —
+        // so a literal one is escaped, as a backtick is (ADR-171). A lone `}`
+        // outside a capture was already literal; `\}` is the spelling that
+        // reads the same whether or not the reader remembers that.
+        '`' | '\\' | '{' | '}' => Ok(Escape::Char(c)),
         _ => Err(invalid(cur)),
     }
 }
@@ -940,6 +944,37 @@ mod tests {
             TemplatePart::Literal { text, .. } => assert_eq!(text, "a`b"),
             _ => panic!("expected literal"),
         }
+    }
+
+    /// **ADR-171.** `\{` and `\}` are a literal brace in template text: the
+    /// escaped `{` opens no capture, the escaped `}` closes nothing, and a
+    /// capture beside them is still a capture. A lone `}` was already literal
+    /// and stays so.
+    #[test]
+    fn an_escaped_brace_is_literal_text_beside_a_capture() {
+        let parts = scan_template(r"\{{a:int},{b:int}\} sum").unwrap();
+        let literals: Vec<&str> = parts
+            .iter()
+            .filter_map(|p| match p {
+                TemplatePart::Literal { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            literals,
+            ["{", ",", "} sum"],
+            "consecutive literal text is one run"
+        );
+        let captures = parts
+            .iter()
+            .filter(|p| matches!(p, TemplatePart::Capture { .. }))
+            .count();
+        assert_eq!(captures, 2);
+        let parts = scan_template("a}b").unwrap();
+        assert!(
+            matches!(&parts[..], [TemplatePart::Literal { text, .. }] if text == "a}b"),
+            "a lone `}}` is literal: {parts:?}"
+        );
     }
 
     /// Ordinary template text keeps its scalars: a byte-by-byte copy through
