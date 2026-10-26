@@ -566,6 +566,38 @@ fn record_with_function_field_not_equatable() {
     assert!(has_type_error(src));
 }
 
+/// **ADR-177.** A negative literal pattern is an `Int` pattern: it unifies
+/// with the scrutinee (so a `Text` scrutinee is `Y001`), its magnitude is read
+/// as an expression's literal is (so `-9223372036854775808` is `Y013`), and it
+/// is one more value for coverage (so a repeated one is unreachable).
+#[test]
+fn a_negative_literal_pattern_is_an_int_constructor() {
+    let codes = |src: &str| -> Vec<String> {
+        errors_of(src)
+            .into_iter()
+            .map(|e| e.split(':').next().unwrap_or_default().to_string())
+            .collect()
+    };
+    assert!(codes("var n = 3\nout(match n { -1 => 0, _ => 1 })").is_empty());
+    assert_eq!(
+        codes("var s = \"x\"\nout(match s { -1 => 0, _ => 1 })"),
+        ["Y001"]
+    );
+    assert_eq!(
+        codes("var n = 3\nout(match n { -9223372036854775808 => 0, _ => 1 })"),
+        ["Y013"]
+    );
+    assert!(codes("var n = 3\nout(match n { -9223372036854775807 => 0, _ => 1 })").is_empty());
+    assert_eq!(
+        codes("var n = 3\nout(match n { -1 => 0, -1 => 2, _ => 1 })"),
+        ["Y121"]
+    );
+    // `-1` and `1` are two values, not one.
+    assert!(codes("var n = 3\nout(match n { -1 => 0, 1 => 2, _ => 1 })").is_empty());
+    // And a readable arm is a coverage answer: one value of `Int` is not all.
+    assert_eq!(codes("var n = 3\nout(match n { -1 => 0 })"), ["Y120"]);
+}
+
 /// **ADR-182.** A whole-graph helper's node list is a `Vec[T]`, and what the
 /// walk remembers is `T` — so a node that is a key is fine, and a node that is
 /// a `Vec` is the key diagnostic, at the element and not at the list.

@@ -1945,30 +1945,55 @@ impl<'t> Parser<'t> {
             k if k.is_pattern_literal() => {
                 self.bump(); // literal
             }
-            // **A pattern has no operators**, so `-1` is not a pattern — the
-            // `-` is the unary operator and `1` the literal it would apply to.
-            // Reported once, over both, and the pair is consumed into a
-            // `PARSE_ERROR` so the arm's `=>` and body parse as written. The
-            // pattern is then an unreadable one (`PatternKind::Error`), which
-            // coverage does not count — read as `1` it would make a real `1`
-            // arm unreachable, and read as a wildcard every later arm.
+            // **A negative integer literal is one pattern** (ADR-177): `-`
+            // written against the literal, with nothing between them, so a
+            // pattern still has no operators — `-1` is a spelling of one value,
+            // the way `'#'` is. The `-` stays a direct child of the `PATTERN`
+            // beside the literal, which is what `Pattern::is_negated` reads.
+            //
+            // With anything between them, `- 1` reads as the operator a pattern
+            // does not have, and it is one `P001` over both whose fix is the
+            // adjacent spelling. The pair is consumed into a `PARSE_ERROR` so
+            // the arm's `=>` and body parse as written, and the pattern is an
+            // unreadable one (`PatternKind::Error`), which coverage does not
+            // count — read as `-1` it would claim a value nobody wrote that way.
             SyntaxKind::MINUS if self.at_negative_int_literal() => {
-                let start = self.current_span();
-                self.start_node(SyntaxKind::PARSE_ERROR);
-                self.bump(); // `-`
-                let literal = self.current_span();
-                let text = self.text
-                    [literal.start().to_u32() as usize..literal.end().to_u32() as usize]
-                    .to_string();
-                self.bump(); // the literal
-                self.finish_node();
-                self.error(
-                    Span::new(start.start().to_u32(), literal.end().to_u32()),
-                    format!(
-                        "a pattern has no operators, so `-{text}` is not a pattern; bind the \
-                         value and compare it with `==` in the arm body"
-                    ),
-                );
+                let (Some(minus), Some(literal)) = (
+                    self.nth_index(0).map(|i| self.tokens[i].span),
+                    self.nth_index(1).map(|i| self.tokens[i].span),
+                ) else {
+                    unreachable!("`at_negative_int_literal` saw both tokens");
+                };
+                if minus.end() == literal.start() {
+                    self.bump(); // `-`
+                    self.bump(); // the literal
+                } else {
+                    let text = self.text
+                        [literal.start().to_u32() as usize..literal.end().to_u32() as usize]
+                        .to_string();
+                    self.start_node(SyntaxKind::PARSE_ERROR);
+                    self.bump(); // `-`
+                    self.bump(); // the literal
+                    self.finish_node();
+                    let both = Span::new(minus.start().to_u32(), literal.end().to_u32());
+                    let written = format!("-{text}");
+                    self.diagnostics.push(
+                        Diagnostic::new(
+                            Severity::Error,
+                            DiagCode::UnexpectedToken,
+                            format!(
+                                "a negative literal pattern is written `{written}`, with no \
+                                 space"
+                            ),
+                            FileSpan::new(self.file, both),
+                        )
+                        .with_suggestion(
+                            FileSpan::new(self.file, both),
+                            written,
+                            "write the `-` against the number",
+                        ),
+                    );
+                }
             }
             // An interpolated literal is not a constant, so it is not a pattern
             // (§8.1, ADR-147). It is refused *here*, with the whole run consumed
@@ -3691,30 +3716,64 @@ mod tests {
         );
     }
 
-    /// **A pattern has no operators**, so `-1` is one `P001` over both tokens
-    /// — not ten `P001`s and seven `P002`s — and every arm around it still
-    /// parses as an arm, on one line or on several.
+    /// **ADR-177.** `-` written against an integer literal is one literal
+    /// pattern, on one line or across several, and the arms around it parse as
+    /// written; with a space between them it is one `P001` over both, whose fix
+    /// is the adjacent spelling — and the arms still survive.
     #[test]
-    fn a_negative_literal_pattern_is_one_report_and_the_match_survives() {
+    fn a_negative_literal_pattern_parses_and_a_spaced_one_is_one_report() {
         for src in [
             "var r = match n { -1 => 0, _ => 1 }\n",
             "var r = match n {\n    1 => 10\n    -1 => 20\n    _ => 0\n}\n",
             "var r = match n {\n    -1 => 20\n    -2 => 30\n    _ => 0\n}\n",
         ] {
             let parsed = parse_text(src);
-            let refused = src.matches("-").count();
-            assert_eq!(
-                parsed.diagnostics.len(),
-                refused,
+            assert!(
+                parsed.diagnostics.is_empty(),
                 "{src}\n{:?}",
                 parsed.diagnostics
             );
-            assert!(
-                parsed.diagnostics[0]
-                    .message()
-                    .starts_with("a pattern has no operators, so `-"),
-                "{}",
-                parsed.diagnostics[0].message()
+            let arms = construct_names(&parsed.tree)
+                .iter()
+                .filter(|k| **k == SyntaxKind::MATCH_ARM)
+                .count();
+            assert_eq!(arms, src.matches("=>").count(), "{src}");
+            // A literal pattern holding the `-` directly, not a `PARSE_ERROR`.
+            let negated = parsed
+                .tree
+                .descendants()
+                .filter(|n| {
+                    n.kind() == SyntaxKind::PATTERN
+                        && n.children_with_tokens()
+                            .any(|e| e.kind() == SyntaxKind::MINUS)
+                })
+                .count();
+            assert_eq!(negated, src.matches('-').count(), "{src}");
+        }
+        for src in [
+            "var r = match n { - 1 => 0, _ => 1 }\n",
+            "var r = match n {\n    1 => 10\n    -  12 => 20\n    _ => 0\n}\n",
+        ] {
+            let parsed = parse_text(src);
+            assert_eq!(
+                parsed.diagnostics.len(),
+                1,
+                "{src}\n{:?}",
+                parsed.diagnostics
+            );
+            let d = &parsed.diagnostics[0];
+            let minus = src.find('-').unwrap();
+            let digits = src[minus..].find(|c: char| c.is_ascii_digit()).unwrap() + minus;
+            let end = src[digits..].find(|c: char| !c.is_ascii_digit()).unwrap() + digits;
+            let want = format!("-{}", &src[digits..end]);
+            assert_eq!(
+                d.message(),
+                format!("a negative literal pattern is written `{want}`, with no space")
+            );
+            assert_eq!(d.primary().span, Span::new(minus as u32, end as u32));
+            assert_eq!(
+                d.suggestions()[0].replacement.as_deref(),
+                Some(want.as_str())
             );
             let arms = construct_names(&parsed.tree)
                 .iter()
@@ -3722,12 +3781,6 @@ mod tests {
                 .count();
             assert_eq!(arms, src.matches("=>").count(), "{src}");
         }
-        // The caret covers the `-` and the literal, and nothing else.
-        let src = "var r = match n { -12 => 0, _ => 1 }\n";
-        let d = &parse_text(src).diagnostics[0];
-        let at = src.find("-12").unwrap() as u32;
-        assert_eq!(d.primary().span, Span::new(at, at + 3));
-        assert!(d.message().contains("`-12`"), "{}", d.message());
 
         // A line-leading `-` that is *not* followed by a literal and `=>` is the
         // expression it always was — this is the one shape that ends an arm.

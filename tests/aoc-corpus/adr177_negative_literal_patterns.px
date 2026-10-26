@@ -1,0 +1,30 @@
+// ADR-177: a negative integer literal is a pattern, `-1`, with the `-` written
+// against the number.
+//
+// AoC 2015 day 1 part 2 on the puzzle's two examples: the position of the first
+// character that takes Santa to floor -1, the basement.
+fn basement(steps: Text) -> Int {
+    var floor = 0
+    for p in steps.enumerate() {
+        floor += if p.1 == '(' { 1 } else { -1 }
+        match floor {
+            -1 => return p.0 + 1
+            _ => {}
+        }
+    }
+    0
+}
+out(basement(")"))
+out(basement("()())"))
+
+// A direction's sign, as arms: each negative arm is its own value.
+fn turn(d: Int) -> Text {
+    match d {
+        -2 => "back"
+        -1 => "left"
+        0 => "ahead"
+        1 => "right"
+        _ => "spin"
+    }
+}
+out([-2, -1, 0, 1, 2].map(|d| turn(d)))

@@ -902,6 +902,17 @@ impl Pattern {
     pub fn literal_token(&self) -> Option<SyntaxToken> {
         token_matching(&self.syntax, K::is_pattern_literal)
     }
+
+    /// Whether this literal pattern is negative: a `-` written against its
+    /// integer literal, `-1` (ADR-177). The parser puts the `-` in the
+    /// `PATTERN` only in that spelling; a spaced `- 1` is a `PARSE_ERROR`, so
+    /// this never answers `true` for a pattern [`kind`](Self::kind) calls an
+    /// error.
+    pub fn is_negated(&self) -> bool {
+        self.syntax
+            .children_with_tokens()
+            .any(|e| matches!(e, rowan::NodeOrToken::Token(t) if t.kind() == K::MINUS))
+    }
 }
 
 ast_node! {

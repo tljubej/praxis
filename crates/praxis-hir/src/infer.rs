@@ -2465,13 +2465,10 @@ impl Inferer {
             }
             PatternKind::Literal => {
                 // Literal patterns match scalars; infer the literal's type and
-                // unify with the scrutinee. We rely on the token kind.
-                if let Some(tok) = pat.name_token().or_else(|| {
-                    pat.syntax().children_with_tokens().find_map(|e| match e {
-                        rowan::NodeOrToken::Token(t) => Some(t),
-                        _ => None,
-                    })
-                }) {
+                // unify with the scrutinee. It is the *literal* token that says
+                // which: a negative pattern's first token is its `-` (ADR-177),
+                // and reading that would leave the pattern unconstrained.
+                if let Some(tok) = pat.literal_token() {
                     let lit_ty = match tok.kind() {
                         SyntaxKind::IntLit => self.db.int(),
                         SyntaxKind::TextLit => self.db.text(),

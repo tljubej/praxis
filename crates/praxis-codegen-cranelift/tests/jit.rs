@@ -1160,6 +1160,19 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- negative literal patterns (ADR-177) ----------------------------------
+
+/// **ADR-177.** `-1` is a literal pattern: each arm tests its own value, a
+/// negative one included, and the smallest `Int` but one is a value too.
+#[test]
+fn a_negative_literal_pattern_tests_its_value() {
+    let src = "fn classify(n: Int) -> Int {\n  match n {\n    -1 => 10\n    -2 => 20\n    \
+               0 => 30\n    -9223372036854775807 => 40\n    _ => 50\n  }\n}\n\
+               fn main() -> Int {\n  \
+               [-1, -2, 0, 1, -3, -9223372036854775807].fold(0, |acc, n| acc * 100 + classify(n))\n}\n";
+    assert_eq!(int_of_program(src), 10_20_30_50_50_40);
+}
+
 // --- brace escapes in templates (ADR-171) ----------------------------------
 
 /// **ADR-171.** A template reads a literal brace written `\{` or `\}`, with a

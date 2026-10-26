@@ -502,7 +502,7 @@ Assignment is **not** an infix operator. `=` and `+=` are statement-level, so
 
 ```text,fragment
 pattern       := "_"
-               | IntLit | TextLit | CharLit | "true" | "false"
+               | "-"? IntLit | TextLit | CharLit | "true" | "false"   -- `-1`: no space
                | Ident                                       -- bind, or a payload-less variant
                | Ident "(" pattern ("," pattern)* ","? ")"   -- variant with payload
                | Ident "{" pattern_field_list? "}"           -- record; `P {}` names no field
@@ -529,6 +529,11 @@ one-element tuple pattern — which is `Y123: a tuple pattern names two elements
 or more`, whatever the scrutinee is. `()` and a headless `{}` are rejected at
 the parser: they bind nothing and test nothing, and the pattern that matches
 anything is spelled `_`.
+
+A negative integer pattern is the `-` written against its literal, `-1`; with a
+space, `- 1` is `P001` with the adjacent spelling as its fix. The magnitude is
+read as an expression's literal is, so `-9223372036854775808` is `Y013` in both
+places.
 
 An interpolated text literal is not a pattern either. A pattern tests a
 constant and a hole is an expression evaluated where it stands, so

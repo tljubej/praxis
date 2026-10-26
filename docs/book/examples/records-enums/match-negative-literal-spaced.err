@@ -1,0 +1,10 @@
+error[P001]: a negative literal pattern is written `-1`, with no space
+
+  match-negative-literal-spaced.px:2:16
+  2 | out(match dx { - 1 => "left", _ => "other" })
+    |                ^^^ a negative literal pattern is written `-1`, with no space
+
+help: write the `-` against the number
+      -1
+
+praxis: 1 error(s)

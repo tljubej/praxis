@@ -209,7 +209,7 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-174: A `Vec` is a stack, and its two reads differ only in what they change](./174-a-vec-is-a-stack.md)
 - [ADR-175: A by-key minimum or maximum is a fused sink, and it keeps the first of a tie](./175-a-by-key-sink-keeps-the-first-of-a-tie.md)
 - [ADR-176: *owed* — handover 33 item 25, match guards](./176-slug.md)
-- [ADR-177: *owed* — handover 33 item 26, negative integer literal patterns](./177-slug.md)
+- [ADR-177: A negative integer literal is a pattern, written with the `-` against the number](./177-a-negative-literal-is-one-pattern-token-pair.md)
 - [ADR-178: Every pair and every k-subsequence are barriers on the groupings' model](./178-a-selection-is-a-barrier-on-the-groupings-model.md)
 - [ADR-179: A stride is a fused stage on every sequence, and a step it cannot take is refused before the loop](./179-a-stride-is-a-fused-stage.md)
 - [ADR-180: Set algebra answers a new set, and takes a set](./180-set-algebra-answers-a-new-set.md)

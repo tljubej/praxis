@@ -96,7 +96,14 @@ impl PatternBuilder<'_> {
                         // the program never named. Inference reports the
                         // expression's; this one is the builder's, because
                         // inference never decodes a pattern's literal.
+                        //
+                        // A negative pattern (ADR-177) is its magnitude negated,
+                        // and the magnitude is read exactly as an expression's
+                        // literal is — so `-9223372036854775808` is `Y013` here
+                        // as `-9223372036854775808` is in an expression, and the
+                        // negation of a value that fits cannot overflow.
                         match praxis_syntax::numeric::parse_int_literal(tok.text()) {
+                            Some(v) if pat.is_negated() => Lit::Int(-v),
                             Some(v) => Lit::Int(v),
                             None => {
                                 let at = self.file_span(tok.text_range());

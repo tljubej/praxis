@@ -430,8 +430,8 @@ fn an_unsupported_pattern_is_one_diagnostic() {
     for (name, src, want) in [
         (
             "neg_pattern.px",
-            "var n = 1\nout(match n { -1 => 0, _ => 1 })\n",
-            "a pattern has no operators, so `-1` is not a pattern",
+            "var n = 1\nout(match n { - 1 => 0, _ => 1 })\n",
+            "a negative literal pattern is written `-1`, with no space",
         ),
         (
             "guard_pattern.px",
@@ -456,7 +456,7 @@ fn an_unsupported_pattern_is_one_diagnostic() {
     // Both shapes in one newline-separated match: two reports, one each.
     let (code, stderr) = check_source(
         "two_unsupported_patterns.px",
-        "var n = 1\nout(match n {\n    1 => 10\n    -1 => 20\n    a if a > 5 => 30\n    _ => 0\n})\n",
+        "var n = 1\nout(match n {\n    1 => 10\n    - 1 => 20\n    a if a > 5 => 30\n    _ => 0\n})\n",
     );
     assert_eq!(code, 1, "{stderr}");
     assert!(stderr.contains("praxis: 2 error(s)"), "{stderr}");

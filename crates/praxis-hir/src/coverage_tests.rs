@@ -179,15 +179,15 @@ fn the_fix_copies_the_files_indentation() {
 
 // --- An arm the parser could not read ----------------------------------------
 
-/// A match with an arm the parser refused — `-1`, a guard, an interpolated
-/// literal — gets **no** coverage answer. Its pattern is a stand-in: as a
+/// A match with an arm the parser refused — a spaced `- 1`, a guard, an
+/// interpolated literal — gets **no** coverage answer. Its pattern is a stand-in: as a
 /// wildcard it would make every later arm `Y121`, and as nothing it would make
 /// the match `Y120`. The parser has said what is wrong, and only that.
 #[test]
 fn a_match_with_an_unreadable_arm_has_no_coverage_answer() {
     for src in [
-        "var n = 1\nout(match n { -1 => 0, _ => 1 })\n",
-        "var n = 1\nout(match n { -1 => 0 })\n",
+        "var n = 1\nout(match n { - 1 => 0, _ => 1 })\n",
+        "var n = 1\nout(match n { - 1 => 0 })\n",
         "var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })\n",
         "var n = 1\nout(match n { a if a > 0 => 1 })\n",
         "var s = \"a\"\nvar x = 1\nout(match s { \"{x}\" => 1, _ => 2 })\n",

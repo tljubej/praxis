@@ -1,0 +1,14 @@
+// `-1` is a literal pattern: the `-` written against the number, so a pattern
+// still has no operators and every arm still tests one value.
+fn heading(dx: Int) -> Text {
+    match dx {
+        -1 => "left"
+        0 => "still"
+        1 => "right"
+        _ => "jump"
+    }
+}
+
+for dx in [-1, 0, 1, -2] {
+    out(heading(dx))
+}

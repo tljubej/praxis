@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18–24
-and 27–33. The documentation half of the
+and 26–33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1104,8 +1104,20 @@ and keys compare through `Inst::ValueCmp`. Gates:
 Book: `pipelines/by-key`, the sink tables and the empty-sequence paragraphs;
 corpus: `adr175_by_key` (AoC 2022 day 1).
 **25.** Guards: `P if cond => …`; a guarded arm covers nothing.
-**26.** `-1` adjacent only; `- 1` is one `P001` with a fix; `Y013` past the
-range as in an expression.
+**26. Negative integer literal patterns — fixed**
+([ADR-177](../decisions/177-a-negative-literal-is-one-pattern-token-pair.md)).
+`-1`, the `-` against the number, is one literal pattern (`Pattern::is_negated`),
+one more `Int` value to coverage; `- 1` with a space is one `P001` whose fix is
+`-1`; `-9223372036854775808` is `Y013` as in an expression. Absorbs item 9's
+`-1` refusal. Inference now reads a literal pattern's literal token rather than
+its first token, which would have been the `-`. Gates:
+`parse::a_negative_literal_pattern_parses_and_a_spaced_one_is_one_report`,
+`jit::a_negative_literal_pattern_tests_its_value`,
+`infer_tests::a_negative_literal_pattern_is_an_int_constructor` (all failed
+first); `ast_tests::a_negative_literal_pattern_is_a_negated_literal`. Book:
+`records-enums/match-negative-literal`, `match-negative-literal-spaced`, the
+grammar appendix and the diagnostic index; corpus:
+`adr177_negative_literal_patterns` (AoC 2015 day 1).
 **27. `pairs` and `combinations` — fixed, both**
 ([ADR-178](../decisions/178-a-selection-is-a-barrier-on-the-groupings-model.md)).
 `pairs() -> Vec[(T, T)]` and `combinations(k) -> Vec[Vec[T]]`, in index order;

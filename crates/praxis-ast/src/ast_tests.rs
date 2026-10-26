@@ -59,6 +59,32 @@ fn a_char_literal_is_a_literal_token() {
     }
 }
 
+/// **ADR-177.** `-1` is a literal pattern whose literal token is the `1` and
+/// which says it is negated; a plain `1` says it is not, and a spaced `- 1` is
+/// an error pattern that claims no value at all.
+#[test]
+fn a_negative_literal_pattern_is_a_negated_literal() {
+    let first_pattern = |src: &str| {
+        root(src)
+            .descendants()
+            .find(|n| n.kind() == SyntaxKind::PATTERN)
+            .and_then(crate::Pattern::cast)
+            .expect("a PATTERN node")
+    };
+    let negative = first_pattern("var r = match n { -12 => 1, _ => 2 }");
+    assert_eq!(negative.kind(), crate::PatternKind::Literal);
+    assert!(negative.is_negated());
+    let tok = negative.literal_token().expect("the literal token");
+    assert_eq!((tok.kind(), tok.text()), (SyntaxKind::IntLit, "12"));
+
+    let positive = first_pattern("var r = match n { 12 => 1, _ => 2 }");
+    assert!(!positive.is_negated());
+
+    let spaced = first_pattern("var r = match n { - 12 => 1, _ => 2 }");
+    assert_eq!(spaced.kind(), crate::PatternKind::Error);
+    assert!(!spaced.is_negated());
+}
+
 /// **The `Pattern::kind` half, which is the one that fails silently.** Miss the
 /// `CharLit` row in the literal probe and a `'#'` pattern falls past every other
 /// probe onto the `Wildcard` tail — an irrefutable arm that matches everything
@@ -316,9 +342,11 @@ fn a_patterns_brace_is_what_makes_it_a_record_pattern() {
     assert_eq!(kind_of("P()"), PatternKind::Variant("P".into()));
     assert_eq!(kind_of("P"), PatternKind::Name("P".into()));
     assert_eq!(kind_of("(a, b)"), PatternKind::Tuple);
-    // A pattern the parser refused is its own kind, never a wildcard: `-1`
-    // read as one would swallow every later arm.
-    assert_eq!(kind_of("-1"), PatternKind::Error);
+    // A pattern the parser refused is its own kind, never a wildcard: `- 1`
+    // read as one would swallow every later arm. (`-1`, written against the
+    // number, is a literal since ADR-177.)
+    assert_eq!(kind_of("- 1"), PatternKind::Error);
+    assert_eq!(kind_of("-1"), PatternKind::Literal);
     assert_eq!(kind_of("_"), PatternKind::Wildcard);
 
     // A headless pattern has no head token to read, which is what the `Option`
