@@ -1,10 +1,10 @@
 # What closing handover 33 turned up: two silent wrong answers, two noisy diagnostics, and three things in the tooling
 
 **Date:** 2026-10-26
-**Status:** **open — items 1, 3, 5 and 6 are fixed**, each with a **Fixed**
+**Status:** **open — items 1, 3, 5, 6 and 7 are fixed**, each with a **Fixed**
 line below it. The user has decided both **Ask first** items: item 2 is refused
 (a local binding that reuses a prelude name is `N004`), and item 4 is a record
-type writable in an annotation. Items 2, 4 and 7 are still to do.
+type writable in an annotation. Items 2 and 4 are still to do.
 **Build:** every reproduction below was run against `target/debug/praxis` built
 from `6638ec8`, the commit that closed
 [handover 33](./33-what-the-docs-pass-left.md). Run them against the current
@@ -338,3 +338,35 @@ load check only at the top. Pick one and write the reason beside the constant.
 Show both cases: a quiet Linux machine completes a full sweep at the default
 ceiling, and a deliberately loaded one (a background `yes > /dev/null`) is
 refused. Leave `benchmarks/results.json` alone unless a fresh sweep is the point.
+
+**Fixed**, with the second candidate: the gate subtracts the script's own load,
+and the reason is written beside `MAX_LOAD_1MIN`. Each benchmark run is recorded
+with the cores it kept busy — its CPU seconds (`getrusage(RUSAGE_CHILDREN)`)
+over its wall seconds — and `OwnLoad` folds those runs into the same 60-second
+exponential average the kernel keeps, so it answers the share of the 1-minute
+figure the sweep's own runs account for. `check_quiescent` now answers a frozen
+`Quiescence` (the load, the own share, the competing processes, the ceiling)
+whose `quiet` is read off those readings, and the between-benchmarks and
+end-of-sweep checks compare the ceiling with `other`, the load the sweep did not
+generate. The top-of-run check is unchanged, because nothing has run yet; the
+process check is untouched. It errs toward refusing: a run that waited for a
+core counts in the load but not in its CPU time. Decaying between benchmarks
+would have asked the same question a minute per benchmark later, and dropping
+the load re-check would have gone blind to the step change it is for. The JSON
+records the own and other shares at the end. Both cases, on this Linux machine
+with a release build in both arms: the unchanged script, started at a load of
+0.40 with nothing else running, voided its own sweep after `vm` ("1-minute load
+0.60, 0 competing process(es)", 4 of 8 benchmarks); the new one, started at
+0.38, completed all eight at the default 0.5 ceiling, ending at a load of 0.98
+of which 0.93 was its own and 0.06 other. With a `yes > /dev/null` started eight
+seconds into a sweep, it voided after `hashwork` — "1-minute load 1.32, of which
+0.67 is not this sweep's own runs (they account for 0.65)" — and `--check-only`
+with the `yes` still running refused at the top. Gate: `benchmarks/test_ab.py`,
+eleven tests run by `cargo test` through the new
+`crates/praxis-cli/tests/tools.rs`, covering the closed form of `OwnLoad`, that
+back-to-back runs add up to one long run, the cores a run holds, the sweep whose
+own load voided it (quiet now, refused by the whole-figure comparison),
+somebody else's core still refused, a competing build fatal at any load, and a
+real child's CPU recorded through `timed_run`; all eleven fail on the unchanged
+script, which has no notion of its own load. `benchmarks/README.md` says what
+the ceiling is asked of. `results.json` is untouched.

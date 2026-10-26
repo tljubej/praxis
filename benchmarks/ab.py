@@ -26,7 +26,9 @@ because a previous measurement was wrong:
   core, and a benchmark timed during it is measuring the compiler. The numbers
   still look plausible, which is what makes this worse than a crash. The gate is
   re-asked **between benchmarks**, not only at the top: the lock excludes another
-  measurement, not another agent deciding to build halfway through a sweep.
+  measurement, not another agent deciding to build halfway through a sweep. What
+  it asks of the load is **other** load: the share the sweep's own runs account
+  for is computed and taken off first (see `MAX_LOAD_1MIN`).
 * **Both binaries copied out of `target/`** before the first run, so a rebuild
   mid-sweep cannot swap an arm out from under the palindrome.
 * **A,B,B,A per rep with the leading arm alternating**, minimum 5 reps. The
@@ -102,14 +104,17 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 import platform
+import resource
 import shutil
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -158,7 +163,36 @@ SIZES_SHA256 = "194ad251f4c2387ffc36a7586572fbea2c81a06bdc592d03939fa5fe87f6927a
 # bar, so a contaminated sweep reports "cannot resolve" rather than a wrong
 # number. What it cannot absorb is a *step change* mid-sweep, which is what the
 # between-benchmarks re-check is for and which stays armed at the raised ceiling.
+#
+# **The ceiling is asked of other load, never of the sweep's own.** The 1-minute
+# figure counts every runnable task, and a sweep is one: its runs keep a core
+# busy back to back, and an exponential average of a steady 1 crosses 0.5 after
+# 60·ln 2 ≈ 42 s. On Linux, where nothing else holds the figure up, that is
+# about 30 s into one benchmark once the background is counted — so the
+# between-benchmarks re-check, which is there to catch somebody *else* starting a
+# build, voided the very sweep it belonged to. Handover 33 had to waive the gate
+# with `--max-load 1.5` to measure at all (handover 34 item 7). None of the macOS
+# reasoning above covers that load, because the script generated it.
+#
+# So the gate takes the sweep's own share off first, and compares what is left
+# (`Quiescence.other`). The share is computed, not estimated by eye: each run is
+# recorded with the cores it kept busy — its CPU seconds over its wall seconds,
+# from `getrusage(RUSAGE_CHILDREN)` — and folded into the same 60-second
+# exponential average the kernel keeps (`OwnLoad`, `LOAD_TAU_S`). It errs toward
+# refusing: a run that waited for a core counts in the load and not in its CPU
+# time, so a contended machine is credited with less of its own load, not more.
+# The top-of-run check is unchanged, because nothing has run yet.
+#
+# The two alternatives were worse. Letting the average decay between benchmarks
+# asks the same question a minute per benchmark later, for a sweep that already
+# takes minutes. Keeping only the process check between benchmarks goes blind to
+# exactly the step change that check is for — a load nothing names.
 MAX_LOAD_1MIN = 0.5
+
+# The 1-minute load average's time constant. Linux and macOS both fold the run
+# queue into it every 5 s as an exponential moving average over 60 s, which is
+# what `OwnLoad` reproduces for the runs this process started.
+LOAD_TAU_S = 60.0
 
 # The process half is matched against each process's **name**, not its whole
 # command line, and that is a correctness fix rather than a relaxation.
@@ -297,15 +331,78 @@ def competing_processes() -> list[str]:
     return out
 
 
-def check_quiescent(max_load: float = MAX_LOAD_1MIN) -> tuple[bool, float, list[str]]:
-    """(is the machine quiet, 1-minute load, the processes that say it is not).
+def children_cpu_seconds() -> float:
+    """User plus system CPU seconds of every child this process has waited for."""
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
+class OwnLoad:
+    """The share of the 1-minute load average this process's own runs account for.
+
+    Each run is kept as the interval it ran over and the cores it kept busy
+    across it. The load average is an exponential moving average of the
+    runnable count, so a run that held `cores` from `start` to `end` still
+    contributes `cores · (e^-(now-end)/τ − e^-(now-start)/τ)` at `now` — the
+    weight the average gives that interval — and the share is the sum of those.
+    """
+
+    def __init__(self) -> None:
+        self._runs: list[tuple[float, float, float]] = []
+
+    def record(self, start: float, end: float, cpu_seconds: float) -> None:
+        """One run, on the `time.monotonic()` clock, and the CPU it used."""
+        if end > start:
+            self._runs.append((start, end, cpu_seconds / (end - start)))
+
+    def at(self, now: float) -> float:
+        """This process's share of the 1-minute load average at `now`."""
+        return sum(
+            cores * (math.exp(-(now - end) / LOAD_TAU_S) - math.exp(-(now - start) / LOAD_TAU_S))
+            for start, end, cores in self._runs
+        )
+
+
+@dataclass(frozen=True)
+class Quiescence:
+    """One answer to "is the machine quiet": what was read, and the verdict.
+
+    The verdict is a property of the readings rather than a fourth field, so a
+    `Quiescence` cannot say "quiet" about numbers that say otherwise.
+    """
+
+    load: float
+    """The 1-minute load average the system reports."""
+    own: float
+    """The part of `load` this sweep's own runs account for (`OwnLoad`)."""
+    busy: tuple[str, ...]
+    """Competing `cargo`/`rustc`/`praxis` processes, with their command lines."""
+    ceiling: float
+    """The load ceiling in force (`--max-load`)."""
+
+    @property
+    def other(self) -> float:
+        """The load this sweep did not generate, which is what the ceiling is for."""
+        return max(0.0, self.load - self.own)
+
+    @property
+    def quiet(self) -> bool:
+        return not self.busy and self.other < self.ceiling
+
+
+def check_quiescent(max_load: float = MAX_LOAD_1MIN, own: float = 0.0) -> Quiescence:
+    """Read the machine: competing processes, and the load that is not `own`.
 
     `max_load` is the ceiling in force; a competing process is fatal at any
-    ceiling. See `MAX_LOAD_1MIN` for why only one of the two is waivable.
+    ceiling. See `MAX_LOAD_1MIN` for why only one of the two is waivable, and
+    why the sweep's own share is taken off the load first.
     """
-    busy = competing_processes()
-    load = load_average_1min()
-    return (not busy and load < max_load, load, busy)
+    return Quiescence(
+        load=load_average_1min(),
+        own=own,
+        busy=tuple(competing_processes()),
+        ceiling=max_load,
+    )
 
 
 def stage(binary: Path, into: Path, arm: str) -> Path:
@@ -323,13 +420,20 @@ def stage(binary: Path, into: Path, arm: str) -> Path:
     return dest
 
 
-def timed_run(binary: Path, src: Path, size: int) -> tuple[float, bytes]:
-    """One run to completion, returning (wall seconds, raw stdout bytes)."""
+def timed_run(binary: Path, src: Path, size: int, own: OwnLoad) -> tuple[float, bytes]:
+    """One run to completion, returning (wall seconds, raw stdout bytes).
+
+    The run is recorded in `own`, so the quiescence gate can tell the load it
+    generated from the load somebody else did.
+    """
+    cpu_before = children_cpu_seconds()
+    began = time.monotonic()
     start = time.perf_counter()
     proc = subprocess.run(
         [str(binary), "run", str(src)], input=f"{size}\n".encode(), capture_output=True
     )
     elapsed = time.perf_counter() - start
+    own.record(began, time.monotonic(), children_cpu_seconds() - cpu_before)
     if proc.returncode != 0:
         die(
             f"{binary.name} run {src.name} exited {proc.returncode}\n"
@@ -338,7 +442,7 @@ def timed_run(binary: Path, src: Path, size: int) -> tuple[float, bytes]:
     return elapsed, proc.stdout
 
 
-def warm_up(binary: Path, src: Path) -> None:
+def warm_up(binary: Path, src: Path, own: OwnLoad) -> None:
     """One untimed run, to pay XProtect's exec scan before the clock starts.
 
     Staging created a new inode, and macOS scans a never-before-executed binary
@@ -346,7 +450,7 @@ def warm_up(binary: Path, src: Path) -> None:
     happened to run first. The palindrome cannot absorb that; nothing can. So it
     is paid here, at size 0, and discarded.
     """
-    timed_run(binary, src, 0)
+    timed_run(binary, src, 0, own)
 
 
 def sweep_drift(samples: list[float]) -> float:
@@ -444,7 +548,8 @@ def main() -> None:
         die(f"--max-load {args.max_load} is below the protocol's {MAX_LOAD_1MIN}")
     load_gate_waived = args.max_load > MAX_LOAD_1MIN
 
-    quiet, load, busy = check_quiescent(args.max_load)
+    at_start = check_quiescent(args.max_load)
+    quiet, load, busy = at_start.quiet, at_start.load, at_start.busy
     if not quiet and not args.smoke:
         # Only the half that actually failed. Printing an empty process list
         # under a load refusal reads as "and there are builds running too",
@@ -589,9 +694,11 @@ def main() -> None:
             file=sys.stderr,
         )
 
+        # Every run this process starts, so the gate can take their load off.
+        own = OwnLoad()
         first_src = HERE / "praxis" / f"{names[0]}.px"
         for arm in ("a", "b"):
-            warm_up(arms[arm], first_src)
+            warm_up(arms[arm], first_src, own)
 
         out_benchmarks: dict[str, dict] = {}
         void_reasons: list[str] = []
@@ -614,7 +721,7 @@ def main() -> None:
                 order = ("a", "b", "b", "a") if rep % 2 == 0 else ("b", "a", "a", "b")
                 rep_runs: list[tuple[str, float]] = []
                 for arm in order:
-                    elapsed, stdout = timed_run(arms[arm], src, size)
+                    elapsed, stdout = timed_run(arms[arm], src, size, own)
                     samples[arm].append(elapsed)
                     rep_runs.append((arm, elapsed))
                     stdouts.add(stdout)
@@ -747,15 +854,19 @@ def main() -> None:
             # agent starting a `cargo build`. A full sweep is minutes long, so
             # the quiescence gate is re-asked between benchmarks rather than only
             # at the top — otherwise a build that began at benchmark three is
-            # charged to benchmarks three through eight and nothing says so.
-            still_quiet, now_load, now_busy = check_quiescent(args.max_load)
-            if not still_quiet and not args.smoke:
-                who = f"; first competitor: {now_busy[0]}" if now_busy else ""
+            # charged to benchmarks three through eight and nothing says so. It
+            # is asked of the load this sweep did *not* generate: its own runs
+            # are a core's worth of load by design (see `MAX_LOAD_1MIN`).
+            now = check_quiescent(args.max_load, own.at(time.monotonic()))
+            if not now.quiet and not args.smoke:
+                who = f"; first competitor: {now.busy[0]}" if now.busy else ""
                 void_reasons.append(
                     f"the machine stopped being quiescent after {name} — 1-minute "
-                    f"load {now_load:.2f}, {len(now_busy)} competing process(es)"
-                    f"{who}. Everything after this would have measured the "
-                    "interference, so the sweep stops here."
+                    f"load {now.load:.2f}, of which {now.other:.2f} is not this "
+                    f"sweep's own runs (they account for {now.own:.2f}); "
+                    f"{len(now.busy)} competing process(es){who}. Everything after "
+                    "this would have measured the interference, so the sweep stops "
+                    "here."
                 )
                 break
 
@@ -779,7 +890,8 @@ def main() -> None:
         # Both ends recorded, so a reader can see whether the machine was as
         # quiet at the end as it was asked to be at the start. Read before the
         # caveat is composed, because the caveat quotes it.
-        _, end_load, _ = check_quiescent(args.max_load)
+        at_end = check_quiescent(args.max_load, own.at(time.monotonic()))
+        end_load = at_end.load
         if load_gate_waived:
             # NOT a void reason. A void sweep is one whose numbers must not be
             # quoted; this one's may be, with the caveat attached — which is why
@@ -816,6 +928,10 @@ def main() -> None:
                 "sizes_sha256": SIZES_SHA256,
                 "load_1min_at_start": load,
                 "load_1min_at_end": end_load,
+                # How much of the end figure the sweep's own runs account for,
+                # and so how much the gate compared against the ceiling.
+                "own_load_1min_at_end": at_end.own,
+                "other_load_1min_at_end": at_end.other,
                 "quiescent": quiet,
                 "load_ceiling": args.max_load,
                 "load_gate_waived": load_gate_waived,

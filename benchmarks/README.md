@@ -87,6 +87,18 @@ landed since. Everything else the tool enforces — the exclusive lock at
 byte-for-byte stdout diff, the control benchmarks — is in its module docstring
 with the reason each clause exists. `--help` prints all of it.
 
+**The load ceiling is asked of other load.** The quiescence gate is re-asked
+between benchmarks, to catch somebody else starting a build mid-sweep, and the
+sweep's own runs are a core of load by design: on Linux they lift the 1-minute
+average past 0.5 about half a minute into a benchmark. So the gate takes off the
+share the sweep's own runs account for — each run's CPU time over its wall time,
+folded into the same 60-second exponential average the kernel keeps — and
+compares what is left with the ceiling. A full self-test sweep that ended at a
+load of 0.98 had 0.93 of it accounted for and 0.06 left over; a `yes >
+/dev/null` beside a sweep is still a core of somebody else's load, and still
+voids it. `benchmarks/test_ab.py` covers the arithmetic and runs under `cargo
+test`.
+
 **The statistic is paired.** A rep is four runs, `A,B,B,A` or `B,A,A,B`, and it
 contains exactly two A/B adjacencies — runs 1-2 and runs 3-4. Each is one ratio
 formed from two runs *seconds* apart, so `2 × reps` ratios per benchmark, ten at
@@ -116,7 +128,8 @@ the arms* still applies. It stamps everything it produces `VOID` and exits
 nonzero, because a run that skipped a gate is not a measurement.
 
 It writes `ab-<label>.json`, which carries both arms, both binaries' sha256s, the
-paired ratios in execution order, the load average at the start, and a `verdict`
+paired ratios in execution order, the load average at the start and the end
+(with how much of the end figure was the sweep's own), and a `verdict`
 field that is `"void"` whenever a checksum differed or a control moved. That
 field is there so a sweep whose per-benchmark numbers look fine cannot be quoted
 without the reason it was thrown out.
