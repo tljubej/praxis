@@ -2961,6 +2961,12 @@ enum Sink {
     Max,
     MinBy(Box<TypedExpr>),
     MaxBy(Box<TypedExpr>),
+    /// The element whose extracted key is smallest, the first on a tie
+    /// (ADR-175). The key is compared through the descriptor, so it may be any
+    /// orderable type; the running best key has a slot of its own.
+    MinByKey(Box<TypedExpr>),
+    /// [`MinByKey`](Self::MinByKey)'s largest, the first on a tie too.
+    MaxByKey(Box<TypedExpr>),
     Any(Box<TypedExpr>),
     All(Box<TypedExpr>),
     /// The first element satisfying the predicate, as an `Option` (ADR-082).
@@ -3099,6 +3105,8 @@ fn classify_sink(name: &str, args: &[TypedExpr]) -> Option<Sink> {
         ("max", []) => Sink::Max,
         ("min_by", [f]) => Sink::MinBy(Box::new(f.clone())),
         ("max_by", [f]) => Sink::MaxBy(Box::new(f.clone())),
+        ("min_by_key", [f]) => Sink::MinByKey(Box::new(f.clone())),
+        ("max_by_key", [f]) => Sink::MaxByKey(Box::new(f.clone())),
         ("any", [p]) => Sink::Any(Box::new(p.clone())),
         ("all", [p]) => Sink::All(Box::new(p.clone())),
         ("find", [p]) => Sink::Find(Box::new(p.clone())),
@@ -3273,6 +3281,8 @@ fn lower_pipeline(b: &mut Builder<'_>, plan: PipelinePlan) -> LocalId {
         }
         Sink::MinBy(f)
         | Sink::MaxBy(f)
+        | Sink::MinByKey(f)
+        | Sink::MaxByKey(f)
         | Sink::Reduce(f)
         | Sink::Any(f)
         | Sink::All(f)
@@ -3300,6 +3310,13 @@ fn lower_pipeline(b: &mut Builder<'_>, plan: PipelinePlan) -> LocalId {
     // splice cannot re-zero it.
     let sink_position = match &sink {
         Sink::Find(_) | Sink::Position(_) => Some(alloc_zeroed_counter(b)),
+        _ => None,
+    };
+
+    // A by-key sink keeps the best element's key beside it, so each element's
+    // key is extracted once and compared against the kept one (ADR-175).
+    let sink_best_key = match &sink {
+        Sink::MinByKey(_) | Sink::MaxByKey(_) => Some(seeded_gc_accumulator(b)),
         _ => None,
     };
 
@@ -3334,6 +3351,7 @@ fn lower_pipeline(b: &mut Builder<'_>, plan: PipelinePlan) -> LocalId {
         collect_target,
         closure: sink_closure_slot,
         position: sink_position,
+        best_key: sink_best_key,
     };
     emit_plan(b, &steps, item, &sink_plan, incr_blk, exit);
 
@@ -3416,6 +3434,9 @@ struct SinkPlan<'a> {
     /// reason: the answer is the position in the sequence that reached the
     /// sink, not in the source.
     position: Option<LocalId>,
+    /// `min_by_key`/`max_by_key`'s running best key, beside the best element in
+    /// `acc_gc` (ADR-175).
+    best_key: Option<LocalId>,
 }
 
 /// Allocate a zeroed `Gc` Int slot: a loop cursor or a stage's dense counter.
@@ -3914,7 +3935,7 @@ fn sink_alloc(
             });
             (Some(acc), None, None)
         }
-        Sink::MinBy(_) | Sink::MaxBy(_) => {
+        Sink::MinBy(_) | Sink::MaxBy(_) | Sink::MinByKey(_) | Sink::MaxByKey(_) => {
             // Hold the running best element in a Gc slot; the seen-flag gates
             // the first comparison.
             let acc = seeded_gc_accumulator(b);
@@ -4072,6 +4093,7 @@ fn emit_sink_body(
         collect_target,
         closure: sink_closure_slot,
         position,
+        best_key,
     } = *plan;
     match sink {
         Sink::Sum | Sink::Product => {
@@ -4170,6 +4192,54 @@ fn emit_sink_body(
                 invoke_closure(b, f, vec![acc, item])
             };
             let better = lower_extract_scalar(b, better_gc, ScalarKind::Bool);
+            b.branch(better, set_blk, cont_blk);
+            b.cur = cont_blk;
+        }
+        Sink::MinByKey(_) | Sink::MaxByKey(_) => {
+            let acc = acc_gc.unwrap();
+            let kept = best_key.expect("a by-key sink carries a best-key slot");
+            let seen = seen_flag.unwrap();
+            let f = sink_closure_slot.unwrap();
+            // The key, once per element, before the branch: both arms need it.
+            let key = invoke_closure(b, f, vec![item]);
+            let cmp_blk = b.func.new_block();
+            let set_blk = b.func.new_block();
+            let cont_blk = b.func.new_block();
+            b.branch(seen, cmp_blk, set_blk);
+            b.cur = set_blk;
+            b.push(Inst::ConstInt {
+                dst: seen,
+                value: 1,
+            });
+            b.push(Inst::MoveGc {
+                dst: acc,
+                src: item,
+            });
+            b.push(Inst::MoveGc {
+                dst: kept,
+                src: key,
+            });
+            b.jump(cont_blk);
+            // Strictly better replaces, so the first of a tie stays — `min_by`
+            // and `max_by`'s rule (ADR-175 decision 2).
+            b.cur = cmp_blk;
+            let order = lower_value_cmp(b, key, kept);
+            let zero = b.alloc_scalar(ScalarKind::Int);
+            b.push(Inst::ConstInt {
+                dst: zero,
+                value: 0,
+            });
+            let better = b.alloc_scalar(ScalarKind::Bool);
+            b.push(Inst::IntCmp {
+                dst: better,
+                op: if matches!(sink, Sink::MinByKey(_)) {
+                    CmpOp::Lt
+                } else {
+                    CmpOp::Gt
+                },
+                lhs: order,
+                rhs: zero,
+            });
             b.branch(better, set_blk, cont_blk);
             b.cur = cont_blk;
         }
@@ -4375,7 +4445,11 @@ fn sink_finish(
         // These three seed from the first element, so on an empty sequence there
         // is no answer and the accumulator is never written. Fault rather than
         // hand back an unwritten `Gc` slot.
-        Sink::Reduce(_) | Sink::MinBy(_) | Sink::MaxBy(_) => {
+        Sink::Reduce(_)
+        | Sink::MinBy(_)
+        | Sink::MaxBy(_)
+        | Sink::MinByKey(_)
+        | Sink::MaxByKey(_) => {
             let acc = acc_gc.unwrap();
             emit_empty_collection_guard(b, seen_flag.expect("seeded sinks carry a seen flag"));
             acc

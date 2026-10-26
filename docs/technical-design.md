@@ -929,7 +929,7 @@ Streaming stages and sinks:
 - `any`, `all`
 - `find` — the first matching **element**, as `Option[T]`
 - `position` — the first matching element's **index**, as `Option[Int]`
-- `min`, `max`, `min_by`, `max_by`
+- `min`, `max`, `min_by`, `max_by`, `min_by_key`, `max_by_key` — the last two take the `(T) -> K` key `sorted_by_key` takes, `K` orderable, and keep the first of a tie (ADR-175)
 
 Barriers — they need the whole sequence before answering, so they are runtime calls rather than fused stages, and a chain ends at one and begins again from its result:
 

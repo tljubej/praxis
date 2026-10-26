@@ -566,6 +566,23 @@ fn record_with_function_field_not_equatable() {
     assert!(has_type_error(src));
 }
 
+/// **ADR-175.** A by-key sink asks for an orderable *key* and nothing of the
+/// element: a pair is no key (`Y006`, as `sorted_by_key`'s closure gets), and
+/// a pair is a fine element when the key is an `Int`.
+#[test]
+fn a_by_key_sink_orders_by_the_key_and_asks_nothing_of_the_element() {
+    for name in ["min_by_key", "max_by_key"] {
+        let codes: Vec<String> = analyze(&format!("out([(1, 2)].{name}(|p| p))"))
+            .diagnostics
+            .iter()
+            .map(|d| d.code().to_string())
+            .collect();
+        assert_eq!(codes, vec!["Y006".to_string()], "{name}");
+        let ok = format!("var best = [(1, 2), (3, 0)].{name}(|p| p.1)\nout(best.0 + 1)");
+        assert!(errors_of(&ok).is_empty(), "{name}: {:?}", errors_of(&ok));
+    }
+}
+
 /// **ADR-181.** `unwrap_or` is the one method on an `Option`: its default is
 /// the payload's type, and it answers that type — so `Map.get(k).unwrap_or(0)`
 /// is an `Int` that does arithmetic. `unwrap`, `is_some`, `is_none` and

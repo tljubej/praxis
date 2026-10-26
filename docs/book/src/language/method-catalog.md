@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 176 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 177th
+Every method in Praxis is a row in one table. There are 178 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 179th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -72,8 +72,8 @@ row, which is why `len()` says yes on every collection: the count comes back as
 a freshly boxed `Int`.
 
 Neither flag is restated per method — both are read off the wrapper the row
-lowers to, so a row cannot disagree with the code it calls. Thirty-one of the
-thirty-nine pipeline rows have no wrapper to read: the compiler fuses them into
+lowers to, so a row cannot disagree with the code it calls. Thirty-three of the
+forty-one pipeline rows have no wrapper to read: the compiler fuses them into
 the loop, so their tables below carry no **Allocates** column and their
 **Faults** column is what the fused code does rather than a manifest row.
 
@@ -514,7 +514,7 @@ else.
 
 ## The pipeline
 
-Thirty-nine rows — thirty-eight names, because `count` has two arities — sit on
+Forty-one rows — forty names, because `count` has two arities — sit on
 one generic receiver that stands for **ten different receivers**: `Vec`,
 `Deque`, `Set`, `MinHeap`, `MaxHeap`, `Range`, `BitSet`, `Map`, `Counter` and
 `Text`. That is the `for` loop's list minus `Grid`, and what a receiver yields
@@ -633,8 +633,10 @@ collection, and [Pipelines](pipelines.md) shows the groups they build.
 | `join(Text)` | `Text` | items are `Text` | yes | These Text items concatenated with the separator between them. |
 | `max()` | `Int` | items are `Int` | yes | Largest (Int) element. Faults on an empty sequence. |
 | `max_by((T, T) -> Bool)` | `T` | — | yes | Largest element per a `(T, T) -> Bool` "less-than" comparator. |
+| `max_by_key((T) -> K)` | `T` | the extracted key is orderable | yes | The element whose key is largest, the first of a tie; faults on an empty sequence. |
 | `min()` | `Int` | items are `Int` | yes | Smallest (Int) element. Faults on an empty sequence. |
 | `min_by((T, T) -> Bool)` | `T` | — | yes | Smallest element per a `(T, T) -> Bool` "less-than" comparator. |
+| `min_by_key((T) -> K)` | `T` | the extracted key is orderable | yes | The element whose key is smallest, the first of a tie; faults on an empty sequence. |
 | `position((T) -> Bool)` | `Option[Int]` | — | no | The index of the first matching element, or None. |
 | `product()` | `Int` | items are `Int` | yes | Multiply the (Int) elements. |
 | `reduce((T, T) -> T)` | `T` | — | yes | Reduce left-to-right, seeded with the first element. |
@@ -647,11 +649,13 @@ count — which the table's `(receiver, name, arity)` key has always allowed.
 receivers: one argument on a `Vec`, two on a `Grid`.)
 
 `min`/`max` are `Int` sinks and `min_by`/`max_by` take a "less-than" comparator
-and work on anything. `find` answers the element, `position` the index, and both
+and work on anything; `min_by_key`/`max_by_key` take an orderable key instead,
+and all four keep the first of a tie. `find` answers the element, `position` the index, and both
 answer an `Option`.
 
-The seven faulting sinks fault for two reasons and no others. `min`, `max`,
-`min_by`, `max_by` and `reduce` raise **empty collection** on an empty sequence:
+The nine faulting sinks fault for two reasons and no others. `min`, `max`,
+`min_by`, `max_by`, `min_by_key`, `max_by_key` and `reduce` raise **empty
+collection** on an empty sequence:
 each has to answer with an element and there is none. `sum` and `product` raise
 **integer overflow**, because the running total is checked arithmetic like every
 other `+` and `*`. `fold` is the sink that does *not* fault on an empty

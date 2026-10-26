@@ -147,6 +147,9 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(seq_max())
         .entry(seq_min_by())
         .entry(seq_max_by())
+        // By an extracted key (ADR-175): `sorted_by_key`'s closure, fused.
+        .entry(seq_min_by_key())
+        .entry(seq_max_by_key())
         .entry(seq_any())
         .entry(seq_all())
         .entry(seq_find())
@@ -3010,6 +3013,41 @@ fn seq_max_by() -> MethodEntry {
     }
 }
 
+/// The `(T) -> K` closure a by-key row takes, `K` orderable — the shape
+/// `sorted_by_key` takes too.
+fn t_to_orderable_key() -> TypePattern {
+    TypePattern::Function {
+        params: vec![TypePattern::var("T")],
+        result: Box::new(TypePattern::of_kind("K", crate::CapKind::Ord)),
+    }
+}
+
+fn seq_min_by_key() -> MethodEntry {
+    MethodEntry {
+        receiver: iterable_of_t(),
+        name: "min_by_key",
+        params: vec![t_to_orderable_key()],
+        result: TypePattern::var("T"),
+        purity: Purity::Pure,
+        lowering: MethodLowering::Intrinsic("seq_min_by_key"),
+        doc: "The element whose key is smallest, the first of a tie; faults on an \
+              empty sequence.",
+    }
+}
+
+fn seq_max_by_key() -> MethodEntry {
+    MethodEntry {
+        receiver: iterable_of_t(),
+        name: "max_by_key",
+        params: vec![t_to_orderable_key()],
+        result: TypePattern::var("T"),
+        purity: Purity::Pure,
+        lowering: MethodLowering::Intrinsic("seq_max_by_key"),
+        doc: "The element whose key is largest, the first of a tie; faults on an \
+              empty sequence.",
+    }
+}
+
 fn seq_any() -> MethodEntry {
     MethodEntry {
         receiver: iterable_of_t(),
@@ -3460,6 +3498,8 @@ mod tests {
             "max",
             "min_by",
             "max_by",
+            "min_by_key",
+            "max_by_key",
             "sorted",
             "sorted_by_key",
             "unique",

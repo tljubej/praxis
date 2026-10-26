@@ -1,0 +1,10 @@
+// `min_by_key` and `max_by_key` take the key `sorted_by_key` takes and answer
+// one element. A tie keeps the first, as `min_by` and `max_by` do.
+var words = ["bb", "a", "cc", "d", "eee", "fff"]
+out(words.min_by_key(|w| w.len()))
+out(words.max_by_key(|w| w.len()))
+
+// The element need not be orderable; only the key must be.
+var people = [("ada", 36), ("alan", 41), ("grace", 41)]
+out(people.max_by_key(|p| p.1))
+out(people.min_by_key(|p| p.0))

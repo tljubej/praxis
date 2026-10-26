@@ -1,0 +1,20 @@
+// ADR-175: `min_by_key` and `max_by_key` — the element whose key is smallest or
+// largest, the first of a tie, faulting on an empty sequence.
+//
+// AoC 2022 day 1 on the puzzle's example: which elf carries the most, and how
+// much. The element is a pair, which is not orderable; the key is its total.
+var elves = [[1000, 2000, 3000], [4000], [5000, 6000], [7000, 8000, 9000], [10000]]
+var best = elves.enumerate().max_by_key(|p| p.1.sum())
+out("elf {best.0 + 1} carries {best.1.sum()}")
+var least = elves.enumerate().min_by_key(|p| p.1.sum())
+out("elf {least.0 + 1} carries {least.1.sum()}")
+
+// Ties keep the first, for the smallest and the largest alike, exactly as
+// `min_by` and `max_by` do.
+var words = ["kiwi", "fig", "plum", "pear", "yam"]
+out([words.min_by_key(|w| w.len()), words.max_by_key(|w| w.len())])
+out([words.min_by(|a, b| a.len() < b.len()), words.max_by(|a, b| a.len() < b.len())])
+
+// The key is compared by its own order, so a Text key sorts by its characters.
+out(words.min_by_key(|w| w))
+out((1..=12).max_by_key(|n| n % 5))

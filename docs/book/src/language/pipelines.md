@@ -197,6 +197,7 @@ receiver, name and arity — one row per combinator, shared by all ten receivers
 | `count(p)` | `(T) -> Bool` | `Int` |
 | `min()`, `max()` | — | `Int` — the item must be `Int`; faults on an empty sequence |
 | `min_by(lt)`, `max_by(lt)` | `(T, T) -> Bool` | `T` — faults on an empty sequence |
+| `min_by_key(k)`, `max_by_key(k)` | `(T) -> K`, `K` orderable | `T` — faults on an empty sequence |
 | `any(p)`, `all(p)` | `(T) -> Bool` | `Bool` |
 | `find(p)` | `(T) -> Bool` | `Option[T]` |
 | `position(p)` | `(T) -> Bool` | `Option[Int]` |
@@ -328,7 +329,33 @@ left unwritten.
 `sum`, `product`, `min` and `max` are `Int` operations, not generically numeric.
 `[1.5, 2.5].sum()` is `error[Y001]: expected Int, found Float`. For anything
 else, `min_by` and `max_by` take a "less-than" comparator and work at any
-element type.
+element type — and `min_by_key` and `max_by_key` take the key `sorted_by_key`
+takes, which is the same answer without a comparator to get backwards.
+
+```praxis
+// `min_by_key` and `max_by_key` take the key `sorted_by_key` takes and answer
+// one element. A tie keeps the first, as `min_by` and `max_by` do.
+var words = ["bb", "a", "cc", "d", "eee", "fff"]
+out(words.min_by_key(|w| w.len()))
+out(words.max_by_key(|w| w.len()))
+
+// The element need not be orderable; only the key must be.
+var people = [("ada", 36), ("alan", 41), ("grace", 41)]
+out(people.max_by_key(|p| p.1))
+out(people.min_by_key(|p| p.0))
+```
+
+```text
+a
+eee
+(alan, 41)
+(ada, 36)
+```
+
+A tie keeps the **first** element for all four, the smallest and the largest
+alike, so `max_by_key` here answers `alan` and not `grace`. The key closure runs
+once per element, and the four are fused sinks like `min` and `max`: they end a
+chain without a `Vec` in front of them.
 
 ## Each stage counts its own input
 
@@ -499,8 +526,8 @@ None
 []
 ```
 
-Five do not: `min`, `max`, `min_by`, `max_by` and `reduce` all derive their
-answer from an element, and an empty sequence has none. They **fault**, and they
+Seven do not: `min`, `max`, `min_by`, `max_by`, `min_by_key`, `max_by_key` and
+`reduce` all derive their answer from an element, and an empty sequence has none. They **fault**, and they
 deliberately do not answer `None`: an empty `min` is a mistake in the program,
 where a `find` that matches nothing is ordinary domain absence. A `0` would be
 worse than either — it is below every element of `[3, 4]` and above every

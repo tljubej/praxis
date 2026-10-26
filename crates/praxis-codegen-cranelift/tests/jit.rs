@@ -1160,6 +1160,73 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- min_by_key and max_by_key (ADR-175) ----------------------------------
+
+/// **ADR-175.** `min_by_key` and `max_by_key` answer the element whose key is
+/// smallest or largest, and on a tie both keep the **first** — `min_by` and
+/// `max_by`'s rule, so the four agree.
+#[test]
+fn by_key_answers_the_element_and_keeps_the_first_of_a_tie() {
+    let src = "fn main() -> Int {\n  var w = [\"bb\", \"a\", \"cc\", \"d\", \"eee\", \"fff\"]\n  \
+               var lo = w.min_by_key(|s| s.len())\n  var hi = w.max_by_key(|s| s.len())\n  \
+               var lo_by = w.min_by(|x, y| x.len() < y.len())\n  var hi_by = w.max_by(|x, y| x.len() < y.len())\n  \
+               var n = 0\n  if lo == \"a\" { n += 1 }\n  if hi == \"eee\" { n += 10 }\n  \
+               if lo == lo_by && hi == hi_by { n += 100 }\n  n\n}\n";
+    assert_eq!(int_of_program(src), 111);
+}
+
+/// **ADR-175.** The key is compared by the key's own order, so it can be any
+/// orderable type — a `Text`, compared by its characters, and a negative
+/// `Int` — and the element need not be orderable at all.
+#[test]
+fn by_key_orders_by_any_orderable_key_over_any_element() {
+    for (expr, want) in [
+        (
+            "[(3, \"b\"), (1, \"c\"), (2, \"a\")].min_by_key(|p| p.1).0",
+            2,
+        ),
+        (
+            "[(3, \"b\"), (1, \"c\"), (2, \"a\")].max_by_key(|p| p.1).0",
+            1,
+        ),
+        ("[5, -9, 3].min_by_key(|n| 0 - n)", 5),
+        ("[5, -9, 3].max_by_key(|n| n * n)", -9),
+        ("(1..=10).max_by_key(|n| n % 4)", 3),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+}
+
+/// **ADR-175.** Both fault `EmptyCollection` on an empty sequence, as `min_by`
+/// does, and a fault the key closure raises is the one reported.
+#[test]
+fn by_key_on_nothing_is_an_empty_collection_and_a_key_fault_propagates() {
+    for name in ["min_by_key", "max_by_key"] {
+        let src =
+            format!("fn main() -> Int {{\n  var v: Vec[Int] = Vec()\n  v.{name}(|n| n)\n}}\n");
+        assert_eq!(
+            fault_of_program(&src),
+            praxis_runtime::FaultKind::EmptyCollection,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        fault_of("[1, 0].min_by_key(|n| 10 / n)"),
+        praxis_runtime::FaultKind::DivByZero
+    );
+}
+
+/// **ADR-175.** A fused sink: it runs at the end of a chain without a `Vec` in
+/// between, and its key closure sees each element once.
+#[test]
+fn by_key_fuses_with_the_chain_in_front_of_it() {
+    let src = "fn main() -> Int {\n  var calls = 0\n  \
+               var best = (1..7).filter(|n| n % 2 == 1).map(|n| n * 10)\
+               .max_by_key(|n| { calls += 1\n n % 7 })\n  best * 100 + calls\n}\n";
+    // 10, 30, 50: keys 3, 2, 1 — so 10 wins, and the key ran three times.
+    assert_eq!(int_of_program(src), 1003);
+}
+
 // --- Integers in other bases (ADR-172) -------------------------------------
 
 /// **ADR-172.** `int_radix(r)` reads what `int()` reads with base-`r` digits:

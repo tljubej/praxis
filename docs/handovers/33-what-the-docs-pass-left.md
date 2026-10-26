@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 21, 22, 23, 29, 30, 32 and 33. The documentation half of the
+19, 21, 22, 23, 24, 29, 30, 32 and 33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1076,8 +1076,20 @@ are rewritten and the Vec table and catalog gain the rows. Gates:
 `collections/vec-stack`, `vec-pop-empty`, and the `vec-stack-debugger` session
 (`p` takes `last()` and refuses `pop()`); corpus: `adr174_vec_as_a_stack` (AoC
 2022 day 5's crane).
-**24.** `min_by_key` / `max_by_key`, fused sinks, first wins ties (as
-`min_by`/`max_by` do), `EmptyCollection` on empty.
+**24. `min_by_key` and `max_by_key` — fixed**
+([ADR-175](../decisions/175-a-by-key-sink-keeps-the-first-of-a-tie.md)).
+Both take `sorted_by_key`'s `(T) -> K` closure, `K` orderable (`Y006`
+otherwise), and answer the element; a tie keeps the first for both, as `min_by`
+and `max_by` do; an empty sequence faults `EmptyCollection`. Fused sinks: the
+key runs once per element, the best element and its key sit in two `Gc` slots,
+and keys compare through `Inst::ValueCmp`. Gates:
+`jit::by_key_answers_the_element_and_keeps_the_first_of_a_tie`,
+`by_key_orders_by_any_orderable_key_over_any_element`,
+`by_key_on_nothing_is_an_empty_collection_and_a_key_fault_propagates`,
+`by_key_fuses_with_the_chain_in_front_of_it` (all four failed first);
+`infer_tests::a_by_key_sink_orders_by_the_key_and_asks_nothing_of_the_element`.
+Book: `pipelines/by-key`, the sink tables and the empty-sequence paragraphs;
+corpus: `adr175_by_key` (AoC 2022 day 1).
 **25.** Guards: `P if cond => …`; a guarded arm covers nothing.
 **26.** `-1` adjacent only; `- 1` is one `P001` with a fix; `Y013` past the
 range as in an expression.

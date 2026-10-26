@@ -207,7 +207,7 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-172: A number in another base is two atomics and a method, sharing one digit rule](./172-a-number-in-another-base-is-an-atomic-and-a-method.md)
 - [ADR-173: Membership is a row on each receiver that has members, and a sequence's compares with `==`](./173-membership-is-a-row-on-each-receiver-that-has-members.md)
 - [ADR-174: A `Vec` is a stack, and its two reads differ only in what they change](./174-a-vec-is-a-stack.md)
-- [ADR-175: *owed* — handover 33 item 24, `min_by_key` and `max_by_key`](./175-slug.md)
+- [ADR-175: A by-key minimum or maximum is a fused sink, and it keeps the first of a tie](./175-a-by-key-sink-keeps-the-first-of-a-tie.md)
 - [ADR-176: *owed* — handover 33 item 25, match guards](./176-slug.md)
 - [ADR-177: *owed* — handover 33 item 26, negative integer literal patterns](./177-slug.md)
 - [ADR-178: *owed* — handover 33 item 27, `pairs` and `combinations`](./178-slug.md)
