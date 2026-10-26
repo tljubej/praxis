@@ -1,0 +1,40 @@
+// ADR-184: `Deque.rotate(n)` — positive moves the back element to the front,
+// negative the front to the back, modulo the length.
+//
+// AoC 2018 day 9's marble game on the puzzle's examples. The deque's back is the
+// current marble, so placing one is a turn left and a push; a multiple of 23
+// turns seven right, scores the back marble, and turns one left.
+fn high_score(players: Int, last: Int) -> Int {
+    var circle = Deque()
+    circle.push_back(0)
+    var scores = Vec(players, 0)
+    for marble in 1..=last {
+        if marble % 23 == 0 {
+            circle.rotate(7)
+            scores[marble % players] += marble + circle.pop_back()
+            circle.rotate(-1)
+        } else {
+            circle.rotate(-1)
+            circle.push_back(marble)
+        }
+    }
+    scores.max()
+}
+
+out(high_score(9, 25))
+out(high_score(10, 1618))
+out(high_score(13, 7999))
+out(high_score(17, 1104))
+out(high_score(21, 6111))
+out(high_score(30, 5807))
+
+// A whole turn is the identity, and an empty deque turns by nothing.
+var d = Deque()
+for i in 0..4 { d.push_back(i) }
+d.rotate(4)
+out(d)
+d.rotate(-9)
+out(d)
+var empty: Deque[Int] = Deque()
+empty.rotate(3)
+out(empty)

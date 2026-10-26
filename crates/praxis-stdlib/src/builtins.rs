@@ -49,6 +49,8 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(deque_len())
         .entry(deque_get())
         .entry(deque_is_empty())
+        // A rotation in place (ADR-184): one row, the sign is the direction.
+        .entry(deque_rotate())
         .entry(map_insert())
         .entry(map_get())
         .entry(map_contains())
@@ -1389,6 +1391,19 @@ fn deque_push_front() -> MethodEntry {
         purity: Purity::Impure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::DequePushFront),
         doc: "Prepend a value to the front; returns Unit.",
+    }
+}
+
+fn deque_rotate() -> MethodEntry {
+    MethodEntry {
+        receiver: deque_of_t(),
+        name: "rotate",
+        params: vec![TypePattern::Scalar(ScalarType::Int)],
+        result: TypePattern::Unit,
+        purity: Purity::Impure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::DequeRotate),
+        doc: "Move the back element to the front `n` times, or the front to the \
+              back for a negative `n`, modulo the length; returns Unit.",
     }
 }
 
@@ -4381,6 +4396,26 @@ mod tests {
                  hatch is closed by \"Division by zero always faults\", and \
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
             );
+        }
+    }
+
+    /// **ADR-184.** `Deque.rotate` is one mutating row whose sign is the
+    /// direction; it cannot fault and allocates nothing. The direction-named
+    /// pair is not on `Deque` — `Grid`'s `rotate_left`/`rotate_right` answer
+    /// copies, and a mutating pair under the same names would blur that.
+    #[test]
+    fn a_deque_rotates_in_place_through_one_signed_row() {
+        let cat = builtin_catalog();
+        let deque_t = deque_of_t();
+        let rows: Vec<_> = cat.by_receiver_and_name(&deque_t, "rotate").collect();
+        assert_eq!(rows.len(), 1);
+        let row = rows[0];
+        assert_eq!(row.params, vec![TypePattern::Scalar(ScalarType::Int)]);
+        assert_eq!(row.result, TypePattern::Unit);
+        assert_eq!(row.purity, Purity::Impure);
+        assert!(!row.can_fault() && !row.allocates());
+        for absent in ["rotate_left", "rotate_right"] {
+            assert!(cat.by_receiver_and_name(&deque_t, absent).next().is_none());
         }
     }
 

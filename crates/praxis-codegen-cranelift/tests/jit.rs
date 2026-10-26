@@ -1229,6 +1229,61 @@ fn set_algebra_keeps_its_members_across_collections() {
 
 // --- Deque[T] (§6.1) --------------------------------------------------------
 
+/// Push `0..5` onto a deque, apply `rotate(n)`, and answer the deque front to
+/// back as the digits of one number (a leading 9 keeps a leading 0 visible).
+fn rotated_digits(n: &str) -> i64 {
+    let src = format!(
+        "fn main() -> Int {{\n  var d = Deque()\n  for i in 0..5 {{ d.push_back(i) }}\n  \
+         d.rotate({n})\n  d.fold(9, |acc, x| acc * 10 + x)\n}}\n"
+    );
+    int_of_program(&src)
+}
+
+/// **ADR-184.** A positive `n` moves the back element to the front `n` times,
+/// a negative one the front to the back; `n` is taken modulo the length, so a
+/// whole turn and its multiples are the identity, in both directions.
+#[test]
+fn rotate_moves_the_back_to_the_front_for_a_positive_count() {
+    for (n, want) in [
+        ("1", 940_123),
+        ("2", 934_012),
+        ("-1", 912_340),
+        ("-2", 923_401),
+        ("0", 901_234),
+        ("5", 901_234),
+        ("-5", 901_234),
+        ("7", 934_012),
+        ("-7", 923_401),
+        ("9223372036854775807", 934_012),
+        // `Int::MIN` is 2 modulo 5, so it turns as `rotate(2)` does.
+        ("-9223372036854775807 - 1", 934_012),
+    ] {
+        assert_eq!(rotated_digits(n), want, "rotate({n})");
+    }
+}
+
+/// **ADR-184.** Rotating an empty deque is a no-op for every count, and does
+/// not fault: there is nothing to move, so no count can be wrong.
+#[test]
+fn rotating_an_empty_deque_is_a_no_op() {
+    for n in ["0", "1", "-3", "9223372036854775807"] {
+        let src = format!(
+            "fn main() -> Int {{\n  var d: Deque[Int] = Deque()\n  d.rotate({n})\n  d.len()\n}}\n"
+        );
+        assert_eq!(int_of_program(&src), 0, "rotate({n})");
+    }
+}
+
+/// **ADR-184.** `rotate` changes the receiver in place: another name for the
+/// same deque sees the rotation, and indexing follows it.
+#[test]
+fn rotate_changes_the_deque_in_place() {
+    let src = "fn main() -> Int {\n  var d = Deque()\n  d.push_back(\"a\")\n  d.push_back(\"b\")\n  \
+               d.push_back(\"c\")\n  var alias = d\n  d.rotate(1)\n  \
+               if alias[0] == \"c\" && d.pop_back() == \"b\" { 1 } else { 0 }\n}\n";
+    assert_eq!(int_of_program(src), 1);
+}
+
 #[test]
 fn deque_push_back_and_len_end_to_end() {
     // Construct a Deque, push_back three values, read len → 3.

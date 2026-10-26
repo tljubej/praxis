@@ -216,4 +216,4 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-181: *owed* — handover 33 item 30, `Option.unwrap_or`](./181-slug.md)
 - [ADR-182: *owed* — handover 33 item 31, `components` and `topo_sort`](./182-slug.md)
 - [ADR-183: *owed* — handover 33 item 32, `Counter.most_common`](./183-slug.md)
-- [ADR-184: *owed* — handover 33 item 33, `Deque.rotate`](./184-slug.md)
+- [ADR-184: A deque turns in place, and the sign of the count is the direction](./184-a-deque-turns-in-place-and-the-sign-is-the-direction.md)

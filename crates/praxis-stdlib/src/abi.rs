@@ -269,6 +269,9 @@ runtime_symbols! {
     DequePopBack = "praxis_deque_pop_back": (Ctx, Gc) -> Gc, Faults;
     DequePopFront = "praxis_deque_pop_front": (Ctx, Gc) -> Gc, Faults;
     DequePushBack = "praxis_deque_push_back": (Ctx, Gc, Gc) -> GcUnit, AllocatesAndFaults;
+    // ADR-184: a rotation moves elements within the buffer it has, and every
+    // count has an answer.
+    DequeRotate = "praxis_deque_rotate": (Ctx, Gc, Gc) -> GcUnit, Pure;
     DequePushFront = "praxis_deque_push_front": (Ctx, Gc, Gc) -> GcUnit, AllocatesAndFaults;
     DequeSet = "praxis_deque_set": (Ctx, Gc, Gc, Gc) -> GcUnit, Faults;
     // The three updating stores over an *indexed* receiver (ADR-161) share one

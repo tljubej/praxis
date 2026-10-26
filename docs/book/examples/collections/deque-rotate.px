@@ -1,0 +1,15 @@
+// `rotate(n)` turns a deque in place: a positive `n` moves the back element to
+// the front, a negative one the front to the back.
+var ring = Deque()
+for i in 0..5 { ring.push_back(i) }
+
+ring.rotate(2)
+out(ring)
+ring.rotate(-3)
+out(ring)
+
+// A whole turn is the identity, so the count is taken modulo the length.
+ring.rotate(10)
+out(ring)
+ring.rotate(-6)
+out(ring)

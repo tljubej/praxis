@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 22, 23 and 29. The documentation half of the
+19, 22, 23, 29 and 33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1088,8 +1088,20 @@ are no set operations" is replaced by the rows and an example. Gates:
 first; a cycle or an edge leaving the list faults `NoAnswer`).
 **32.** `Counter.most_common(n) -> Vec[(T, Int)]`, descending count, ties by
 the key's order; a negative `n` faults `InvalidSize`.
-**33.** ⚠ yes: `Deque.rotate(n)`; a positive `n` moves the back element to the
-front `n` times, as Python's does, modulo `len()`; an empty deque is a no-op.
+**33. `Deque.rotate` — ⚠ reversed with the user's yes, and fixed**
+([ADR-184](../decisions/184-a-deque-turns-in-place-and-the-sign-is-the-direction.md)).
+`Deque[T].rotate(Int)` mutates: a positive `n` moves the back element to the
+front `n` times, as Python's does, a negative one the front to the back; `n` is
+taken modulo `len()` (any `Int`, `Int::MIN` included), and an empty deque is
+unchanged. One signed row rather than a direction-named pair, because `Grid`'s
+`rotate_left`/`rotate_right` answer copies. collections.md's absence is replaced
+by the row and an example. Gates:
+`jit::rotate_moves_the_back_to_the_front_for_a_positive_count`,
+`rotating_an_empty_deque_is_a_no_op`, `rotate_changes_the_deque_in_place` (all
+three failed first); `runtime::abi::a_rotation_is_that_many_single_moves`;
+`builtins::a_deque_rotates_in_place_through_one_signed_row`. Book:
+`collections/deque-rotate`; corpus: `adr184_deque_rotate` (AoC 2018 day 9, all
+six examples).
 
 ---
 

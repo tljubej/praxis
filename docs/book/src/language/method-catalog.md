@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 172 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 173rd
+Every method in Praxis is a row in one table. There are 173 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 174th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -125,6 +125,7 @@ false
 | `pop_front()` | `T` | yes | yes | no | Remove and return the front element; faults if empty. |
 | `push_back(T)` | `Unit` | yes | yes | yes | Append a value to the back; returns Unit. |
 | `push_front(T)` | `Unit` | yes | yes | yes | Prepend a value to the front; returns Unit. |
+| `rotate(Int)` | `Unit` | yes | no | no | Move the back element to the front `n` times, or the front to the back for a negative `n`, modulo the length; returns Unit. |
 
 ```praxis
 var d = Deque()

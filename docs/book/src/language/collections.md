@@ -641,6 +641,7 @@ scan is linear, and a `Set` built once answers in constant time.
 | `len()` | `Int` |
 | `get(Int)` | `T` — 0-based from the front |
 | `contains(T)` | `Bool` — some element `==` the value |
+| `rotate(Int)` | `Unit` — turn in place; see below |
 | `is_empty()` | `Bool` |
 | `d[i]`, `d[i] = x` | 0-based from the front |
 
@@ -668,6 +669,40 @@ a
 c
 [B]
 ```
+
+`rotate(n)` turns the deque in place, which is what a circle of things is: a
+positive `n` moves the back element to the front `n` times, and a negative one
+moves the front to the back. A whole turn changes nothing, so the count is taken
+modulo the length, and an empty deque turns by nothing whatever the count.
+
+```praxis
+// `rotate(n)` turns a deque in place: a positive `n` moves the back element to
+// the front, a negative one the front to the back.
+var ring = Deque()
+for i in 0..5 { ring.push_back(i) }
+
+ring.rotate(2)
+out(ring)
+ring.rotate(-3)
+out(ring)
+
+// A whole turn is the identity, so the count is taken modulo the length.
+ring.rotate(10)
+out(ring)
+ring.rotate(-6)
+out(ring)
+```
+
+```text
+[3, 4, 0, 1, 2]
+[1, 2, 3, 4, 0]
+[1, 2, 3, 4, 0]
+[2, 3, 4, 0, 1]
+```
+
+The direction is the sign rather than the name. `Grid`'s `rotate_left` and
+`rotate_right` answer rotated *copies*, and a deque pair under the same two
+names that changed the receiver instead would make the names mean two things.
 
 ## `Map`
 
@@ -1338,8 +1373,8 @@ belong here:
 
 Also absent, and a reader coming from Python or Rust will look for them:
 `Vec.insert` / `remove`, in-place `reverse` and `sort`
-(`reversed()` and `sorted()` answer new `Vec`s instead),
-`Deque.rotate`, and a `Range` with a step. Each is a `Y110` naming the receiver
+(`reversed()` and `sorted()` answer new `Vec`s instead), and a `Range` with a
+step. Each is a `Y110` naming the receiver
 and the arity, so the compiler says which method on which type it could not
 find rather than guessing:
 

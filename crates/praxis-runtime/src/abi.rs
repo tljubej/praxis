@@ -176,6 +176,7 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::DequePopBack => praxis_deque_pop_back as *const (),
         RuntimeSymbol::DequePopFront => praxis_deque_pop_front as *const (),
         RuntimeSymbol::DequePushBack => praxis_deque_push_back as *const (),
+        RuntimeSymbol::DequeRotate => praxis_deque_rotate as *const (),
         RuntimeSymbol::DequePushFront => praxis_deque_push_front as *const (),
         RuntimeSymbol::Dbg => praxis_dbg as *const (),
         RuntimeSymbol::Dfs => praxis_dfs as *const (),
@@ -4298,6 +4299,41 @@ pub unsafe extern "C" fn praxis_deque_pop_back(ctx: *mut RuntimeContext, deque: 
                 unsafe { unit_sentinel(ctx) }
             }
         }
+    })
+}
+
+/// How many places to the right a deque of `len` turns for `rotate(n)`
+/// (ADR-184): `n` modulo `len`, never negative, so a negative `n` turns left
+/// by the same number of places a right turn would take to reach it. `None`
+/// for an empty deque, which no count turns.
+fn rotate_right_by(n: i64, len: usize) -> Option<usize> {
+    let len = i64::try_from(len).ok().filter(|&l| l > 0)?;
+    usize::try_from(n.rem_euclid(len)).ok()
+}
+
+/// `d.rotate(n)` (ADR-184): move the back element to the front `n` times, or
+/// the front to the back for a negative `n`, in place. A whole turn is the
+/// identity, so `n` is taken modulo the length; an empty deque is unchanged.
+/// Never faults and never allocates: `VecDeque::rotate_right` moves elements
+/// within the buffer it has.
+///
+/// # Safety
+/// `ctx` must be live and wired; `deque` must be a valid `Deque` `GcRef` and
+/// `n` a valid `Int` `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_deque_rotate(
+    ctx: *mut RuntimeContext,
+    deque: GcRef,
+    n: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_deque_rotate", ctx, {
+        let n = unsafe { int_payload(n) };
+        let scope = unsafe { NativeScope::new(ctx) };
+        let p = unsafe { deque_payload_mut(scope.root(deque)) };
+        if let Some(k) = rotate_right_by(n, p.items.len()) {
+            p.items.rotate_right(k);
+        }
+        unsafe { unit_sentinel(ctx) }
     })
 }
 
@@ -9872,6 +9908,35 @@ mod tests {
             assert_eq!(with_empty, want, "{op:?} with the empty set");
         }
         unsafe { drop_ctx(ctx) };
+    }
+
+    /// **ADR-184.** `rotate_right_by` agrees with moving one element at a
+    /// time — back to front for each positive step, front to back for each
+    /// negative one — for every length up to 7 and every count in `-20..=20`,
+    /// and turns an empty deque by nothing at all.
+    #[test]
+    fn a_rotation_is_that_many_single_moves() {
+        for len in 1..=7_usize {
+            for n in -20_i64..=20 {
+                let mut by_steps: std::collections::VecDeque<usize> = (0..len).collect();
+                for _ in 0..n.unsigned_abs() {
+                    if n > 0 {
+                        let back = by_steps.pop_back().unwrap();
+                        by_steps.push_front(back);
+                    } else {
+                        let front = by_steps.pop_front().unwrap();
+                        by_steps.push_back(front);
+                    }
+                }
+                let mut at_once: std::collections::VecDeque<usize> = (0..len).collect();
+                at_once.rotate_right(rotate_right_by(n, len).expect("non-empty"));
+                assert_eq!(at_once, by_steps, "len {len}, rotate({n})");
+            }
+        }
+        for n in [0, 1, -1, i64::MAX, i64::MIN] {
+            assert_eq!(rotate_right_by(n, 0), None, "rotate({n}) on empty");
+            assert!(rotate_right_by(n, 3).is_some_and(|k| k < 3));
+        }
     }
 
     #[test]
