@@ -10,10 +10,32 @@ use praxis_hir::{analyze_root, lower, mono::monomorphize};
 use praxis_mir::{annotate, lower_module};
 use praxis_parser::parse;
 use praxis_runtime::{GcRef, RootSet, Runtime, RuntimeContext};
-use praxis_source::SourceMap;
+use praxis_source::{Diagnostic, SourceMap, render_one};
+
+/// Panic, naming every error, if `diagnostics` holds one.
+///
+/// `Diagnostic::is_error` is the gate, as it is in `praxis run`: a warning
+/// (`N011`, `P003`) is legitimate in a test program, and an error means the
+/// program is not the one the test thinks it is running.
+fn refuse_errors(map: &SourceMap, stage: &str, diagnostics: &[Diagnostic]) {
+    let errors: Vec<String> = diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| render_one(map, d))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "the test program has {stage} errors:\n{}",
+        errors.join("\n")
+    );
+}
 
 /// The full pipeline for one source string: compile every `fn` and return the
 /// `Jit` (owning the code) plus the name→FuncId map.
+///
+/// A program with an error at any stage is refused before it is lowered
+/// further, exactly as `praxis run` refuses it — so a test fails naming the
+/// error rather than reporting what the lowered remains of the program compute.
 fn compile(
     src: &str,
 ) -> (
@@ -23,7 +45,9 @@ fn compile(
     let map = SourceMap::new();
     let file = map.intern("jit_test.px", src);
     let parsed = parse(file, src);
+    refuse_errors(&map, "parse", &parsed.diagnostics);
     let mut analysis = analyze_root(file, &parsed.tree);
+    refuse_errors(&map, "name or type", &analysis.diagnostics);
     let root = praxis_ast::SourceFile::cast(parsed.tree.clone()).unwrap();
     let module = lower(file, &root, &mut analysis);
     assert!(
@@ -45,6 +69,63 @@ fn compile(
         .compile(&funcs, &mut analysis.db)
         .expect("JIT compilation");
     (jit, ids)
+}
+
+/// The message a panic carried, whichever of the two payload types it has.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
+        .unwrap_or_default()
+}
+
+/// [`compile`] refuses a program the compiler rejects, and names the error.
+///
+/// A program with a name or type error used to be lowered and run anyway, and a
+/// test then reported whatever the remains of it computed — so a test could fail
+/// with an unrelated wrong number instead of the error, or pass on a program
+/// `praxis check` refuses. Handover 33 met the first: a test that declared
+/// `fn sign` collided with the prelude's `sign` (`N004`) and failed with a wrong
+/// answer. Each program here is refused at the stage that finds its error.
+#[test]
+fn the_harness_refuses_a_program_with_an_error_and_names_it() {
+    for (src, code) in [
+        ("fn main() -> Int { nope }\n", "N001"),
+        (
+            "fn sign(n: Int) -> Int { n * 3 }\nfn main() -> Int { sign(5) }\n",
+            "N004",
+        ),
+        ("fn main() -> Int { \"seven\" }\n", "Y001"),
+        ("fn main() -> Int {\n  var x = 1 +\n}\n", "P001"),
+    ] {
+        let refused = std::panic::catch_unwind(|| {
+            let _ = compile(src);
+        })
+        .expect_err(&format!("`compile` ran a program with a {code}:\n{src}"));
+        let message = panic_message(refused.as_ref());
+        assert!(
+            message.contains(&format!("error[{code}]")),
+            "the refusal names {code}:\n{message}"
+        );
+    }
+}
+
+/// [`compile`] refuses only errors: a warning is legitimate in a test program,
+/// as it is in any program `praxis run` runs.
+#[test]
+fn the_harness_runs_a_program_whose_diagnostics_are_only_warnings() {
+    // `N011`: `unused` is never read.
+    assert_eq!(
+        int_of_program("fn main() -> Int {\n  var unused = 1\n  2\n}\n"),
+        2
+    );
+    // `P003`: an operator leads the line after a block, so the two lines are
+    // one expression — legal, and warned about (ADR-165).
+    assert_eq!(
+        int_of_program("fn main() -> Int {\n  if true { 1 } else { 2 }\n  - 3\n}\n"),
+        -2
+    );
 }
 
 /// Every `praxis_*` symbol the MIR builder emits must be in the runtime symbol
@@ -2794,7 +2875,8 @@ fn an_immediately_invoked_closure_mutates_the_var_it_captured() {
 
 #[test]
 fn loop_break_exits() {
-    let src = "fn main() -> Int {\n  var i = 0\n  loop { if i >= 5 { break } i = i + 1 }\n  i\n}\n";
+    let src =
+        "fn main() -> Int {\n  var i = 0\n  loop { if i >= 5 { break }; i = i + 1 }\n  i\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 5);
@@ -2806,13 +2888,13 @@ fn loop_break_exits() {
 fn expression_loop_returns_the_value_its_break_carried() {
     // The loop is the function's tail: nothing else can supply the answer.
     let src =
-        "fn main() -> Int {\n  var i = 0\n  loop { i = i + 1 if i == 5 { break i * 2 } }\n}\n";
+        "fn main() -> Int {\n  var i = 0\n  loop { i = i + 1; if i == 5 { break i * 2 } }\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 10);
 
     // …and the value flows onward like any other: bound, then used.
-    let src = "fn main() -> Int {\n  var i = 0\n  var found = loop { i = i + 1 if i * i > 30 { break i } }\n  found + 100\n}\n";
+    let src = "fn main() -> Int {\n  var i = 0\n  var found = loop { i = i + 1; if i * i > 30 { break i } }\n  found + 100\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 106, "6 * 6 = 36 is the first over 30");
@@ -2857,7 +2939,7 @@ fn every_break_writes_the_loop_result() {
 
 #[test]
 fn while_break_exits_early() {
-    let src = "fn main() -> Int {\n  var i = 0\n  while i < 100 { if i == 7 { break } i = i + 1 }\n  i\n}\n";
+    let src = "fn main() -> Int {\n  var i = 0\n  while i < 100 { if i == 7 { break }; i = i + 1 }\n  i\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 7);
@@ -2866,7 +2948,7 @@ fn while_break_exits_early() {
 #[test]
 fn continue_skips_rest_of_body() {
     // Sum 1..10 but skip even numbers (continue): 1+3+5+7+9 = 25.
-    let src = "fn main() -> Int {\n  var i = 0\n  var sum = 0\n  while i < 10 { i = i + 1 if i - i / 2 * 2 == 0 { continue } sum = sum + i }\n  sum\n}\n";
+    let src = "fn main() -> Int {\n  var i = 0\n  var sum = 0\n  while i < 10 { i = i + 1; if i - i / 2 * 2 == 0 { continue }; sum = sum + i }\n  sum\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 25);
@@ -2876,7 +2958,7 @@ fn continue_skips_rest_of_body() {
 /// block, not the loop header, or the loop never terminates.
 #[test]
 fn continue_in_a_for_loop_still_advances_the_index() {
-    let src = "fn main() -> Int {\n  var v = Vec()\n  v.push(1)\n  v.push(2)\n  v.push(3)\n  var seen = 0\n  for x in v { if x == 2 { continue } seen = seen + x }\n  seen\n}\n";
+    let src = "fn main() -> Int {\n  var v = Vec()\n  v.push(1)\n  v.push(2)\n  v.push(3)\n  var seen = 0\n  for x in v { if x == 2 { continue }; seen = seen + x }\n  seen\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 4, "1 + 3, with 2 skipped");
@@ -2884,7 +2966,7 @@ fn continue_in_a_for_loop_still_advances_the_index() {
 
 #[test]
 fn return_exits_function_early() {
-    let src = "fn first(v: Vec[Int]) -> Int { for x in v { return x } 0 }\n  fn main() -> Int {\n  var v = Vec()\n  v.push(42)\n  v.push(99)\n  first(v)\n}\n";
+    let src = "fn first(v: Vec[Int]) -> Int { for x in v { return x }; 0 }\n  fn main() -> Int {\n  var v = Vec()\n  v.push(42)\n  v.push(99)\n  first(v)\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 42);
@@ -2893,7 +2975,7 @@ fn return_exits_function_early() {
 #[test]
 fn nested_loops_with_break() {
     // Inner break exits only the inner loop; outer continues.
-    let src = "fn main() -> Int {\n  var count = 0\n  var i = 0\n  while i < 3 {\n    var j = 0\n    loop { if j >= 2 { break } count = count + 1 j = j + 1 }\n    i = i + 1\n  }\n  count\n}\n";
+    let src = "fn main() -> Int {\n  var count = 0\n  var i = 0\n  while i < 3 {\n    var j = 0\n    loop { if j >= 2 { break }; count = count + 1; j = j + 1 }\n    i = i + 1\n  }\n  count\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 6); // 3 outer × 2 inner
@@ -3708,7 +3790,7 @@ fn text_is_empty_works() {
 
 #[test]
 fn text_get_out_of_bounds_faults() {
-    let src = "fn main() -> Int {\n  var s = \"ab\"\n  s.get(5)\n}\n";
+    let src = "fn main() -> Char {\n  var s = \"ab\"\n  s.get(5)\n}\n";
     let (rt, _result) = run_main(src);
     assert!(rt.has_pending_fault());
     assert_eq!(rt.fault(), praxis_runtime::FaultKind::IndexOutOfBounds);
@@ -3764,9 +3846,12 @@ fn let_vec_mutation_visible_after_gc() {
 fn char_type_annotation_is_accepted() {
     // `Char` must type-check. This compiles through the whole pipeline
     // (resolve → infer → lower → MIR → JIT) without error.
-    let src = "fn main() -> Char {\n  out(0)\n}\n";
+    let src = "fn main() -> Char {\n  var c: Char = 'p'\n  c\n}\n";
     let (_jit, ids) = compile(src);
     assert!(ids.contains_key("main"), "Char return type compiles");
+    let (rt, result) = run_main(src);
+    assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
+    assert_eq!(result.as_char(), 'p');
 }
 
 #[test]
@@ -4727,7 +4812,7 @@ fn closure_returned_and_called() {
     // A fn returns a closure; main calls it. Exercises capture across a fn
     // boundary (the closure outlives `make`'s frame — the env is GC'd).
     let (rt, result) = run_main(
-        "fn make(o: Int) -> Int { |x| x + o }\nfn main() -> Int { var f = make(10); f(5) }",
+        "fn make(o: Int) -> (Int) -> Int { |x| x + o }\nfn main() -> Int { var f = make(10); f(5) }",
     );
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 15);
@@ -5525,7 +5610,8 @@ fn adv_fused_fold_closure_fault_propagates() {
 #[test]
 fn adv_fused_find_predicate_fault_propagates() {
     // A find predicate faults. Verifies short-circuit sink fault propagation.
-    let src = "fn main() -> Int {\n  var v = Vec()\n  v.push(0)\n  v.find(|x| 10 / x == 1)\n}\n";
+    let src =
+        "fn main() -> Option[Int] {\n  var v = Vec()\n  v.push(0)\n  v.find(|x| 10 / x == 1)\n}\n";
     let (rt, _result) = run_main(src);
     assert!(rt.has_pending_fault(), "div-by-zero in find should fault");
     assert_eq!(rt.fault(), praxis_runtime::FaultKind::DivByZero);
@@ -5566,7 +5652,7 @@ fn adv_recursive_function_with_captured_var() {
     // A closure that captures a `var` and recurses (via a named fn, since
     // recursive closures aren't specially handled). The VarCell must survive
     // the recursion's GC pressure.
-    let src = "fn count(n: Int, dec) -> Int {\n  if n == 0 { dec(0) } else { dec(1); count(n - 1, dec) }\n}\nfn main() -> Int {\n  var total = 0\n  var add = |x| { total += x }\n  count(100, add)\n  total\n}\n";
+    let src = "fn count(n: Int, dec) -> Int {\n  if n == 0 { dec(0); 0 } else { dec(1); count(n - 1, dec) }\n}\nfn main() -> Int {\n  var total = 0\n  var add = |x| { total += x }\n  count(100, add)\n  total\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     // add called with 1 a hundred times → total = 100
@@ -10264,10 +10350,11 @@ fn a_for_over_a_text_yields_its_characters() {
 
     // A `Text` reached through a parameter is one more iterable the single
     // quantified body serves (ADR-062): `each` is cloned per iterable kind, and
-    // this clone's symbols are `praxis_text_*`.
+    // this clone's symbols are `praxis_text_*`. The parameter is generic in the
+    // iterable and not its element, so the `Vec` holds `Char`s as the `Text` does.
     let (rt, result) = run_main(
-        "fn count(r) { var n = 0\n for x in r { n = n + 1 }\n n }\n\
-         fn main() -> Int {\n  var v = Vec()\n  v.push(1)\n  \
+        "fn count(r) { var n = 0\n for _x in r { n = n + 1 }\n n }\n\
+         fn main() -> Int {\n  var v = Vec()\n  v.push('a')\n  \
          count(\"abc\") * 10 + count(v)\n}\n",
     );
     assert!(!rt.has_pending_fault(), "faulted: {:?}", rt.fault());

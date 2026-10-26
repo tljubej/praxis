@@ -522,6 +522,18 @@ mod tests {
 
     use crate::{analyze_root, lower};
 
+    /// Panic if the program's parse or analysis found an error: monomorphizing
+    /// the remains of a program the compiler rejects tests nothing. Warnings
+    /// are legitimate in a test program.
+    fn refuse_errors(parse: &[praxis_source::Diagnostic], analysis: &[praxis_source::Diagnostic]) {
+        let errors: Vec<_> = parse
+            .iter()
+            .chain(analysis)
+            .filter(|d| d.is_error())
+            .collect();
+        assert!(errors.is_empty(), "the test program has errors: {errors:?}");
+    }
+
     /// Run the full front-end + mono on `src`, returning the monomorphized
     /// module's item names (in order).
     fn mono_names(src: &str) -> Vec<String> {
@@ -529,6 +541,7 @@ mod tests {
         let id = map.intern("mono_test.px", src);
         let parsed = parse(id, src);
         let mut analysis = analyze_root(id, &parsed.tree);
+        refuse_errors(&parsed.diagnostics, &analysis.diagnostics);
         let root = praxis_ast::SourceFile::cast(parsed.tree.clone()).unwrap();
         let module = lower(id, &root, &mut analysis);
         assert!(
@@ -588,6 +601,7 @@ mod tests {
         let id = map.intern("mono_type_test.px", src);
         let parsed = parse(id, src);
         let mut analysis = analyze_root(id, &parsed.tree);
+        refuse_errors(&parsed.diagnostics, &analysis.diagnostics);
         let root = praxis_ast::SourceFile::cast(parsed.tree.clone()).unwrap();
         let module = lower(id, &root, &mut analysis);
         let mono = monomorphize(module, &analysis.names, &mut analysis.db);
@@ -643,6 +657,7 @@ mod tests {
         let file = map.intern("mono_two_concrete.px", src);
         let parsed = parse(file, src);
         let mut analysis = analyze_root(file, &parsed.tree);
+        refuse_errors(&parsed.diagnostics, &analysis.diagnostics);
         let root = praxis_ast::SourceFile::cast(parsed.tree.clone()).unwrap();
         let module = lower(file, &root, &mut analysis);
         let mono = monomorphize(module, &analysis.names, &mut analysis.db);

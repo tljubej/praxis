@@ -15,6 +15,24 @@ use praxis_runtime::{
 };
 use praxis_source::SourceMap;
 
+/// Panic, naming every error, if `src`'s parse or analysis found one — so a
+/// helper that inspects the lowering of a program the compiler rejects fails
+/// on the rejection rather than on whatever the remains of it lower to.
+/// Warnings are legitimate in a test program, as in any program `praxis run`
+/// runs.
+fn refuse_errors(map: &SourceMap, diagnostics: &[praxis_source::Diagnostic]) {
+    let errors: Vec<String> = diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| praxis_source::render_one(map, d))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "the test program has errors:\n{}",
+        errors.join("\n")
+    );
+}
+
 fn compile(
     src: &str,
 ) -> (
@@ -1715,7 +1733,9 @@ fn runtime_symbols_emitted_for(src: &str) -> std::collections::BTreeSet<&'static
     let map = SourceMap::new();
     let file = map.intern("adversarial_audit.px", src);
     let parsed = parse(file, src);
+    refuse_errors(&map, &parsed.diagnostics);
     let mut analysis = analyze_root(file, &parsed.tree);
+    refuse_errors(&map, &analysis.diagnostics);
     let root = praxis_ast::SourceFile::cast(parsed.tree.clone()).expect("source root");
     let module = lower(file, &root, &mut analysis);
     let module = monomorphize(module, &analysis.names, &mut analysis.db);
@@ -1796,7 +1816,9 @@ fn comparison_shapes_for(src: &str) -> std::collections::BTreeSet<String> {
     let map = SourceMap::new();
     let file = map.intern("adversarial_audit.px", src);
     let parsed = parse(file, src);
+    refuse_errors(&map, &parsed.diagnostics);
     let mut analysis = analyze_root(file, &parsed.tree);
+    refuse_errors(&map, &analysis.diagnostics);
     let root = praxis_ast::SourceFile::cast(parsed.tree.clone()).expect("source root");
     let module = lower(file, &root, &mut analysis);
     let module = monomorphize(module, &analysis.names, &mut analysis.db);

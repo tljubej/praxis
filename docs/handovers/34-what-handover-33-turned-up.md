@@ -1,10 +1,10 @@
 # What closing handover 33 turned up: two silent wrong answers, two noisy diagnostics, and three things in the tooling
 
 **Date:** 2026-10-26
-**Status:** **open — item 1 is fixed**, with a **Fixed** line below it. The
-user has decided both **Ask first** items: item 2 is refused (a local binding
-that reuses a prelude name is `N004`), and item 4 is a record type writable in
-an annotation. Items 2 to 7 are still to do.
+**Status:** **open — items 1 and 3 are fixed**, each with a **Fixed** line below
+it. The user has decided both **Ask first** items: item 2 is refused (a local
+binding that reuses a prelude name is `N004`), and item 4 is a record type
+writable in an annotation. Items 2 and 4 to 7 are still to do.
 **Build:** every reproduction below was run against `target/debug/praxis` built
 from `6638ec8`, the commit that closed
 [handover 33](./33-what-the-docs-pass-left.md). Run them against the current
@@ -184,6 +184,32 @@ the whole `jit` suite and fix any test that was silently compiling an erroneous
 program: each one is a test that was not testing what it said. The gate is a
 `#[should_panic]` (or `catch_unwind`) test showing that `compile` refuses a
 program with an `N001`.
+
+**Fixed**, as proposed. `compile` passes the parse diagnostics and then the
+analysis diagnostics to a new `refuse_errors`, which panics with every
+`Diagnostic::is_error` one rendered by `render_one` — `error[N004]: …` with its
+snippet — and lets warnings through, as `praxis run` does. Thirteen `jit` tests
+had been compiling a program the compiler rejects. Seven were missing a
+statement separator on a one-line body (`loop { if i >= 5 { break } i = i + 1 }`
+is `P002`, and the parser's recovery happened to keep the meaning);
+`char_type_annotation_is_accepted` declared `-> Char` over a body that answers
+`Unit`, and now answers a `Char` and runs; `closure_returned_and_called`
+declared `-> Int` for a function that answers a closure, now `-> (Int) -> Int`;
+`text_get_out_of_bounds_faults` and `adv_fused_find_predicate_fault_propagates`
+declared `-> Int` for a `Char` and an `Option[Int]`;
+`adv_recursive_function_with_captured_var` answered a closure's `Unit` where an
+`Int` was declared; and `a_for_over_a_text_yields_its_characters` counted a
+`Text` and a `Vec[Int]` with one unannotated parameter, which ADR-062 makes
+monomorphic in its element (`Y001`) — the `Vec` now holds `Char`s, which is the
+Text-clone-and-Vec-clone case the test describes. Every one still asserts the
+answer it did. The same hole was in two `adversarial_audit.rs` helpers
+(`runtime_symbols_emitted_for`, `comparison_shapes_for`) and three `mono.rs` test
+helpers; they refuse errors the same way, and nothing they ran had one. Gates:
+`jit::the_harness_refuses_a_program_with_an_error_and_names_it` (`N001`,
+handover 33's `fn sign` `N004`, a `Y001` and a `P001`, each required in the
+panic message) failed before the change — `compile` ran the `N001` program —
+and `the_harness_runs_a_program_whose_diagnostics_are_only_warnings` (`N011`,
+`P003`) pins that warnings still run.
 
 ## 4. A record type in a parameter annotation is a cascade — **Ask first**
 
