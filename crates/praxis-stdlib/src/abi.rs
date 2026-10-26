@@ -434,6 +434,8 @@ runtime_symbols! {
     Panic = "praxis_panic": (Ctx, Gc) -> GcUnit, Faults;
     RaiseDivByZeroIf = "praxis_raise_div_by_zero_if": (Ctx, RawI64) -> Void, Faults;
     RaiseEmptyCollection = "praxis_raise_empty_collection": (Ctx) -> GcUnit, Faults;
+    // ADR-179: the fused `step_by` stage's refusal of a step of zero or less.
+    RaiseInvalidSize = "praxis_raise_invalid_size": (Ctx) -> GcUnit, Faults;
     RaiseIntOverflowIf = "praxis_raise_int_overflow_if": (Ctx, RawI64) -> Void, Faults;
     RaiseStackOverflow = "praxis_raise_stack_overflow": (Ctx) -> Void, Faults;
     RecordField = "praxis_record_field": (Ctx, Gc, RawU32) -> Gc, Pure;
@@ -693,6 +695,17 @@ mod tests {
                 sym.name()
             );
         }
+    }
+
+    /// **ADR-179.** The step refusal is a raise like the empty-collection one:
+    /// it faults, allocates nothing, and answers the Unit sentinel.
+    #[test]
+    fn the_step_refusal_is_a_raise_like_the_empty_collection_one() {
+        let raise = RuntimeSymbol::RaiseInvalidSize.sig();
+        let empty = RuntimeSymbol::RaiseEmptyCollection.sig();
+        assert_eq!(raise.effect, Effect::Faults);
+        assert_eq!(raise.params, empty.params);
+        assert_eq!(raise.ret, empty.ret);
     }
 
     /// **ADR-143.** All three `to_text` wrappers allocate and none of them

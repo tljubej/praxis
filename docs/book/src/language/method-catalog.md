@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 178 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 179th
+Every method in Praxis is a row in one table. There are 179 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 180th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -72,8 +72,8 @@ row, which is why `len()` says yes on every collection: the count comes back as
 a freshly boxed `Int`.
 
 Neither flag is restated per method — both are read off the wrapper the row
-lowers to, so a row cannot disagree with the code it calls. Thirty-three of the
-forty-one pipeline rows have no wrapper to read: the compiler fuses them into
+lowers to, so a row cannot disagree with the code it calls. Thirty-four of the
+forty-two pipeline rows have no wrapper to read: the compiler fuses them into
 the loop, so their tables below carry no **Allocates** column and their
 **Faults** column is what the fused code does rather than a manifest row.
 
@@ -514,7 +514,7 @@ else.
 
 ## The pipeline
 
-Forty-one rows — forty names, because `count` has two arities — sit on
+Forty-two rows — forty-one names, because `count` has two arities — sit on
 one generic receiver that stands for **ten different receivers**: `Vec`,
 `Deque`, `Set`, `MinHeap`, `MaxHeap`, `Range`, `BitSet`, `Map`, `Counter` and
 `Text`. That is the `for` loop's list minus `Grid`, and what a receiver yields
@@ -595,6 +595,7 @@ can change after it is stored`.
 | `skip(Int)` | `Vec[T]` | — | no | Drop the first n elements. |
 | `sorted()` | `Vec[T]` | items orderable | yes | A new Vec holding these elements in ascending order. |
 | `sorted_by_key((T) -> K)` | `Vec[T]` | the extracted key is orderable | yes | A new Vec ordered by the key the closure extracts. |
+| `step_by(Int)` | `Vec[T]` | — | yes | Keep the elements at positions 0, n, 2n, …; faults if n is not positive. |
 | `take(Int)` | `Vec[T]` | — | no | Keep at most the first n elements. |
 | `take_while((T) -> Bool)` | `Vec[T]` | — | no | Keep elements until the predicate is false. |
 | `unique()` | `Vec[T]` | items usable as keys | no | A new Vec with duplicate elements removed, keeping first occurrences. |
@@ -616,6 +617,10 @@ Requires column is empty where its neighbours' are not. `chunks` and `windows`
 read none either, and fault for one reason of their own: a size of zero or less
 has no answer. They are the two rows whose result nests a collection inside a
 collection, and [Pipelines](pipelines.md) shows the groups they build.
+
+`step_by` is the one *fused* stage that faults, and for `chunks`' reason: a step
+of zero or less has no answer. The fused code checks it once, before the loop
+walks anything, so an empty source refuses it too.
 
 `join` is in the sinks table below rather than here, because it answers a
 `Text` rather than a sequence.

@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 21, 22, 23, 24, 29, 30, 32 and 33. The documentation half of the
+19, 21, 22, 23, 24, 28, 29, 30, 32 and 33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1095,7 +1095,21 @@ corpus: `adr175_by_key` (AoC 2022 day 1).
 range as in an expression.
 **27.** Both: `pairs() -> Vec[(T, T)]` and `combinations(k) -> Vec[Vec[T]]`,
 barriers; a negative `k` faults `InvalidSize`.
-**28.** `step_by(n)`, a fused stage; `n <= 0` faults `InvalidSize`.
+**28. `step_by` — fixed**
+([ADR-179](../decisions/179-a-stride-is-a-fused-stage.md)). `step_by(n)` on
+every iterable keeps positions 0, n, 2n, … of what reaches it, as a fused stage
+with its own counter (so it strides through a `filter`'s survivors and a
+`flat_map`'s flattened stream); a step of zero or less faults `InvalidSize`,
+checked once before the loop by a new `praxis_raise_invalid_size`, so an empty
+source refuses it too. A `Range` has no step of its own. collections.md's "There
+is no step or stride form" and "a `Range` with a step" absence are rewritten.
+Gates: `jit::step_by_keeps_every_nth_element_from_the_first`,
+`step_by_counts_the_sequence_that_reaches_it`,
+`a_step_of_zero_or_less_is_an_invalid_size_before_anything_runs` (all three
+failed first); `mir::step_by_is_fused_and_its_guard_is_outside_the_loop`;
+`abi::the_step_refusal_is_a_raise_like_the_empty_collection_one`. Book:
+`collections/range-step`, `step-by-zero`; corpus: `adr179_step_by` (AoC 2020
+day 3).
 **29. Set algebra — ⚠ reversed with the user's yes, and fixed**
 ([ADR-180](../decisions/180-set-algebra-answers-a-new-set.md)).
 `Set[T].union`, `intersection` and `difference`, each taking a `Set[T]` and

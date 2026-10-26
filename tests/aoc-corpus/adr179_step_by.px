@@ -1,0 +1,20 @@
+// ADR-179: `step_by(n)` — every n-th element of whatever reaches it.
+//
+// AoC 2020 day 3 on the puzzle's example: count the trees on five slopes. A
+// slope that goes down two rows per step walks every other row, which is
+// `step_by(2)` on the rows.
+var rows = read lines(word)
+
+fn trees(rows: Vec[Text], right: Int, down: Int) -> Int {
+    rows.step_by(down)
+        .enumerate()
+        .count(|p| p.1[(p.0 * right).rem_euclid(p.1.len())] == '#')
+}
+
+var counts = [(1, 1), (3, 1), (5, 1), (7, 1), (1, 2)].map(|s| trees(rows, s.0, s.1))
+out(counts)
+out(counts.product())
+
+// The stride counts what reaches it, and a range has no step of its own.
+out((1..=20).filter(|n| n % 2 == 1).step_by(3))
+out((0..10).reversed().step_by(4))

@@ -306,6 +306,7 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::Panic => praxis_panic as *const (),
         RuntimeSymbol::RaiseDivByZeroIf => praxis_raise_div_by_zero_if as *const (),
         RuntimeSymbol::RaiseEmptyCollection => praxis_raise_empty_collection as *const (),
+        RuntimeSymbol::RaiseInvalidSize => praxis_raise_invalid_size as *const (),
         RuntimeSymbol::RaiseIntOverflowIf => praxis_raise_int_overflow_if as *const (),
         RuntimeSymbol::RaiseStackOverflow => praxis_raise_stack_overflow as *const (),
         RuntimeSymbol::RecordField => praxis_record_field as *const (),
@@ -2402,6 +2403,20 @@ pub unsafe extern "C" fn praxis_raise_stack_overflow(ctx: *mut RuntimeContext) {
 pub unsafe extern "C" fn praxis_raise_empty_collection(ctx: *mut RuntimeContext) -> GcRef {
     abi_guard!("praxis_raise_empty_collection", ctx, {
         unsafe { set_fault(ctx, RaisedFault::EMPTY_COLLECTION) };
+        unsafe { unit_sentinel(ctx) }
+    })
+}
+
+/// Raise [`FaultKind::InvalidSize`] on `ctx` and answer the Unit sentinel —
+/// the fused `step_by` stage's refusal of a step of zero or less, emitted on
+/// the branch that found one before the loop runs (ADR-179).
+///
+/// # Safety
+/// `ctx` must be live and wired.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_raise_invalid_size(ctx: *mut RuntimeContext) -> GcRef {
+    abi_guard!("praxis_raise_invalid_size", ctx, {
+        unsafe { set_fault(ctx, RaisedFault::INVALID_SIZE) };
         unsafe { unit_sentinel(ctx) }
     })
 }

@@ -2929,6 +2929,10 @@ enum Stage {
     Take(Box<TypedExpr>),
     /// Drop the first `n` elements. `n` is any `Int` expression.
     Skip(Box<TypedExpr>),
+    /// Keep the elements at positions `0, n, 2n, …` of the sequence that
+    /// reaches the stage (ADR-179). `n` is any `Int` expression; one of zero or
+    /// less is refused before the loop runs.
+    StepBy(Box<TypedExpr>),
     /// Stop at the first element that fails the predicate.
     TakeWhile(Box<TypedExpr>),
     /// Replace the element with `(index, element)` tuples. `pair_ty` is the pair
@@ -3066,6 +3070,7 @@ fn classify_link(
         }),
         ("take", [n]) => Link::Stage(Stage::Take(Box::new(n.clone()))),
         ("skip", [n]) => Link::Stage(Stage::Skip(Box::new(n.clone()))),
+        ("step_by", [n]) => Link::Stage(Stage::StepBy(Box::new(n.clone()))),
         _ => return None,
     })
 }
@@ -3398,6 +3403,11 @@ enum Step {
         bound: LocalId,
         count: LocalId,
     },
+    /// `step` is a `Gc` Int already checked positive before the loop.
+    Stride {
+        step: LocalId,
+        count: LocalId,
+    },
     TakeWhile(LocalId),
     Enumerate {
         count: LocalId,
@@ -3493,6 +3503,14 @@ fn lower_chain(b: &mut Builder<'_>, chain: &Chain) -> Plan {
                     bound: lower_expr_gc(b, n),
                     count: alloc_zeroed_counter(b),
                 },
+                Stage::StepBy(n) => {
+                    let step = lower_expr_gc(b, n);
+                    emit_positive_step_guard(b, step);
+                    Step::Stride {
+                        step,
+                        count: alloc_zeroed_counter(b),
+                    }
+                }
                 Stage::Enumerate { pair_ty } => Step::Enumerate {
                     count: alloc_zeroed_counter(b),
                     pair_ty: *pair_ty,
@@ -3646,6 +3664,39 @@ fn emit_step(
             b.cur = keep_blk;
             item
         }
+        Step::Stride { step, count } => {
+            // Keep the element iff its position in the sequence that reached the
+            // stage is a multiple of the step. The step was checked positive
+            // before the loop, so the remainder cannot divide by zero; it is
+            // still `Checked`, which costs a test that never fires.
+            let seen = take_position(b, *count);
+            let step_scalar = lower_extract_int(b, *step);
+            let rem = b.alloc_scalar(ScalarKind::Int);
+            b.push(Inst::IntBinOp {
+                dst: rem,
+                op: IntBinOp::Rem,
+                lhs: seen,
+                rhs: step_scalar,
+                overflow: Overflow::Checked,
+            });
+            b.check_fault();
+            let zero = b.alloc_scalar(ScalarKind::Int);
+            b.push(Inst::ConstInt {
+                dst: zero,
+                value: 0,
+            });
+            let on_step = b.alloc_scalar(ScalarKind::Bool);
+            b.push(Inst::IntCmp {
+                dst: on_step,
+                op: CmpOp::Eq,
+                lhs: rem,
+                rhs: zero,
+            });
+            let keep_blk = b.func.new_block();
+            b.branch(on_step, keep_blk, continue_target);
+            b.cur = keep_blk;
+            item
+        }
         Step::Enumerate { count, pair_ty } => {
             // Replace item with (n, item), where n is this element's position in
             // the sequence that reached `enumerate` — dense, so a `filter` in
@@ -3771,6 +3822,36 @@ fn take_position(b: &mut Builder<'_>, count: LocalId) -> LocalId {
     let seen = lower_extract_int(b, count);
     emit_increment(b, count);
     seen
+}
+
+/// Refuse a `step_by` step of zero or less with `InvalidSize`, before the loop
+/// runs (ADR-179) — so an empty source refuses it too, as `chunks` does.
+///
+/// The raise is followed by the call's own fault check, so control leaves
+/// through the function's fault epilogue; the jump back is the block's
+/// terminator, as in [`emit_empty_collection_guard`].
+fn emit_positive_step_guard(b: &mut Builder<'_>, step: LocalId) {
+    let step_scalar = lower_extract_int(b, step);
+    let zero = b.alloc_scalar(ScalarKind::Int);
+    b.push(Inst::ConstInt {
+        dst: zero,
+        value: 0,
+    });
+    let refused = b.alloc_scalar(ScalarKind::Bool);
+    b.push(Inst::IntCmp {
+        dst: refused,
+        op: CmpOp::Le,
+        lhs: step_scalar,
+        rhs: zero,
+    });
+    let raise = b.func.new_block();
+    let ok = b.func.new_block();
+    b.branch(refused, raise, ok);
+    b.cur = raise;
+    let sentinel = b.alloc_gc(MirType::Known(b.unit_ty), None, LocalDebugKind::Temp, None);
+    b.call_runtime(sentinel, RuntimeSymbol::RaiseInvalidSize, Vec::new());
+    b.jump(ok);
+    b.cur = ok;
 }
 
 /// Emit `position <op> bound` as a Bool scalar and return it. Used by
@@ -7770,6 +7851,43 @@ out(a)"
     /// they take an argument, so the row that would get this wrong is one where
     /// the receiver is materialized *after* the size is lowered. Both are one
     /// wrapper call over one materialization, whatever the receiver.
+    /// **ADR-179.** `step_by` is a fused stage — no wrapper, no materialized
+    /// `Vec` in front of it — and its refusal of a step of zero or less is
+    /// emitted **once, outside the loop**: the raise sits in a block no loop
+    /// region contains, so it runs before anything is walked and not once per
+    /// element.
+    #[test]
+    fn step_by_is_fused_and_its_guard_is_outside_the_loop() {
+        let lowered = lower_src_to_mir(
+            "fn main() -> Unit {\n  var n = 3\n  out((0..10).filter(|x| x > 1).step_by(n))\n}",
+        );
+        let main = lowered.function("main");
+        assert_eq!(runtime_calls(main, RuntimeSymbol::RaiseInvalidSize), 1);
+        assert_eq!(runtime_calls(main, RuntimeSymbol::VecChunks), 0);
+        let raise_block = main
+            .blocks
+            .iter()
+            .find(|blk| {
+                blk.insts.iter().any(|i| {
+                    matches!(
+                        i,
+                        Inst::Call {
+                            callee: CallTarget::Runtime(RuntimeSymbol::RaiseInvalidSize),
+                            ..
+                        }
+                    )
+                })
+            })
+            .map(|blk| blk.id)
+            .expect("a block raises the refusal");
+        let regions = crate::test_support::loops(main);
+        assert!(!regions.is_empty(), "the pipeline is a loop");
+        assert!(
+            regions.iter().all(|r| !r.contains(raise_block)),
+            "the step guard runs once, before the loop"
+        );
+    }
+
     #[test]
     fn a_barrier_materializes_a_non_vec_receiver_before_the_wrapper() {
         for (name, wrapper) in [

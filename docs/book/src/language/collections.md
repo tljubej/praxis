@@ -1076,9 +1076,53 @@ first three
 ```
 
 A descending range is empty rather than reversed, matching Python and Rust.
-There is no step or stride form, and `5..0` earns no diagnostic — it is a legal
-empty collection, and the constructor clamps rather than the literal being
-refused.
+`5..0` earns no diagnostic — it is a legal empty collection, and the constructor
+clamps rather than the literal being refused.
+
+A range has no step of its own. The stride is the pipeline stage `step_by(n)`,
+which keeps the elements at positions 0, n, 2n, … of whatever reaches it — a
+range, a reversed one, a `Text` — and answers a `Vec`, like every stage:
+
+```praxis
+// A range has no step of its own; `step_by(n)` on any sequence keeps the
+// elements at positions 0, n, 2n, ….
+out((0..10).step_by(3))
+out((0..=10).step_by(5))
+out((0..10).reversed().step_by(4))
+out("abcdef".step_by(2))
+```
+
+```text
+[0, 3, 6, 9]
+[0, 5, 10]
+[9, 5, 1]
+[a, c, e]
+```
+
+A step of zero or less has no answer, and it faults before anything is walked:
+
+```praxis
+var stride = 0
+out((0..10).step_by(stride))
+```
+
+```console
+$ praxis run step-by-zero.px --debug never
+error: program faulted: size or extent out of range
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    stride: Int = 0
+  temps:
+    <tmp#1: Int> @ "0" = 0
+    <tmp#3: Int> @ "0" = 0
+    <tmp#4: Int> @ "10" = 10
+    <tmp#5: Range> @ "0..10" = 0..10
+    <tmp#6: Int> = 0
+    <tmp#13: Unit> @ "out((0..10).step_by(stride))" = <uninit>
+```
 
 The countdown is written `(0..5).reversed()`, which answers a `Vec[Int]` because
 a pipeline's currency is `Vec` — not a descending `Range`, since no such value
@@ -1399,8 +1443,8 @@ belong here:
 
 Also absent, and a reader coming from Python or Rust will look for them:
 `Vec.insert` / `remove`, in-place `reverse` and `sort`
-(`reversed()` and `sorted()` answer new `Vec`s instead), and a `Range` with a
-step. Each is a `Y110` naming the receiver
+(`reversed()` and `sorted()` answer new `Vec`s instead). Each is a `Y110`
+naming the receiver
 and the arity, so the compiler says which method on which type it could not
 find rather than guessing:
 

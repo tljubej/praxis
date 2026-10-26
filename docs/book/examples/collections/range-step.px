@@ -1,0 +1,6 @@
+// A range has no step of its own; `step_by(n)` on any sequence keeps the
+// elements at positions 0, n, 2n, ….
+out((0..10).step_by(3))
+out((0..=10).step_by(5))
+out((0..10).reversed().step_by(4))
+out("abcdef".step_by(2))

@@ -1,0 +1,14 @@
+error: program faulted: size or extent out of range
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    stride: Int = 0
+  temps:
+    <tmp#1: Int> @ "0" = 0
+    <tmp#3: Int> @ "0" = 0
+    <tmp#4: Int> @ "10" = 10
+    <tmp#5: Range> @ "0..10" = 0..10
+    <tmp#6: Int> = 0
+    <tmp#13: Unit> @ "out((0..10).step_by(stride))" = <uninit>

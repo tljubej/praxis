@@ -183,6 +183,7 @@ receiver, name and arity — one row per combinator, shared by all ten receivers
 | `flat_map(f)` | `(T) -> Vec[U]` | `Vec[U]` |
 | `take(n)` | `Int` | `Vec[T]` |
 | `skip(n)` | `Int` | `Vec[T]` |
+| `step_by(n)` | `Int` — faults if not positive | `Vec[T]` — positions 0, n, 2n, … |
 | `take_while(p)` | `(T) -> Bool` | `Vec[T]` |
 | `enumerate()` | — | `Vec[(Int, T)]` |
 | `zip(other)` | `Vec[U]` | `Vec[(T, U)]` |

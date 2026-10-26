@@ -923,7 +923,7 @@ var loud = counts.filter(|p| p.1 > 1).map(|p| p.0)
 Streaming stages and sinks:
 
 - `map`, `filter`, `filter_map`, `flat_map`
-- `take`, `skip`, `take_while`
+- `take`, `skip`, `take_while`, `step_by` — the last keeps positions 0, n, 2n, … and faults `InvalidSize` for a step of zero or less, checked before the loop (ADR-179)
 - `enumerate`, `zip`
 - `fold`, `reduce`, `sum`, `product`, `count`
 - `any`, `all`

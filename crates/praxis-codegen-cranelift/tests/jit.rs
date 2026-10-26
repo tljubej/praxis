@@ -1160,6 +1160,68 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- step_by (ADR-179) ----------------------------------------------------
+
+/// Answer `expr` (a `Vec[Int]`) as one number: each element a decimal digit
+/// pair, after a leading 1 so a leading zero stays visible.
+fn digits_of(expr: &str) -> i64 {
+    int_of_program(&format!(
+        "fn main() -> Int {{\n  {expr}.fold(1, |acc, n| acc * 100 + n)\n}}\n"
+    ))
+}
+
+/// **ADR-179.** `step_by(n)` keeps the elements at positions 0, n, 2n, … of
+/// the sequence that reaches it — on every iterable, a `Range` and a `Text`
+/// included — and `step_by(1)` is the whole sequence.
+#[test]
+fn step_by_keeps_every_nth_element_from_the_first() {
+    assert_eq!(digits_of("(0..10).step_by(3)"), 1_00_03_06_09);
+    assert_eq!(digits_of("(0..5).step_by(1)"), 1_00_01_02_03_04);
+    assert_eq!(digits_of("[5, 6, 7].step_by(9)"), 1_05);
+    assert_eq!(digits_of("[5, 6, 7].step_by(2)"), 1_05_07);
+    assert_eq!(
+        digits_of("\"abcdef\".step_by(2).map(|c| c.to_int() - 90)"),
+        1_07_09_11
+    );
+    let src = "fn main() -> Int {\n  var v: Vec[Int] = Vec()\n  v.step_by(4).len()\n}\n";
+    assert_eq!(int_of_program(src), 0);
+}
+
+/// **ADR-179.** The count is the stage's own: after a `filter` it steps
+/// through the survivors, and after a `flat_map` through the flattened stream
+/// rather than restarting for each inner sequence.
+#[test]
+fn step_by_counts_the_sequence_that_reaches_it() {
+    assert_eq!(
+        digits_of("(0..20).filter(|n| n % 3 == 0).step_by(2)"),
+        1_00_06_12_18
+    );
+    assert_eq!(
+        digits_of("[[1, 2], [3, 4, 5]].flat_map(|v| v).step_by(2)"),
+        1_01_03_05
+    );
+    assert_eq!(digits_of("(0..9).step_by(2).step_by(2)"), 1_00_04_08);
+    assert_eq!(digits_of("(0..9).step_by(3).take(2)"), 1_00_03);
+}
+
+/// **ADR-179.** A step of zero or less is an invalid size, and it is refused
+/// before the loop runs — so an empty sequence refuses it too, as `chunks`
+/// does.
+#[test]
+fn a_step_of_zero_or_less_is_an_invalid_size_before_anything_runs() {
+    for src in [
+        "fn main() -> Int {\n  [1, 2].step_by(0).len()\n}\n",
+        "fn main() -> Int {\n  (0..5).step_by(-2).len()\n}\n",
+        "fn main() -> Int {\n  var v: Vec[Int] = Vec()\n  v.step_by(0).len()\n}\n",
+    ] {
+        assert_eq!(
+            fault_of_program(src),
+            praxis_runtime::FaultKind::InvalidSize,
+            "{src}"
+        );
+    }
+}
+
 // --- min_by_key and max_by_key (ADR-175) ----------------------------------
 
 /// **ADR-175.** `min_by_key` and `max_by_key` answer the element whose key is

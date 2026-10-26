@@ -211,7 +211,7 @@ verifier rule only. Its decision must not claim the elision.
 - [ADR-176: *owed* — handover 33 item 25, match guards](./176-slug.md)
 - [ADR-177: *owed* — handover 33 item 26, negative integer literal patterns](./177-slug.md)
 - [ADR-178: *owed* — handover 33 item 27, `pairs` and `combinations`](./178-slug.md)
-- [ADR-179: *owed* — handover 33 item 28, `step_by`](./179-slug.md)
+- [ADR-179: A stride is a fused stage on every sequence, and a step it cannot take is refused before the loop](./179-a-stride-is-a-fused-stage.md)
 - [ADR-180: Set algebra answers a new set, and takes a set](./180-set-algebra-answers-a-new-set.md)
 - [ADR-181: An `Option` has one method, and it is a default](./181-an-option-has-one-method-and-it-is-a-default.md)
 - [ADR-182: *owed* — handover 33 item 31, `components` and `topo_sort`](./182-slug.md)

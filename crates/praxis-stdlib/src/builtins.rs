@@ -137,6 +137,8 @@ pub fn builtin_catalog() -> MethodCatalog {
         // the MIR pipeline recognizer.
         .entry(seq_take())
         .entry(seq_skip())
+        // Every n-th element (ADR-179): fused, like `skip`.
+        .entry(seq_step_by())
         .entry(seq_take_while())
         .entry(seq_enumerate())
         .entry(seq_zip())
@@ -2847,6 +2849,18 @@ fn seq_skip() -> MethodEntry {
     }
 }
 
+fn seq_step_by() -> MethodEntry {
+    MethodEntry {
+        receiver: iterable_of_t(),
+        name: "step_by",
+        params: vec![TypePattern::Scalar(ScalarType::Int)],
+        result: vec_of_t(),
+        purity: Purity::Pure,
+        lowering: MethodLowering::Intrinsic("seq_step_by"),
+        doc: "Keep the elements at positions 0, n, 2n, …; faults if n is not positive.",
+    }
+}
+
 fn seq_take_while() -> MethodEntry {
     MethodEntry {
         receiver: iterable_of_t(),
@@ -3482,6 +3496,7 @@ mod tests {
             "flat_map",
             "take",
             "skip",
+            "step_by",
             "take_while",
             "enumerate",
             "zip",

@@ -1,0 +1,2 @@
+var stride = 0
+out((0..10).step_by(stride))
