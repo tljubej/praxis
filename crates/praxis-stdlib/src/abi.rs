@@ -429,6 +429,8 @@ runtime_symbols! {
     MinHeapPeek = "praxis_min_heap_peek": (Ctx, Gc) -> Gc, Faults;
     MinHeapPop = "praxis_min_heap_pop": (Ctx, Gc) -> Gc, Faults;
     MinHeapPush = "praxis_min_heap_push": (Ctx, Gc, Gc) -> GcUnit, Allocates;
+    // ADR-181: answers one of the two references it was handed.
+    OptionUnwrapOr = "praxis_option_unwrap_or": (Ctx, Gc, Gc) -> Gc, Pure;
     Panic = "praxis_panic": (Ctx, Gc) -> GcUnit, Faults;
     RaiseDivByZeroIf = "praxis_raise_div_by_zero_if": (Ctx, RawI64) -> Void, Faults;
     RaiseEmptyCollection = "praxis_raise_empty_collection": (Ctx) -> GcUnit, Faults;

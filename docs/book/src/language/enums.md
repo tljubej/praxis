@@ -272,9 +272,39 @@ Some(2)
 ```
 
 `Some` and `None` are ordinary constructors: you build them, annotate with
-`Option[T]`, store them in collections, and match them. There are no methods on
-an `Option` — no `unwrap`, no `is_some`, no `?` operator. A `match` is how you
-get the value out, and it is two tokens more than an unwrap would be.
+`Option[T]`, store them in collections, and match them. An `Option` has **one
+method**, `unwrap_or(default)`: the value inside a `Some`, or the default for a
+`None`. The default has the payload's type, so the answer is a plain `T` that
+does arithmetic.
+
+```praxis
+// `unwrap_or` is the one method on an Option: the value inside a `Some`, or the
+// default for a `None`.
+var counts = Map()
+counts["a"] = 1
+
+out(counts.get("a").unwrap_or(0) + 1)
+out(counts.get("z").unwrap_or(0) + 1)
+
+out("12".int().unwrap_or(-1))
+out("twelve".int().unwrap_or(-1))
+out([3, 9, 4].find(|n| n > 5).unwrap_or(0))
+```
+
+```text
+2
+1
+12
+-1
+9
+```
+
+There is no `unwrap`, no `is_some` and no `?` operator. A program that has a
+value to fall back on says which one with `unwrap_or`; a program that does
+something *different* when the value is absent says that with a `match`, which
+is two tokens more than an unwrap would be and says what happens instead of
+faulting. The default is an ordinary argument, so it is evaluated whether or not
+it is used.
 
 ### What answers an `Option`
 
@@ -328,7 +358,8 @@ praxis: 1 error(s)
 There are two spellings and you pick between them: `counts.get(k)` is explicit
 absence, and `counts[k]` is assertion-like access that faults on a miss. Where
 the key was just inserted three lines up, index. Where it might not be there,
-match.
+`counts.get(k).unwrap_or(0)` when a default will do, and a `match` when it will
+not.
 
 ## Anonymous enums
 

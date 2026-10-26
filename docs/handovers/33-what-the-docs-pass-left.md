@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 22, 23, 29, 32 and 33. The documentation half of the
+19, 22, 23, 29, 30, 32 and 33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1082,7 +1082,22 @@ are no set operations" is replaced by the rows and an example. Gates:
 `runtime::abi::set_ops_are_either_both_and_the_receivers_alone`;
 `builtins::set_algebra_is_three_pure_rows_from_two_sets_to_a_new_one`. Book:
 `collections/set-algebra`; corpus: `adr180_set_algebra` (AoC 2022 day 3).
-**30.** ⚠ yes: `Option.unwrap_or(T)` only — no `unwrap`, `is_some`, `?`.
+**30. `Option.unwrap_or` — ⚠ reversed with the user's yes, and fixed**
+([ADR-181](../decisions/181-an-option-has-one-method-and-it-is-a-default.md)).
+`Option[T].unwrap_or(T) -> T` and no other row: no `unwrap`, `is_some`,
+`is_none` or `?`, which stay `Y110`. The HIR bridge maps the one canonical
+`Option` def to `TypePattern::Option`, so a program's own enum still has no
+methods; the wrapper reads the tag, so runtime-built Options (`Map.get`,
+`Text.int`) read as program-built ones do. enums.md's "There are no methods on
+an `Option`" is rewritten with the reason the others stay absent. Gates:
+`jit::unwrap_or_answers_the_payload_or_the_default`,
+`unwrap_or_answers_the_payload_itself`,
+`infer_tests::an_option_has_unwrap_or_and_nothing_else` (all three failed first);
+`catalog::the_prelude_option_bridges_to_an_option_pattern`;
+`runtime::abi::unwrap_or_answers_the_payload_or_the_default_it_was_handed`;
+`builtins::an_option_has_one_row_and_it_is_unwrap_or`. Book:
+`records-enums/option-unwrap-or`; corpus: `adr181_option_unwrap_or` (AoC 2024
+day 1 part 2).
 **31.** `components(Vec[T], (T) -> Vec[T]) -> Vec[Vec[T]]` and
 `topo_sort(Vec[T], (T) -> Vec[T]) -> Vec[T]` (Kahn, earliest-listed ready node
 first; a cycle or an edge leaving the list faults `NoAnswer`).

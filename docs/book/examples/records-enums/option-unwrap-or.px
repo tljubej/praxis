@@ -1,0 +1,11 @@
+// `unwrap_or` is the one method on an Option: the value inside a `Some`, or the
+// default for a `None`.
+var counts = Map()
+counts["a"] = 1
+
+out(counts.get("a").unwrap_or(0) + 1)
+out(counts.get("z").unwrap_or(0) + 1)
+
+out("12".int().unwrap_or(-1))
+out("twelve".int().unwrap_or(-1))
+out([3, 9, 4].find(|n| n > 5).unwrap_or(0))

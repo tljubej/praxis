@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 174 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 175th
+Every method in Praxis is a row in one table. There are 175 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 176th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -1024,6 +1024,18 @@ answers exactly the characters `out` writes — the method and the printer share
 one renderer per scalar, so they cannot drift apart. A labelled line does not
 need any of them: `"n = {n}"` renders a value of *any* type through the same
 printer.
+
+## `Option[T]`
+
+| Method | Result | Mutates | Faults | Allocates | What it does |
+|---|---|---|---|---|---|
+| `unwrap_or(T)` | `T` | no | no | no | The value inside a `Some`, or `default` for a `None`. |
+
+The one row whose receiver is an enum. It answers one of the two references it
+was handed, so it neither allocates nor faults, and it reads an `Option` a
+runtime row built (`Map.get`, `Text.int`) exactly as it reads one the program
+built. [Enums](enums.md#option) runs it; there is no `unwrap`, `is_some` or
+`is_none`.
 
 ## Subscripts
 

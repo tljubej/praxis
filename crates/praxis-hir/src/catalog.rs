@@ -13,9 +13,9 @@ use praxis_typeck::{Type, TypeDb, data::TypeData};
 
 /// Convert an inferred [`Type`] into the catalog's [`TypePattern`] shape language.
 /// Returns `None` for shapes the catalog models no receiver for: type
-/// variables, function types, `Never`, records and enums. This is the single
-/// point where the two type vocabularies meet (rule 20.3): everything else
-/// reads one or the other.
+/// variables, function types, `Never`, records, and every enum but the prelude
+/// `Option`. This is the single point where the two type vocabularies meet
+/// (rule 20.3): everything else reads one or the other.
 #[must_use]
 pub fn type_to_pattern(db: &TypeDb, t: Type) -> Option<TypePattern> {
     match db.data(db.follow(t)) {
@@ -46,9 +46,19 @@ pub fn type_to_pattern(db: &TypeDb, t: Type) -> Option<TypePattern> {
             })
         }
         TypeData::Var(_) => None, // an unresolved var cannot select a method
-        // Records and enums carry no catalog method entries, so they cannot
-        // select methods. Their field access is lowered directly, not through
-        // the catalog.
+        // The prelude `Option` is the one enum with a row (ADR-181): every
+        // `Option[T]` names the one canonical def, so the def identifies it and
+        // its single argument bridges like a collection's.
+        TypeData::Enum { def, args } if *def == db.option_def() => {
+            let arg = args
+                .first()
+                .and_then(|a| type_to_pattern(db, *a))
+                .unwrap_or(TypePattern::var("T"));
+            Some(TypePattern::Option(Box::new(arg)))
+        }
+        // Records and the program's own enums carry no catalog method entries,
+        // so they cannot select methods. Their field access is lowered
+        // directly, not through the catalog.
         TypeData::Record { .. } | TypeData::Enum { .. } => None,
     }
 }
@@ -128,6 +138,27 @@ mod tests {
         );
         let unit = db.unit();
         assert_eq!(type_to_pattern(&db, unit), Some(TypePattern::Unit));
+    }
+
+    /// **ADR-181.** The prelude `Option` bridges to the catalog's `Option`
+    /// pattern, argument and all; an open argument bridges to `T`.
+    #[test]
+    fn the_prelude_option_bridges_to_an_option_pattern() {
+        let mut db = TypeDb::new();
+        let int = db.int();
+        let some_int = db.option_of(int);
+        assert_eq!(
+            type_to_pattern(&db, some_int),
+            Some(TypePattern::Option(Box::new(TypePattern::Scalar(
+                ScalarType::Int
+            ))))
+        );
+        let open = db.fresh_var();
+        let some_open = db.option_of(open);
+        assert_eq!(
+            type_to_pattern(&db, some_open),
+            Some(TypePattern::Option(Box::new(TypePattern::var("T"))))
+        );
     }
 
     #[test]

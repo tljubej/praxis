@@ -302,6 +302,7 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::MinHeapPeek => praxis_min_heap_peek as *const (),
         RuntimeSymbol::MinHeapPop => praxis_min_heap_pop as *const (),
         RuntimeSymbol::MinHeapPush => praxis_min_heap_push as *const (),
+        RuntimeSymbol::OptionUnwrapOr => praxis_option_unwrap_or as *const (),
         RuntimeSymbol::Panic => praxis_panic as *const (),
         RuntimeSymbol::RaiseDivByZeroIf => praxis_raise_div_by_zero_if as *const (),
         RuntimeSymbol::RaiseEmptyCollection => praxis_raise_empty_collection as *const (),
@@ -2799,6 +2800,35 @@ pub(crate) unsafe fn option_some(ctx: *mut RuntimeContext, value: GcRef) -> GcRe
         praxis_enum_set_payload(ctx, some, 0, rooted.get());
         some
     }
+}
+
+/// `o.unwrap_or(default)` (ADR-181): a `Some`'s payload, or `default` for a
+/// `None`. Nothing is allocated — the answer is one of the two references it
+/// was handed — and nothing can fault.
+///
+/// It reads the tag and not the schema, which is what lets it take an `Option`
+/// the program built and one a runtime row built alike: the two carry
+/// different schemas and the same tags ([`crate::enums::OPTION_SOME_TAG`]).
+///
+/// # Safety
+/// `ctx` must be live and wired; `option` must be a valid `Option` `GcRef` and
+/// `default` a valid `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_option_unwrap_or(
+    ctx: *mut RuntimeContext,
+    option: GcRef,
+    default: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_option_unwrap_or", ctx, {
+        let _ = ctx;
+        // SAFETY: the compiler only emits this with an Option-typed receiver,
+        // whose payload is an `EnumPayload`.
+        let p = unsafe { &*(option.payload::<u8>() as *const crate::enums::EnumPayload) };
+        match (i64::from(p.tag), p.items.first()) {
+            (crate::enums::OPTION_SOME_TAG, Some(&value)) => value,
+            _ => default,
+        }
+    })
 }
 
 /// Allocate `None` under the runtime's own `option_schema`.
@@ -10017,6 +10047,26 @@ mod tests {
             assert_eq!(keys(&most_common_rows(rows.clone(), 99)), [2, 4, 1, 3, 5]);
             assert_eq!(keys(&most_common_rows(rows.clone(), 3)), [2, 4, 1]);
             assert!(most_common_rows(rows, 0).is_empty());
+        }
+        unsafe { drop_ctx(ctx) };
+    }
+
+    /// **ADR-181.** `unwrap_or` reads the tag of an `Option` the runtime built
+    /// — the schema a `Map.get` answers with — and answers the very payload
+    /// or the very default it was handed, allocating neither.
+    #[test]
+    fn unwrap_or_answers_the_payload_or_the_default_it_was_handed() {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        // SAFETY: ctx wired; every value is allocated here with its type.
+        unsafe {
+            let payload = praxis_alloc_int(ctx, UNINTERNED);
+            let default = praxis_alloc_int(ctx, UNINTERNED + 1);
+            let some = option_some(ctx, payload);
+            let none = option_none(ctx);
+            assert_eq!(praxis_option_unwrap_or(ctx, some, default), payload);
+            assert_eq!(praxis_option_unwrap_or(ctx, none, default), default);
+            assert!(!rt.has_pending_fault());
         }
         unsafe { drop_ctx(ctx) };
     }

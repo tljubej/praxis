@@ -168,6 +168,8 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(text_float())
         .entry(text_is_empty())
         .entry(text_get())
+        // The one row on an `Option` (ADR-181): a default for the absent case.
+        .entry(option_unwrap_or())
         // Float methods (§4.12). Pure unary math, predicates, conversions, and
         // binary min/max — all lower to `praxis_float_*` runtime wrappers.
         .entry(float_abs())
@@ -1314,6 +1316,18 @@ fn vec_to_text() -> MethodEntry {
 // --- Deque methods (§6.1) ------------------------------------------------
 
 /// The `Deque[T]` receiver pattern, used by every Deque method entry.
+fn option_unwrap_or() -> MethodEntry {
+    MethodEntry {
+        receiver: TypePattern::Option(Box::new(TypePattern::var("T"))),
+        name: "unwrap_or",
+        params: vec![TypePattern::var("T")],
+        result: TypePattern::var("T"),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::OptionUnwrapOr),
+        doc: "The value inside a `Some`, or `default` for a `None`.",
+    }
+}
+
 fn vec_pop() -> MethodEntry {
     MethodEntry {
         receiver: vec_of_t(),
@@ -4418,6 +4432,26 @@ mod tests {
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
             );
         }
+    }
+
+    /// **ADR-181.** `unwrap_or` is the only row on `Option[T]`: its default
+    /// and its answer are the payload's type, it is pure, and it cannot fault
+    /// or allocate. `unwrap`, `is_some` and `is_none` are not rows.
+    #[test]
+    fn an_option_has_one_row_and_it_is_unwrap_or() {
+        let cat = builtin_catalog();
+        let rows: Vec<_> = cat
+            .entries()
+            .iter()
+            .filter(|e| matches!(e.receiver, TypePattern::Option(_)))
+            .collect();
+        assert_eq!(rows.len(), 1, "one row on Option");
+        let row = rows[0];
+        assert_eq!(row.name, "unwrap_or");
+        assert_eq!(row.params, vec![TypePattern::var("T")]);
+        assert_eq!(row.result, TypePattern::var("T"));
+        assert_eq!(row.purity, Purity::Pure);
+        assert!(!row.can_fault() && !row.allocates());
     }
 
     /// **ADR-183.** `Counter.most_common` takes a count and answers pairs of a

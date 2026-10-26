@@ -1160,6 +1160,39 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- Option.unwrap_or (ADR-181) --------------------------------------------
+
+/// **ADR-181.** `unwrap_or` answers a `Some`'s payload and the default for a
+/// `None` — for an `Option` the program built and for one a runtime row built
+/// (`Map.get`, `Text.int`, `checked_add`, `find`), which carry different enum
+/// schemas and must read the same.
+#[test]
+fn unwrap_or_answers_the_payload_or_the_default() {
+    for (expr, want) in [
+        ("Some(5).unwrap_or(0)", 5),
+        ("None.unwrap_or(7)", 7),
+        ("\"42\".int().unwrap_or(0)", 42),
+        ("\"x\".int().unwrap_or(-1)", -1),
+        ("9223372036854775807.checked_add(1).unwrap_or(3)", 3),
+        ("[4, 8].find(|n| n > 5).unwrap_or(0)", 8),
+        ("[4, 8].position(|n| n > 9).unwrap_or(-1)", -1),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+    let src = "fn main() -> Int {\n  var m = Map()\n  m[\"a\"] = 1\n  \
+               m.get(\"a\").unwrap_or(10) * 100 + m.get(\"b\").unwrap_or(10)\n}\n";
+    assert_eq!(int_of_program(src), 110);
+}
+
+/// **ADR-181.** The answer is the payload itself, not a copy, for any payload
+/// type — a `Vec` taken out of a `Some` is the `Vec` that was put in.
+#[test]
+fn unwrap_or_answers_the_payload_itself() {
+    let src = "fn main() -> Int {\n  var v = [1]\n  var o = Some(v)\n  \
+               var w = o.unwrap_or([])\n  w.push(2)\n  v.len()\n}\n";
+    assert_eq!(int_of_program(src), 2);
+}
+
 // --- contains on Vec, Deque and Range (ADR-173) ----------------------------
 
 /// **ADR-173.** `contains` on a `Vec` and a `Deque` is structural equality, the

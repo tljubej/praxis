@@ -566,6 +566,33 @@ fn record_with_function_field_not_equatable() {
     assert!(has_type_error(src));
 }
 
+/// **ADR-181.** `unwrap_or` is the one method on an `Option`: its default is
+/// the payload's type, and it answers that type — so `Map.get(k).unwrap_or(0)`
+/// is an `Int` that does arithmetic. `unwrap`, `is_some`, `is_none` and
+/// `map` stay `Y110`.
+#[test]
+fn an_option_has_unwrap_or_and_nothing_else() {
+    assert!(errors_of("var n = Some(3).unwrap_or(0) + 1\nout(n)").is_empty());
+    assert!(
+        errors_of("var m = Map()\nm[\"a\"] = 1\nout(m.get(\"a\").unwrap_or(0) * 2)").is_empty()
+    );
+    let mismatch = errors_of("out(Some(3).unwrap_or(\"none\"))");
+    assert_eq!(mismatch.len(), 1, "{mismatch:?}");
+    assert!(mismatch[0].starts_with("Y001"), "{mismatch:?}");
+    // A receiver whose type arrives later resolves to the row too, and a
+    // program's own enum has no row however its variants look.
+    assert!(errors_of("fn or_zero(o) { o.unwrap_or(0) }\nout(or_zero(Some(3)))").is_empty());
+    let own = errors_of("enum E { A(Int) }\nout(A(1).unwrap_or(2))");
+    assert!(own.iter().any(|e| e.starts_with("Y110")), "{own:?}");
+    for absent in ["unwrap()", "is_some()", "is_none()", "map(|n| n)"] {
+        let errs = errors_of(&format!("out(Some(3).{absent})"));
+        assert!(
+            errs.iter().any(|e| e.starts_with("Y110")),
+            "`{absent}` on an Option: {errs:?}"
+        );
+    }
+}
+
 /// **ADR-173.** `contains` on a `Vec` or `Deque` asks for an element `==`
 /// can compare, so a vector of closures is refused at `check` with the
 /// equality diagnostic rather than resolving and answering `false`.
