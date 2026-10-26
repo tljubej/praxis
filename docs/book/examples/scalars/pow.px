@@ -1,0 +1,5 @@
+// `pow` is checked the way `*` is.
+out(2.pow(10))
+out((-3).pow(3))
+out(7.pow(0))
+out((-2).pow(63))

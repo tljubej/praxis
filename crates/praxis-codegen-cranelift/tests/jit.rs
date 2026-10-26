@@ -560,9 +560,9 @@ fn the_sub_alternatives_answer_where_a_checked_sub_faults() {
     assert_eq!(result.as_int(), 5, "a difference that fits is Some(it)");
 }
 
-/// The `_mul` trio. `wrapping_mul` has *no in-language spelling*: every
-/// arithmetic operator is checked and there are no bitwise operators, so this
-/// method is the only way to reach modular multiplication.
+/// The `_mul` trio. `wrapping_mul` is the one a program reaches for on
+/// purpose: every arithmetic operator is checked, so this method is the direct
+/// way to multiply modulo 2^64 (spelling it with ADR-169's shifts is slow).
 ///
 /// `2^62 * 4` is `2^64`, i.e. exactly 0 under two's-complement wraparound. That
 /// is a better probe than a near-boundary product because the wrapped answer is
@@ -590,6 +590,159 @@ fn the_mul_alternatives_answer_where_a_checked_mul_faults() {
     let src = "fn main() -> Int {\n  match 6.checked_mul(7) { Some(n) => n\n None => 0 }\n}";
     let (_rt, result) = run_main(src);
     assert_eq!(result.as_int(), 42, "a product that fits is Some(it)");
+}
+
+/// Run `fn main() -> Int { <expr> }` and answer the value, asserting that
+/// nothing faulted on the way.
+fn int_of(expr: &str) -> i64 {
+    let (rt, result) = run_main(&format!("fn main() -> Int {{\n  {expr}\n}}"));
+    assert!(
+        !rt.has_pending_fault(),
+        "`{expr}` faulted with {:?}",
+        rt.fault()
+    );
+    result.as_int()
+}
+
+/// Run `fn main() -> Int { <expr> }` and answer the fault it raised, asserting
+/// that it raised one.
+fn fault_of(expr: &str) -> praxis_runtime::FaultKind {
+    let (rt, _result) = run_main(&format!("fn main() -> Int {{\n  {expr}\n}}"));
+    assert!(rt.has_pending_fault(), "`{expr}` did not fault");
+    rt.fault()
+}
+
+/// **ADR-169.** The three bit combinations read an `Int` as the 64-bit two's-
+/// complement word it is stored as, so a negative operand has its high bits set.
+///
+/// Every row has a negative operand somewhere, because two small positives
+/// would pass against an implementation that masked to 32 bits or treated the
+/// sign as a separate flag.
+#[test]
+fn the_bit_combinations_read_the_twos_complement_word() {
+    for (expr, want) in [
+        ("12.bit_and(10)", 8),
+        ("12.bit_or(10)", 14),
+        ("12.bit_xor(10)", 6),
+        ("(-1).bit_and(255)", 255),
+        ("(-8).bit_or(3)", -5),
+        ("5.bit_xor(-1)", -6),
+        ("(-9223372036854775807 - 1).bit_and(-1)", i64::MIN),
+        ("0.bit_or(0)", 0),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+}
+
+/// **ADR-169.** A shift moves bits: `shl` drops what passes bit 63 and `shr`
+/// copies the sign bit in, which is what makes `x.shr(n)` the floor of
+/// `x / 2^n` rather than its truncation.
+///
+/// `1.shl(63)` is the case a "checked like `*`" shift would refuse, and it is
+/// the sign-bit mask, so it has to answer.
+#[test]
+fn a_shift_drops_bits_left_and_keeps_the_sign_right() {
+    for (expr, want) in [
+        ("1.shl(4)", 16),
+        ("1.shl(62)", 4_611_686_018_427_387_904),
+        ("1.shl(63)", i64::MIN),
+        ("3.shl(62)", -4_611_686_018_427_387_904),
+        ("(-1).shl(63)", i64::MIN),
+        ("5.shl(0)", 5),
+        ("256.shr(4)", 16),
+        ("(-8).shr(1)", -4),
+        ("(-7).shr(1)", -4),
+        ("(-1).shr(63)", -1),
+        ("9223372036854775807.shr(62)", 1),
+        ("5.shr(0)", 5),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+}
+
+/// **ADR-169.** A shift count outside `0..=63` is an overflow fault, in both
+/// directions and on both sides of the range.
+///
+/// It is not a mask (Rust's `wrapping_shl` reads `64` as `0`, which would answer
+/// the receiver unchanged) and not a saturation to zero: a count the word does
+/// not have is the program's mistake, and both of those would hide it.
+#[test]
+fn a_shift_count_the_word_does_not_have_is_an_overflow() {
+    for expr in [
+        "1.shl(64)",
+        "1.shl(-1)",
+        "1.shr(64)",
+        "1.shr(-1)",
+        "0.shl(100)",
+    ] {
+        assert_eq!(
+            fault_of(expr),
+            praxis_runtime::FaultKind::IntOverflow,
+            "{expr}"
+        );
+    }
+}
+
+/// **ADR-170.** `rem_euclid` is never negative, whatever either sign is, and
+/// `%` beside it keeps the dividend's.
+///
+/// `MIN.rem_euclid(-1)` is the row `%` faults on, because its quotient does not
+/// fit. A remainder in `0..|m|` always fits, so this one answers zero.
+#[test]
+fn a_euclidean_remainder_is_never_negative() {
+    for (expr, want) in [
+        ("(-7).rem_euclid(3)", 2),
+        ("7.rem_euclid(-3)", 1),
+        ("(-7).rem_euclid(-3)", 2),
+        ("7.rem_euclid(3)", 1),
+        ("(-6).rem_euclid(3)", 0),
+        ("0.rem_euclid(5)", 0),
+        ("(-7) % 3", -1),
+        ("(-9223372036854775807 - 1).rem_euclid(-1)", 0),
+        (
+            "(-9223372036854775807 - 1).rem_euclid(9223372036854775807)",
+            9_223_372_036_854_775_806,
+        ),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+    assert_eq!(
+        fault_of("5.rem_euclid(0)"),
+        praxis_runtime::FaultKind::DivByZero
+    );
+}
+
+/// **ADR-170.** `pow` is checked the way `*` is, and a negative exponent has no
+/// `Int` answer.
+///
+/// `(-2).pow(63)` is `Int::MIN` and fits; `2.pow(63)` is one more than `MAX` and
+/// does not — the pair is the boundary a sign-blind overflow test gets wrong.
+/// The exponents past `u32` are there because `i64::checked_pow` takes one, and
+/// truncating the exponent to fit it would make `1.pow(2^32)` answer `1` for
+/// the wrong reason and `2.pow(2^32)` answer `1` outright.
+#[test]
+fn a_power_is_checked_and_a_negative_exponent_has_no_answer() {
+    for (expr, want) in [
+        ("2.pow(10)", 1024),
+        ("0.pow(0)", 1),
+        ("7.pow(0)", 1),
+        ("(-2).pow(3)", -8),
+        ("(-2).pow(63)", i64::MIN),
+        ("3.pow(39)", 4_052_555_153_018_976_267),
+        ("1.pow(4294967296)", 1),
+        ("(-1).pow(4294967297)", -1),
+        ("0.pow(9223372036854775807)", 0),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+    for expr in ["2.pow(63)", "3.pow(40)", "2.pow(4294967296)"] {
+        assert_eq!(
+            fault_of(expr),
+            praxis_runtime::FaultKind::IntOverflow,
+            "{expr}"
+        );
+    }
+    assert_eq!(fault_of("2.pow(-1)"), praxis_runtime::FaultKind::NoAnswer);
 }
 
 /// `Counter.inc` is arithmetic, and §4.12's arithmetic is checked.

@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 157 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 158th
+Every method in Praxis is a row in one table. There are 164 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 165th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -823,7 +823,8 @@ out(pairs.sorted_by_key(|pair| pair.0))
 ## Scalars
 
 `Text` is the one scalar with members, and `Int`, `Float` and `Char` have the
-conversions and the explicit-overflow family.
+conversions — plus, on `Int`, the explicit-overflow family, the bit operations
+and the power and euclidean remainder.
 
 ### `Text`
 
@@ -893,17 +894,24 @@ directly.
 
 | Method | Result | Mutates | Faults | Allocates | What it does |
 |---|---|---|---|---|---|
+| `bit_and(Int)` | `Int` | no | no | yes | The bits set in both, reading each Int as its 64-bit two's-complement word. |
+| `bit_or(Int)` | `Int` | no | no | yes | The bits set in either, reading each Int as its 64-bit two's-complement word. |
+| `bit_xor(Int)` | `Int` | no | no | yes | The bits set in exactly one; `x.bit_xor(-1)` is the complement. |
 | `checked_add(Int)` | `Option[Int]` | no | no | yes | Add, answering None where the checked `+` would fault. |
 | `checked_mul(Int)` | `Option[Int]` | no | no | yes | Multiply, answering None where the checked `*` would fault. |
 | `checked_sub(Int)` | `Option[Int]` | no | no | yes | Subtract, answering None where the checked `-` would fault. |
+| `pow(Int)` | `Int` | no | yes | yes | This Int to the power `e`, checked like `*`; faults (`IntOverflow`) past Int's range and (`NoAnswer`) on a negative exponent. |
+| `rem_euclid(Int)` | `Int` | no | yes | yes | The remainder in `0..\|m\|`, whatever either sign is; faults (`DivByZero`) if `m` is zero, as `%` does. |
 | `saturating_add(Int)` | `Int` | no | no | yes | Add, clamping to Int's ends instead of faulting. |
 | `saturating_mul(Int)` | `Int` | no | no | yes | Multiply, clamping to Int's ends instead of faulting. |
 | `saturating_sub(Int)` | `Int` | no | no | yes | Subtract, clamping to Int's ends instead of faulting. |
+| `shl(Int)` | `Int` | no | yes | yes | The bits moved `n` places up, dropping those that pass bit 63; faults (`IntOverflow`) if `n` is outside `0..=63`. |
+| `shr(Int)` | `Int` | no | yes | yes | The bits moved `n` places down, copying the sign bit in, so it is the floor of `x / 2^n`; faults (`IntOverflow`) if `n` is outside `0..=63`. |
 | `to_char()` | `Char` | no | yes | yes | The `Char` with this Unicode scalar value; **faults** (`InvalidChar`) if it is negative, above `0x10FFFF`, or a surrogate. The narrowing half of the pair, as `Float.to_int` is. |
 | `to_float()` | `Float` | no | no | yes | Widen to `Float`; the explicit Int→Float conversion. |
 | `to_text()` | `Text` | no | no | yes | Format as Text — the same digits `out` writes. |
 | `wrapping_add(Int)` | `Int` | no | no | yes | Add with two's-complement wraparound instead of a fault. |
-| `wrapping_mul(Int)` | `Int` | no | no | yes | Multiply with two's-complement wraparound instead of a fault. The one row here a program could not write for itself: every arithmetic operator is checked and the language has no bitwise operators. |
+| `wrapping_mul(Int)` | `Int` | no | no | yes | Multiply with two's-complement wraparound instead of a fault. |
 | `wrapping_sub(Int)` | `Int` | no | no | yes | Subtract with two's-complement wraparound instead of a fault. |
 
 ### `Float`
@@ -983,6 +991,10 @@ A
 
 Integer arithmetic is checked by default, and the nine `wrapping_`/`saturating_`
 /`checked_` rows are how a program opts out of the fault for one operation.
+`bit_and`, `bit_or`, `bit_xor`, `shl` and `shr` are the bit operations, which the
+language has as methods rather than operators; `pow` and `rem_euclid` are the
+power and the never-negative remainder. [Numbers](numbers.md#powers-and-bits)
+runs them all.
 
 The `to_text` family is `Int`, `Float` and `Char`, and it is closed at three:
 `Bool` has no row and there is no universal `T.to_text()`. Each of the three

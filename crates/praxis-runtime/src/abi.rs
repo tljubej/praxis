@@ -231,6 +231,9 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::GridWidth => praxis_grid_width as *const (),
         RuntimeSymbol::IntAbs => praxis_int_abs as *const (),
         RuntimeSymbol::IntAdd => praxis_int_add as *const (),
+        RuntimeSymbol::IntBitAnd => praxis_int_bit_and as *const (),
+        RuntimeSymbol::IntBitOr => praxis_int_bit_or as *const (),
+        RuntimeSymbol::IntBitXor => praxis_int_bit_xor as *const (),
         RuntimeSymbol::IntCheckedAdd => praxis_int_checked_add as *const (),
         RuntimeSymbol::IntCheckedMul => praxis_int_checked_mul as *const (),
         RuntimeSymbol::IntCheckedSub => praxis_int_checked_sub as *const (),
@@ -250,9 +253,13 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::IntNe => praxis_int_ne as *const (),
         RuntimeSymbol::IntNeg => praxis_int_neg as *const (),
         RuntimeSymbol::IntRem => praxis_int_rem as *const (),
+        RuntimeSymbol::IntPow => praxis_int_pow as *const (),
+        RuntimeSymbol::IntRemEuclid => praxis_int_rem_euclid as *const (),
         RuntimeSymbol::IntSaturatingAdd => praxis_int_saturating_add as *const (),
         RuntimeSymbol::IntSaturatingMul => praxis_int_saturating_mul as *const (),
         RuntimeSymbol::IntSaturatingSub => praxis_int_saturating_sub as *const (),
+        RuntimeSymbol::IntShl => praxis_int_shl as *const (),
+        RuntimeSymbol::IntShr => praxis_int_shr as *const (),
         RuntimeSymbol::IntSign => praxis_int_sign as *const (),
         RuntimeSymbol::IntSub => praxis_int_sub as *const (),
         RuntimeSymbol::IntToChar => praxis_int_to_char as *const (),
@@ -1812,9 +1819,9 @@ pub unsafe extern "C" fn praxis_int_checked_sub(
 
 /// `a.wrapping_mul(b)` (§4.12): two's-complement wraparound instead of a fault.
 ///
-/// This is the one of the nine a program could not write for itself: with every
-/// arithmetic operator checked and no bitwise operators in the language, there
-/// is no in-language spelling of modular multiplication (§4.12).
+/// This is the one of the nine a program reaches for on purpose: with every
+/// arithmetic operator checked, it is the direct spelling of multiplication
+/// modulo 2^64 (§4.12) — ADR-169's shifts can spell it, slowly.
 ///
 /// # Safety
 /// `ctx` must be live and wired; `a` and `b` must be valid `Int` `GcRef`s.
@@ -1867,6 +1874,185 @@ pub unsafe extern "C" fn praxis_int_checked_mul(
                 option_some(ctx, rooted.get())
             },
             None => unsafe { option_none(ctx) },
+        }
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The bit operations (ADR-169). An `Int` is a 64-bit two's-complement word,
+// and these read it as one: a negative operand has its high bits set. The
+// three combinations cannot fault; the two shifts fault on a count the word
+// does not have.
+// ---------------------------------------------------------------------------
+
+/// `a.bit_and(b)` (ADR-169): the bits set in both.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `b` must be valid `Int` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_int_bit_and(ctx: *mut RuntimeContext, a: GcRef, b: GcRef) -> GcRef {
+    abi_guard!("praxis_int_bit_and", ctx, {
+        let (x, y) = unsafe { (int_payload(a), int_payload(b)) };
+        unsafe { int_ref(ctx, x & y) }
+    })
+}
+
+/// `a.bit_or(b)` (ADR-169): the bits set in either.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `b` must be valid `Int` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_int_bit_or(ctx: *mut RuntimeContext, a: GcRef, b: GcRef) -> GcRef {
+    abi_guard!("praxis_int_bit_or", ctx, {
+        let (x, y) = unsafe { (int_payload(a), int_payload(b)) };
+        unsafe { int_ref(ctx, x | y) }
+    })
+}
+
+/// `a.bit_xor(b)` (ADR-169): the bits set in exactly one. `x.bit_xor(-1)` is
+/// the complement, which is why there is no `bit_not`.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `b` must be valid `Int` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_int_bit_xor(ctx: *mut RuntimeContext, a: GcRef, b: GcRef) -> GcRef {
+    abi_guard!("praxis_int_bit_xor", ctx, {
+        let (x, y) = unsafe { (int_payload(a), int_payload(b)) };
+        unsafe { int_ref(ctx, x ^ y) }
+    })
+}
+
+/// A shift count as the `u32` the word has a bit for, or `None` outside
+/// `0..=63` (ADR-169 decision 3).
+fn shift_count(n: i64) -> Option<u32> {
+    u32::try_from(n).ok().filter(|&n| n < i64::BITS)
+}
+
+/// `a.shl(n)` (ADR-169): the bits moved `n` places up, and the ones that pass
+/// bit 63 dropped — so `1.shl(63)` is the sign bit rather than an overflow.
+/// Faults `IntOverflow` on a count outside `0..=63`.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `n` must be valid `Int` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_int_shl(ctx: *mut RuntimeContext, a: GcRef, n: GcRef) -> GcRef {
+    abi_guard!("praxis_int_shl", ctx, {
+        let (x, n) = unsafe { (int_payload(a), int_payload(n)) };
+        match shift_count(n) {
+            Some(count) => unsafe { int_ref(ctx, x << count) },
+            None => unsafe {
+                set_fault(ctx, RaisedFault::INT_OVERFLOW);
+                unit_sentinel(ctx)
+            },
+        }
+    })
+}
+
+/// `a.shr(n)` (ADR-169): the bits moved `n` places down with the sign bit
+/// copied in, which makes it the floor of `a / 2^n` — `(-7).shr(1)` is `-4`
+/// where `-7 / 2` is `-3`. Faults `IntOverflow` on a count outside `0..=63`.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `n` must be valid `Int` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_int_shr(ctx: *mut RuntimeContext, a: GcRef, n: GcRef) -> GcRef {
+    abi_guard!("praxis_int_shr", ctx, {
+        let (x, n) = unsafe { (int_payload(a), int_payload(n)) };
+        match shift_count(n) {
+            Some(count) => unsafe { int_ref(ctx, x >> count) },
+            None => unsafe {
+                set_fault(ctx, RaisedFault::INT_OVERFLOW);
+                unit_sentinel(ctx)
+            },
+        }
+    })
+}
+
+/// `a.rem_euclid(m)` (ADR-170): the remainder in `0..|m|`, whatever either
+/// sign is. Faults `DivByZero` on `m == 0`, exactly as `%` does.
+///
+/// It does **not** fault on `Int::MIN.rem_euclid(-1)`, where `%` does: `%`
+/// faults there because its quotient does not fit, and a remainder in `0..|m|`
+/// has no quotient to answer and always fits. `i64::rem_euclid` would panic on
+/// that pair, so it is `wrapping_rem_euclid`, whose only wrap is that one.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `m` must be valid `Int` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_int_rem_euclid(
+    ctx: *mut RuntimeContext,
+    a: GcRef,
+    m: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_int_rem_euclid", ctx, {
+        let (x, m) = unsafe { (int_payload(a), int_payload(m)) };
+        if m == 0 {
+            unsafe { set_fault(ctx, RaisedFault::DIV_BY_ZERO) };
+            return unsafe { unit_sentinel(ctx) };
+        }
+        unsafe { int_ref(ctx, x.wrapping_rem_euclid(m)) }
+    })
+}
+
+/// What `pow` can answer: a power that fits, one that does not, or an exponent
+/// with no `Int` answer at all (ADR-170).
+#[derive(Debug, PartialEq, Eq)]
+enum Power {
+    Fits(i64),
+    Overflows,
+    NegativeExponent,
+}
+
+/// `base` to the `exp`, by squaring, over the whole `i64` exponent range.
+///
+/// `i64::checked_pow` takes a `u32`, and truncating the exponent to fit it would
+/// make `2.pow(2^32)` answer `1`. The loop runs once per exponent bit, so at
+/// most 63 times, and squares the base only while a bit remains to use it —
+/// which is what makes an overflow in the squaring an overflow in the answer.
+fn power(base: i64, exp: i64) -> Power {
+    let Ok(mut exp) = u64::try_from(exp) else {
+        return Power::NegativeExponent;
+    };
+    let mut base = base;
+    let mut acc: i64 = 1;
+    loop {
+        if exp & 1 == 1 {
+            match acc.checked_mul(base) {
+                Some(next) => acc = next,
+                None => return Power::Overflows,
+            }
+        }
+        exp >>= 1;
+        if exp == 0 {
+            return Power::Fits(acc);
+        }
+        match base.checked_mul(base) {
+            Some(next) => base = next,
+            None => return Power::Overflows,
+        }
+    }
+}
+
+/// `a.pow(e)` (ADR-170): checked like `*`, so a power past `Int`'s range faults
+/// `IntOverflow`, and a negative exponent faults `NoAnswer` — `2.pow(-1)` is a
+/// fraction, and there is no `Int` to round it to that a program asked for.
+///
+/// # Safety
+/// `ctx` must be live and wired; `a` and `e` must be valid `Int` `GcRef`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_int_pow(ctx: *mut RuntimeContext, a: GcRef, e: GcRef) -> GcRef {
+    abi_guard!("praxis_int_pow", ctx, {
+        let (base, exp) = unsafe { (int_payload(a), int_payload(e)) };
+        match power(base, exp) {
+            Power::Fits(n) => unsafe { int_ref(ctx, n) },
+            Power::Overflows => unsafe {
+                set_fault(ctx, RaisedFault::INT_OVERFLOW);
+                unit_sentinel(ctx)
+            },
+            Power::NegativeExponent => unsafe {
+                set_fault(ctx, RaisedFault::NO_ANSWER);
+                unit_sentinel(ctx)
+            },
         }
     })
 }
@@ -9386,6 +9572,112 @@ mod tests {
         }
         let _ = rt.take_fault();
         unsafe { drop_ctx(ctx) };
+    }
+
+    /// Call a two-`Int` wrapper on `(a, b)` and answer its value or its fault.
+    fn int_call(
+        f: unsafe extern "C" fn(*mut RuntimeContext, GcRef, GcRef) -> GcRef,
+        a: i64,
+        b: i64,
+    ) -> Result<i64, FaultKind> {
+        let mut rt = Runtime::new();
+        let ctx = wired_ctx(&mut rt);
+        // SAFETY: ctx wired; both operands are allocated as Ints.
+        let answer = unsafe {
+            let x = praxis_alloc_int(ctx, a);
+            let y = praxis_alloc_int(ctx, b);
+            let r = f(ctx, x, y);
+            if rt.has_pending_fault() {
+                Err(rt.take_fault().expect("a pending fault"))
+            } else {
+                Ok(praxis_int_load(ctx, r))
+            }
+        };
+        unsafe { drop_ctx(ctx) };
+        answer
+    }
+
+    /// **ADR-169.** A shift count is a bit position of the word: `0..=63` and
+    /// nothing either side, including the `u32` values Rust's `<<` would mask.
+    #[test]
+    fn a_shift_count_is_a_bit_position_of_the_word() {
+        assert_eq!(shift_count(0), Some(0));
+        assert_eq!(shift_count(63), Some(63));
+        for n in [-1, 64, 65, i64::from(u32::MAX), i64::MIN, i64::MAX] {
+            assert_eq!(shift_count(n), None, "{n}");
+        }
+    }
+
+    /// **ADR-169.** The wrappers end to end, at the edges a shift has: the sign
+    /// bit going out of `shl`, the sign bit coming into `shr`, and the counts
+    /// either side of the word.
+    #[test]
+    fn the_bit_wrappers_answer_the_word_and_fault_on_a_count_it_lacks() {
+        assert_eq!(int_call(praxis_int_bit_and, -1, 0xF0), Ok(0xF0));
+        assert_eq!(int_call(praxis_int_bit_or, i64::MIN, 1), Ok(i64::MIN + 1));
+        assert_eq!(int_call(praxis_int_bit_xor, -1, 0), Ok(-1));
+        assert_eq!(int_call(praxis_int_shl, 1, 63), Ok(i64::MIN));
+        assert_eq!(int_call(praxis_int_shl, i64::MAX, 1), Ok(-2));
+        assert_eq!(int_call(praxis_int_shr, i64::MIN, 63), Ok(-1));
+        assert_eq!(int_call(praxis_int_shr, -7, 1), Ok(-4));
+        for (f, name) in [
+            (praxis_int_shl as unsafe extern "C" fn(_, _, _) -> _, "shl"),
+            (praxis_int_shr, "shr"),
+        ] {
+            assert_eq!(int_call(f, 1, 64), Err(FaultKind::IntOverflow), "{name}");
+            assert_eq!(int_call(f, 1, -1), Err(FaultKind::IntOverflow), "{name}");
+        }
+    }
+
+    /// **ADR-170.** `rem_euclid` answers the pair `%` faults on, and faults on
+    /// the one it shares with `%`.
+    #[test]
+    fn a_euclidean_remainder_fits_where_the_quotient_does_not() {
+        assert_eq!(int_call(praxis_int_rem_euclid, i64::MIN, -1), Ok(0));
+        assert_eq!(
+            int_call(praxis_int_rem, i64::MIN, -1),
+            Err(FaultKind::IntOverflow),
+            "the contrast: `%` faults on this exact pair"
+        );
+        assert_eq!(int_call(praxis_int_rem_euclid, -1, i64::MIN), Ok(i64::MAX));
+        assert_eq!(int_call(praxis_int_rem_euclid, -7, 3), Ok(2));
+        assert_eq!(
+            int_call(praxis_int_rem_euclid, 7, 0),
+            Err(FaultKind::DivByZero)
+        );
+    }
+
+    /// **ADR-170.** `power` over the whole exponent range, against a reference
+    /// that needs no cleverness: repeated checked multiplication, for every
+    /// base in `-40..=40` and every exponent up to where the reference
+    /// overflows or reaches 70.
+    #[test]
+    fn power_agrees_with_repeated_multiplication() {
+        for base in -40_i64..=40 {
+            let mut reference = Some(1_i64);
+            for exp in 0_i64..=70 {
+                let want = reference.map_or(Power::Overflows, Power::Fits);
+                assert_eq!(power(base, exp), want, "{base}^{exp}");
+                reference = reference.and_then(|r| r.checked_mul(base));
+            }
+        }
+    }
+
+    /// **ADR-170.** The exponents a `u32` cannot hold, which is where truncating
+    /// to `i64::checked_pow`'s argument would answer wrongly, and the negative
+    /// ones, which have no `Int` answer.
+    #[test]
+    fn power_reads_the_whole_exponent_and_refuses_a_negative_one() {
+        assert_eq!(power(1, 1 << 32), Power::Fits(1));
+        assert_eq!(power(-1, (1 << 32) + 1), Power::Fits(-1));
+        assert_eq!(power(0, i64::MAX), Power::Fits(0));
+        assert_eq!(power(2, 1 << 32), Power::Overflows);
+        assert_eq!(power(-2, 63), Power::Fits(i64::MIN));
+        assert_eq!(power(2, 63), Power::Overflows);
+        assert_eq!(power(2, -1), Power::NegativeExponent);
+        assert_eq!(power(0, i64::MIN), Power::NegativeExponent);
+        assert_eq!(int_call(praxis_int_pow, 2, -1), Err(FaultKind::NoAnswer));
+        assert_eq!(int_call(praxis_int_pow, 3, 4), Ok(81));
     }
 
     #[test]

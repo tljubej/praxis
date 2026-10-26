@@ -7,7 +7,10 @@ its reproduction and gaining a **Fixed** line naming the change and the gate, as
 handovers 30 and 31 do. **Part B is closed: all four items are decided and
 fixed** — a warning, `P003`; `byte` reads an `Int` and `Byte` is retired; an
 unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
-there is no formatter. **All of Part D waits on the user's decisions.** The documentation half of the
+there is no formatter. **Part D is decided, all sixteen items, and is being
+implemented one item at a time** — see "Part D, as decided" below the table for
+each item's answer and, once it lands, its **Fixed** line. Landed so far: 18
+and 19. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -978,6 +981,73 @@ Notes that apply to several:
   (`crates/praxis-cli/tests/grammar.rs`, `the_template_escapes_are_the_ones_the_scanner_accepts`)
   will fail until `editors/vscode/syntaxes/praxis.tmLanguage.json` learns the
   escape — which is that test working.
+
+## Part D, as decided
+
+The user answered every item on 2026-10-26, choosing the recommended option
+each time except item 21, where the answer was both halves. ADR numbers
+169–184 are reserved for them in order, one per item. An item with no
+**Fixed** line below has an answer and no code yet.
+
+**18. Bitwise operations — fixed** ([ADR-169](../decisions/169-a-bit-operation-is-a-method-on-the-word.md)).
+Five `Int` methods, not operators: `bit_and`, `bit_or`, `bit_xor`, `shl`, `shr`.
+They read the 64-bit two's-complement word; `shl` drops bits past 63 (so
+`1.shl(63)` is the sign bit), `shr` copies the sign in (the floor of `x / 2^n`),
+and a count outside `0..=63` faults `IntOverflow` in either direction. No
+`bit_not` (`bit_xor(-1)`), no `count_ones`. numbers.md's two "no bitwise
+operators" sentences are rewritten, and `wrapping_mul` no longer claims to be
+unwritable. Gates: `jit::the_bit_combinations_read_the_twos_complement_word`,
+`a_shift_drops_bits_left_and_keeps_the_sign_right`,
+`a_shift_count_the_word_does_not_have_is_an_overflow` (all three failed first);
+`runtime::abi::a_shift_count_is_a_bit_position_of_the_word`,
+`the_bit_wrappers_answer_the_word_and_fault_on_a_count_it_lacks`;
+`stdlib::abi::a_bit_combination_cannot_fault_and_a_shift_remainder_or_power_can`;
+`builtins::the_bit_and_power_rows_are_pure_int_by_int`. Book:
+`scalars/bits` and `scalars/shift-out-of-range` under numbers.md's new "Powers
+and bits"; corpus: `adr169_bits_and_powers` (AoC 2024 day 22's secret step,
+against the puzzle's published sequence).
+
+**19. `rem_euclid` and `pow` — fixed** ([ADR-170](../decisions/170-a-remainder-that-always-fits-does-not-fault-and-a-power-is-checked.md)).
+`rem_euclid(m)` answers in `0..|m|` and faults only `DivByZero`; unlike `%` it
+answers `Int::MIN.rem_euclid(-1)` with `0`, because a remainder in range always
+fits. `pow(e)` is checked like `*` over the whole `i64` exponent (no `u32`
+truncation), and a negative exponent faults `NoAnswer`. No `checked_pow`, no
+`div_euclid`. Gates: `jit::a_euclidean_remainder_is_never_negative` and
+`a_power_is_checked_and_a_negative_exponent_has_no_answer` (both failed first);
+`runtime::abi::power_agrees_with_repeated_multiplication`,
+`power_reads_the_whole_exponent_and_refuses_a_negative_one`,
+`a_euclidean_remainder_fits_where_the_quotient_does_not`. Book:
+`scalars/rem-euclid`, `scalars/pow`, `scalars/pow-negative-exponent`. The catalog
+chapter's count is 164, and its gate learned to write `171st`.
+
+**20.** `\{` and `\}` are a literal brace in a template; a lone `}` stays
+literal.
+**21.** Both: `Text.int_radix(r) -> Option[Int]` (trim, optional `-`, digits of
+base `r`, no prefix; `r` outside `2..=36` faults `InvalidSize`), and `hex` and
+`bin` atomics.
+**22.** ⚠ yes: `Vec.contains(T)` and `Deque.contains(T)` with `T` comparable,
+and `Range.contains(Int)`. A generic `Iterable.contains` is not possible: ADR-127
+decision 1 refuses a concrete row beside a generic one, and `Map.contains`
+asks about keys where a `Map`'s item is a pair.
+**23.** ⚠ yes: `Vec.pop()` (mutates) and `Vec.last()` (pure), both faulting
+`EmptyCollection`.
+**24.** `min_by_key` / `max_by_key`, fused sinks, first wins ties (as
+`min_by`/`max_by` do), `EmptyCollection` on empty.
+**25.** Guards: `P if cond => …`; a guarded arm covers nothing.
+**26.** `-1` adjacent only; `- 1` is one `P001` with a fix; `Y013` past the
+range as in an expression.
+**27.** Both: `pairs() -> Vec[(T, T)]` and `combinations(k) -> Vec[Vec[T]]`,
+barriers; a negative `k` faults `InvalidSize`.
+**28.** `step_by(n)`, a fused stage; `n <= 0` faults `InvalidSize`.
+**29.** ⚠ yes: `Set.union`, `intersection`, `difference`, each `-> Set[T]`.
+**30.** ⚠ yes: `Option.unwrap_or(T)` only — no `unwrap`, `is_some`, `?`.
+**31.** `components(Vec[T], (T) -> Vec[T]) -> Vec[Vec[T]]` and
+`topo_sort(Vec[T], (T) -> Vec[T]) -> Vec[T]` (Kahn, earliest-listed ready node
+first; a cycle or an edge leaving the list faults `NoAnswer`).
+**32.** `Counter.most_common(n) -> Vec[(T, Int)]`, descending count, ties by
+the key's order; a negative `n` faults `InvalidSize`.
+**33.** ⚠ yes: `Deque.rotate(n)`; a positive `n` moves the back element to the
+front `n` times, as Python's does, modulo `len()`; an empty deque is a no-op.
 
 ---
 

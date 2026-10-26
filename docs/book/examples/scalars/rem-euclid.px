@@ -1,0 +1,6 @@
+// `%` keeps the dividend's sign; `rem_euclid` is never negative.
+var width = 10
+out((-3) % width)
+out((-3).rem_euclid(width))
+out(13.rem_euclid(width))
+out(7.rem_euclid(-3))

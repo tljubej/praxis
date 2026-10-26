@@ -104,8 +104,9 @@ Some(6)
 There is deliberately **no** `wrapping_div`, `checked_rem`, `wrapping_neg` or
 `checked_abs`. Division by zero always faults, so a `checked_div` answering
 `None` would contradict that; `0.wrapping_sub(x)` and `0.checked_sub(x)` already
-spell the negation. Praxis has no bitwise operators at all, which is why
-`wrapping_mul` exists: modular multiplication has no other spelling.
+spell the negation. `wrapping_mul` is the one a program reaches for on purpose:
+a hash or a random-number step multiplies modulo 2⁶⁴ by design, and the check
+would stop it.
 
 ## Division and modulo
 
@@ -162,6 +163,154 @@ Backtrace:
 
 Float division does **not** fault. `1.0 / 0.0` is `inf`, `-1.0 / 0.0` is `-inf`
 and `0.0 / 0.0` is `NaN`, exactly as IEEE-754 requires.
+
+### A remainder that is never negative
+
+`%` keeping the dividend's sign is the right answer for a quotient and the wrong
+one for a position: a coordinate that walks off the left edge of a ten-wide
+board is at `-3 % 10`, which is `-3`, and not on the board. `rem_euclid(m)` is
+the remainder in `0..|m|`, whatever either sign is:
+
+```praxis
+// `%` keeps the dividend's sign; `rem_euclid` is never negative.
+var width = 10
+out((-3) % width)
+out((-3).rem_euclid(width))
+out(13.rem_euclid(width))
+out(7.rem_euclid(-3))
+```
+
+```text
+-3
+7
+3
+1
+```
+
+It faults with `division by zero` on a zero modulus, as `%` does, and that is
+its only fault. In particular the smallest `Int`'s remainder by `-1` is `0`,
+where `%` faults on that pair: `%` faults because the *quotient* does not fit,
+and a remainder in `0..|m|` always fits.
+
+## Powers and bits
+
+There is no exponent operator and there are no bitwise operators. `Int` has
+methods for both, which need no precedence and leave `|` to closures.
+
+`pow(e)` is checked the way `*` is: a power past `Int`'s range is an `integer
+overflow` fault, and the smallest `Int` is a power that fits.
+
+```praxis
+// `pow` is checked the way `*` is.
+out(2.pow(10))
+out((-3).pow(3))
+out(7.pow(0))
+out((-2).pow(63))
+```
+
+```text
+1024
+-27
+1
+-9223372036854775808
+```
+
+A negative exponent has no `Int` answer — `2.pow(-1)` is a half — and it faults
+rather than rounding to one:
+
+```praxis
+var e = -1
+out(2.pow(e))
+```
+
+```console
+$ praxis run pow-negative-exponent.px --debug never
+error: program faulted: an argument this algorithm has no answer for
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    e: Int = -1
+  temps:
+    <tmp#1: Int> @ "1" = 1
+    <tmp#2: Int> @ "-1" = 0
+    <tmp#3: Int> @ "-1" = -1
+    <tmp#5: Int> @ "2" = 2
+    <tmp#6: Int> @ "2.pow(e)" = <uninit>
+    <tmp#7: Unit> @ "out(2.pow(e))" = <uninit>
+```
+
+The bit methods read an `Int` as the 64-bit two's-complement word it is stored
+as, so a negative number has its high bits set:
+
+| method | answer |
+|---|---|
+| `bit_and(Int)` | the bits set in both |
+| `bit_or(Int)` | the bits set in either |
+| `bit_xor(Int)` | the bits set in exactly one; `x.bit_xor(-1)` is the complement |
+| `shl(n)` | the bits moved `n` places up, dropping the ones that pass bit 63 |
+| `shr(n)` | the bits moved `n` places down, copying the sign bit in |
+
+```praxis
+// An Int is a 64-bit two's-complement word, and the bit methods read it as one.
+out(12.bit_and(10))
+out(12.bit_or(10))
+out(12.bit_xor(10))
+out(5.bit_xor(-1))
+out(1.shl(4))
+out(1.shl(63))
+out((-7).shr(1))
+out(-7 / 2)
+
+// Is bit 3 set?
+var flags = 0.bit_or(1.shl(3))
+out(flags.shr(3).bit_and(1) == 1)
+```
+
+```text
+8
+14
+6
+-6
+16
+-9223372036854775808
+-4
+-3
+true
+```
+
+Two of those answers are the reason the shifts are bit operations and not
+arithmetic. `1.shl(63)` is the sign bit, a mask a program needs, so `shl` drops
+bits instead of checking the way `*` would. `(-7).shr(1)` is `-4` where `-7 / 2`
+is `-3`: copying the sign in makes `shr(n)` the *floor* of a division by `2ⁿ`,
+and `/` truncates toward zero.
+
+A shift count is a bit position, so it is `0..=63` or it is an `integer
+overflow` fault — in either direction, and for a negative count too. It is not
+reduced modulo 64, which would answer `1.shl(64)` with `1` and hide a count the
+program got wrong:
+
+```praxis
+var width = 64
+out(1.shl(width))
+```
+
+```console
+$ praxis run shift-out-of-range.px --debug never
+error: program faulted: integer overflow
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    width: Int = 64
+  temps:
+    <tmp#1: Int> @ "64" = 64
+    <tmp#3: Int> @ "1" = 1
+    <tmp#4: Int> @ "1.shl(width)" = <uninit>
+    <tmp#5: Unit> @ "out(1.shl(width))" = <uninit>
+```
 
 ## Float
 
@@ -296,9 +445,9 @@ imposes places `NaN` after every number and ties it with itself, and treats
 
 ## The operators, and what binds tighter
 
-This is the whole set. There are no bitwise operators, no exponent operator, no
-increment or decrement, and no ternary conditional — `if` is an expression, so
-it does that job.
+This is the whole set. There are no bitwise operators and no exponent operator
+— `Int` has [methods](#powers-and-bits) for both — no increment or decrement,
+and no ternary conditional — `if` is an expression, so it does that job.
 
 Tightest first:
 

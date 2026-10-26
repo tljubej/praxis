@@ -1,0 +1,40 @@
+// ADR-169 and ADR-170: the bit operations, the euclidean remainder and the
+// checked power, as a running program.
+//
+// The secret-number step is AoC 2024 day 22's: "mix" is `bit_xor`, "prune" is
+// a remainder by 2^24, and the multiply and divide by powers of two are shifts.
+fn next(secret) {
+    var prune = 2.pow(24)
+    var s = secret.bit_xor(secret.shl(6)).rem_euclid(prune)
+    s = s.bit_xor(s.shr(5)).rem_euclid(prune)
+    s.bit_xor(s.shl(11)).rem_euclid(prune)
+}
+
+var s = 123
+for _ in 0..10 {
+    s = next(s)
+    out(s)
+}
+
+// A coordinate that walks off the left edge comes back on the right, which is
+// what `%` cannot say for a negative position.
+var width = 11
+out([-12, -1, 0, 10, 11, 23].map(|x| x.rem_euclid(width)))
+out([-12, -1, 0, 10, 11, 23].map(|x| x % width))
+
+// Bits as a set of flags: set, test, clear, count.
+var flags = 0
+for bit in [0, 3, 5, 63] {
+    flags = flags.bit_or(1.shl(bit))
+}
+out(flags < 0)
+out((0..64).filter(|bit| flags.shr(bit).bit_and(1) == 1))
+flags = flags.bit_and(1.shl(63).bit_xor(-1))
+out(flags)
+out((0..64).count(|bit| flags.shr(bit).bit_and(1) == 1))
+
+// `shr` is the floor of a division by a power of two; `/` truncates.
+out((-7).shr(1))
+out(-7 / 2)
+out(10.pow(18))
+out(3.pow(0))

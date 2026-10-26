@@ -1,0 +1,2 @@
+var e = -1
+out(2.pow(e))

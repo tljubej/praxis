@@ -184,6 +184,16 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(int_wrapping_mul())
         .entry(int_saturating_mul())
         .entry(int_checked_mul())
+        // The bit operations (ADR-169): methods rather than operators, so they
+        // need no precedence and `|` stays the closure delimiter.
+        .entry(int_bit_and())
+        .entry(int_bit_or())
+        .entry(int_bit_xor())
+        .entry(int_shl())
+        .entry(int_shr())
+        // The euclidean remainder and the checked power (ADR-170).
+        .entry(int_rem_euclid())
+        .entry(int_pow())
         // Subscripts (§4.7/§6.2/§6.4). Six collections read; five of those six
         // also store — every one but the immutable `Text`. See the block comment
         // above `vec_index` for why these are catalog rows.
@@ -1096,9 +1106,7 @@ fn int_wrapping_mul() -> MethodEntry {
         result: TypePattern::Scalar(ScalarType::Int),
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::IntWrappingMul),
-        doc: "Multiply with two's-complement wraparound instead of a fault. The \
-              one row here a program could not write for itself: every arithmetic \
-              operator is checked and the language has no bitwise operators.",
+        doc: "Multiply with two's-complement wraparound instead of a fault.",
     }
 }
 
@@ -1124,6 +1132,80 @@ fn int_checked_mul() -> MethodEntry {
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::IntCheckedMul),
         doc: "Multiply, answering None where the checked `*` would fault.",
     }
+}
+
+/// One `Int` row taking one `Int` and answering an `Int`, which is the shape of
+/// every row ADR-169 and ADR-170 add.
+fn int_binary(name: &'static str, symbol: abi::RuntimeSymbol, doc: &'static str) -> MethodEntry {
+    MethodEntry {
+        receiver: TypePattern::Scalar(ScalarType::Int),
+        name,
+        params: vec![TypePattern::Scalar(ScalarType::Int)],
+        result: TypePattern::Scalar(ScalarType::Int),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(symbol),
+        doc,
+    }
+}
+
+fn int_bit_and() -> MethodEntry {
+    int_binary(
+        "bit_and",
+        abi::RuntimeSymbol::IntBitAnd,
+        "The bits set in both, reading each Int as its 64-bit two's-complement word.",
+    )
+}
+
+fn int_bit_or() -> MethodEntry {
+    int_binary(
+        "bit_or",
+        abi::RuntimeSymbol::IntBitOr,
+        "The bits set in either, reading each Int as its 64-bit two's-complement word.",
+    )
+}
+
+fn int_bit_xor() -> MethodEntry {
+    int_binary(
+        "bit_xor",
+        abi::RuntimeSymbol::IntBitXor,
+        "The bits set in exactly one; `x.bit_xor(-1)` is the complement.",
+    )
+}
+
+fn int_shl() -> MethodEntry {
+    int_binary(
+        "shl",
+        abi::RuntimeSymbol::IntShl,
+        "The bits moved `n` places up, dropping those that pass bit 63; faults \
+         (`IntOverflow`) if `n` is outside `0..=63`.",
+    )
+}
+
+fn int_shr() -> MethodEntry {
+    int_binary(
+        "shr",
+        abi::RuntimeSymbol::IntShr,
+        "The bits moved `n` places down, copying the sign bit in, so it is the \
+         floor of `x / 2^n`; faults (`IntOverflow`) if `n` is outside `0..=63`.",
+    )
+}
+
+fn int_rem_euclid() -> MethodEntry {
+    int_binary(
+        "rem_euclid",
+        abi::RuntimeSymbol::IntRemEuclid,
+        "The remainder in `0..|m|`, whatever either sign is; faults \
+         (`DivByZero`) if `m` is zero, as `%` does.",
+    )
+}
+
+fn int_pow() -> MethodEntry {
+    int_binary(
+        "pow",
+        abi::RuntimeSymbol::IntPow,
+        "This Int to the power `e`, checked like `*`; faults (`IntOverflow`) past \
+         Int's range and (`NoAnswer`) on a negative exponent.",
+    )
 }
 
 fn vec_push() -> MethodEntry {
@@ -4184,6 +4266,41 @@ mod tests {
                 "§4.12 closes the family before `{absent}`: division's escape \
                  hatch is closed by \"Division by zero always faults\", and \
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
+            );
+        }
+    }
+
+    /// **ADR-169 and ADR-170.** The bit operations, the euclidean remainder and
+    /// the power are seven pure `Int`-by-`Int` rows, and the operator spellings
+    /// and the complement are absent.
+    ///
+    /// The absences are the half a reader is likeliest to "fix": `bit_not` is
+    /// `bit_xor(-1)`, and a `checked_pow` would be a second answer to a question
+    /// `pow` already answers by faulting.
+    #[test]
+    fn the_bit_and_power_rows_are_pure_int_by_int() {
+        let cat = builtin_catalog();
+        let int = TypePattern::Scalar(ScalarType::Int);
+        for name in [
+            "bit_and",
+            "bit_or",
+            "bit_xor",
+            "shl",
+            "shr",
+            "rem_euclid",
+            "pow",
+        ] {
+            let rows: Vec<_> = cat.by_receiver_and_name(&int, name).collect();
+            assert_eq!(rows.len(), 1, "one `Int.{name}`");
+            let row = rows[0];
+            assert_eq!(row.params, vec![int.clone()], "`{name}`'s parameter");
+            assert_eq!(row.result, int, "`{name}`'s result");
+            assert_eq!(row.purity, Purity::Pure, "`{name}` mutates nothing");
+        }
+        for absent in ["bit_not", "checked_pow", "div_euclid", "count_ones"] {
+            assert!(
+                cat.by_receiver_and_name(&int, absent).next().is_none(),
+                "`Int.{absent}` is not a row (ADR-169, ADR-170)"
             );
         }
     }

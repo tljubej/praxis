@@ -1,0 +1,2 @@
+var width = 64
+out(1.shl(width))

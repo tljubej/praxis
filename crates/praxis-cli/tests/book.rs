@@ -971,6 +971,42 @@ fn code_cell(cell: &str) -> Option<&str> {
     cell.strip_prefix('`')?.strip_suffix('`')
 }
 
+/// `n` as prose writes a place in a sequence: `158th`, `171st`, `182nd`,
+/// `113th`.
+fn ordinal(n: usize) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
+}
+
+/// The teens are the case a last-digit rule gets wrong, and the catalog's own
+/// count crosses `171`, `172` and `173` on its way up.
+#[test]
+fn an_ordinal_is_written_the_way_prose_writes_it() {
+    for (n, want) in [
+        (1, "1st"),
+        (2, "2nd"),
+        (3, "3rd"),
+        (4, "4th"),
+        (11, "11th"),
+        (12, "12th"),
+        (13, "13th"),
+        (111, "111th"),
+        (158, "158th"),
+        (171, "171st"),
+        (172, "172nd"),
+        (173, "173rd"),
+        (182, "182nd"),
+    ] {
+        assert_eq!(ordinal(n), want);
+    }
+}
+
 /// `n` in words, as prose spells a count: `thirty-nine`.
 fn english(n: usize) -> String {
     const ONES: [&str; 20] = [
@@ -1206,7 +1242,7 @@ fn the_method_catalog_chapter_is_the_catalog() {
     };
     for sentence in [
         format!("There are {} of them", entries.len()),
-        format!("no way to add a {}th", entries.len() + 1),
+        format!("no way to add a {}", ordinal(entries.len() + 1)),
         format!(
             "{} rows — {} names",
             capital(english(generic.len())),

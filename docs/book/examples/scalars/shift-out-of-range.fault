@@ -1,0 +1,12 @@
+error: program faulted: integer overflow
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    width: Int = 64
+  temps:
+    <tmp#1: Int> @ "64" = 64
+    <tmp#3: Int> @ "1" = 1
+    <tmp#4: Int> @ "1.shl(width)" = <uninit>
+    <tmp#5: Unit> @ "out(1.shl(width))" = <uninit>

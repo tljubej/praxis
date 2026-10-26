@@ -350,6 +350,11 @@ runtime_symbols! {
     GridWidth = "praxis_grid_width": (Ctx, Gc) -> Gc, Allocates;
     IntAbs = "praxis_int_abs": (Ctx, Gc) -> Gc, AllocatesAndFaults;
     IntAdd = "praxis_int_add": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    // The bit operations (ADR-169): the combinations cannot fault, and a shift
+    // faults on a count outside `0..=63`.
+    IntBitAnd = "praxis_int_bit_and": (Ctx, Gc, Gc) -> Gc, Allocates;
+    IntBitOr = "praxis_int_bit_or": (Ctx, Gc, Gc) -> Gc, Allocates;
+    IntBitXor = "praxis_int_bit_xor": (Ctx, Gc, Gc) -> Gc, Allocates;
     IntCheckedAdd = "praxis_int_checked_add": (Ctx, Gc, Gc) -> Gc, Allocates;
     IntCheckedMul = "praxis_int_checked_mul": (Ctx, Gc, Gc) -> Gc, Allocates;
     IntCheckedSub = "praxis_int_checked_sub": (Ctx, Gc, Gc) -> Gc, Allocates;
@@ -369,9 +374,15 @@ runtime_symbols! {
     IntNe = "praxis_int_ne": (Ctx, Gc, Gc) -> Gc, Pure;
     IntNeg = "praxis_int_neg": (Ctx, Gc) -> Gc, AllocatesAndFaults;
     IntRem = "praxis_int_rem": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    // ADR-170: `rem_euclid` faults on a zero modulus as `%` does, and `pow` on
+    // overflow and on a negative exponent.
+    IntPow = "praxis_int_pow": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    IntRemEuclid = "praxis_int_rem_euclid": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     IntSaturatingAdd = "praxis_int_saturating_add": (Ctx, Gc, Gc) -> Gc, Allocates;
     IntSaturatingMul = "praxis_int_saturating_mul": (Ctx, Gc, Gc) -> Gc, Allocates;
     IntSaturatingSub = "praxis_int_saturating_sub": (Ctx, Gc, Gc) -> Gc, Allocates;
+    IntShl = "praxis_int_shl": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    IntShr = "praxis_int_shr": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     IntSign = "praxis_int_sign": (Ctx, Gc) -> Gc, Allocates;
     IntSub = "praxis_int_sub": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     IntToChar = "praxis_int_to_char": (Ctx, Gc) -> Gc, AllocatesAndFaults;
@@ -631,6 +642,31 @@ mod tests {
                 sym.sig().effect,
                 Effect::Allocates,
                 "`{}` answers a fresh number and cannot fault (§4.12)",
+                sym.name()
+            );
+        }
+    }
+
+    /// **ADR-169 and ADR-170.** The three bit combinations cannot fault, and
+    /// the four rows beside them can.
+    ///
+    /// The split is the assertion. A combination answers for every pair of
+    /// words, so declaring it faulting would put a dead check after every call;
+    /// a shift has a count the word lacks, `rem_euclid` a zero modulus and `pow`
+    /// both an overflow and a negative exponent, so declaring any of those
+    /// `Allocates` would set a fault nothing reads and hand the program the Unit
+    /// sentinel as an `Int` (ADR-088).
+    #[test]
+    fn a_bit_combination_cannot_fault_and_a_shift_remainder_or_power_can() {
+        use RuntimeSymbol::*;
+        for sym in [IntBitAnd, IntBitOr, IntBitXor] {
+            assert_eq!(sym.sig().effect, Effect::Allocates, "{}", sym.name());
+        }
+        for sym in [IntShl, IntShr, IntRemEuclid, IntPow] {
+            assert_eq!(
+                sym.sig().effect,
+                Effect::AllocatesAndFaults,
+                "{}",
                 sym.name()
             );
         }

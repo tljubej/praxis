@@ -1,0 +1,13 @@
+// An Int is a 64-bit two's-complement word, and the bit methods read it as one.
+out(12.bit_and(10))
+out(12.bit_or(10))
+out(12.bit_xor(10))
+out(5.bit_xor(-1))
+out(1.shl(4))
+out(1.shl(63))
+out((-7).shr(1))
+out(-7 / 2)
+
+// Is bit 3 set?
+var flags = 0.bit_or(1.shl(3))
+out(flags.shr(3).bit_and(1) == 1)

@@ -1,0 +1,14 @@
+error: program faulted: an argument this algorithm has no answer for
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    e: Int = -1
+  temps:
+    <tmp#1: Int> @ "1" = 1
+    <tmp#2: Int> @ "-1" = 0
+    <tmp#3: Int> @ "-1" = -1
+    <tmp#5: Int> @ "2" = 2
+    <tmp#6: Int> @ "2.pow(e)" = <uninit>
+    <tmp#7: Unit> @ "out(2.pow(e))" = <uninit>

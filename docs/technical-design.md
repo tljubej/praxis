@@ -464,9 +464,15 @@ contradict it. Division's one overflowing case, `Int::MIN / -1`, is guardable by
 two comparisons that cannot themselves fault. There is **no `_neg` or `_abs`
 form** either — `0.wrapping_sub(x)` and `0.checked_sub(x)` already spell them.
 
-`wrapping_mul` is the row this family exists for: every arithmetic operator is
-checked and the language has no bitwise operators, so modular multiplication has
-no other spelling (REP-46).
+`wrapping_mul` is the row a program reaches for on purpose: a hash or a
+random-number step multiplies modulo 2⁶⁴ by design (REP-46).
+
+**Bits and powers are methods, not operators** (ADR-169, ADR-170).
+`bit_and`, `bit_or` and `bit_xor` read an `Int` as its 64-bit two's-complement
+word and cannot fault. `shl(n)` drops the bits that pass bit 63, `shr(n)` copies
+the sign bit in, and both fault `IntOverflow` on a count outside `0..=63`.
+`rem_euclid(m)` is the remainder in `0..|m|` and faults only on a zero modulus.
+`pow(e)` is checked like `*`, and a negative exponent faults `NoAnswer`.
 
 Division by zero always faults.
 
