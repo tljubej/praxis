@@ -3626,6 +3626,105 @@ fn a_binding_that_reuses_a_prelude_name_is_a_redeclaration() {
     );
 }
 
+// --- anonymous record types in annotations (ADR-187) -----------------------
+
+/// **ADR-187.** A written record type is the type a literal of the same field
+/// set has — in either field order, and in every place a type is written.
+#[test]
+fn a_record_type_annotation_is_the_type_its_literal_has() {
+    for src in [
+        "fn f(p: { lo: Int, hi: Int }) -> Bool { p.lo < p.hi }\nout(f({ lo: 1, hi: 2 }))\nout(f({ hi: 2, lo: 1 }))",
+        "fn mk(n: Int) -> { x: Int, y: Int } { { y: n, x: n } }\nout(mk(1).y)",
+        "var p: { x: Int, y: Int } = { y: 2, x: 1 }\nout(p.x)",
+        "var v: Vec[{ x: Int }] = Vec()\nv.push({ x: 4 })\nout(v[0].x)",
+        "var m: Map[{ x: Int, y: Int }, Text] = Map()\nm[{ y: 2, x: 1 }] = \"a\"\nout(m.len())",
+        "var t: ({ x: Int }, Text) = ({ x: 1 }, \"t\")\nout(t.0.x)",
+        "var f: ({ x: Int }) -> Int = |r| r.x * 10\nout(f({ x: 2 }))",
+        "out([{ x: 1 }].map(|r: { x: Int }| r.x + 1))",
+        "var n: { inner: { a: Int }, b: Text } = { b: \"\", inner: { a: 1 } }\nout(n.inner.a)",
+        "struct S { pos: { x: Int, y: Int } }\nout(S { pos: { y: 2, x: 1 } }.pos.y)",
+        "enum E { P({ x: Int }), Q }\nmatch P({ x: 5 }) {\n    P(r) => out(r.x)\n    Q => out(0)\n}",
+        "fn width(r: { w: Int, h: Int }) -> Int { r.w }\nout(width(parse(\"4x3\", `{h:int}x{w:int}`)))",
+        "fn area(r: {\n    w: Int\n    h: Int\n}) -> Int { r.w * r.h }\nout(area({ h: 3, w: 4 }))",
+    ] {
+        assert!(
+            is_clean_with_lower(src),
+            "{src}\n{:?}",
+            analyze_and_lower_diags(src)
+        );
+    }
+    // The binding's type is the record, rendered as written.
+    assert_eq!(
+        scheme_of("var p: { x: Int, y: Text } = { y: \"t\", x: 1 }", "p").as_deref(),
+        Some("{ x: Int, y: Text }")
+    );
+    assert_eq!(
+        scheme_of("var v: Vec[{ x: Int }] = Vec()", "v").as_deref(),
+        Some("Vec[{ x: Int }]")
+    );
+}
+
+/// **ADR-187.** A value that is not the written record is one type error —
+/// a missing field, an extra one, a field of the wrong type, a value that is
+/// not a record — and a field read the type does not have is one too.
+#[test]
+fn a_value_that_is_not_the_written_record_is_one_error() {
+    for (src, want) in [
+        (
+            "fn f(p: { lo: Int, hi: Int }) -> Int { p.lo }\nout(f({ lo: 1 }))",
+            "Y001: expected ({ lo: Int, hi: Int }) -> Int, found ({ lo: Int }) -> ?T",
+        ),
+        (
+            "fn f(p: { lo: Int }) -> Int { p.lo }\nout(f({ lo: 1, hi: 2 }))",
+            "Y001: expected ({ lo: Int }) -> Int, found ({ lo: Int, hi: Int }) -> ?T",
+        ),
+        (
+            "var p: { lo: Int } = { lo: \"one\" }",
+            "Y001: expected { lo: Int }, found { lo: Text }",
+        ),
+        (
+            "var p: { x: Int } = 1",
+            "Y001: expected { x: Int }, found Int",
+        ),
+        (
+            "fn f(p: { lo: Int, hi: Int }) -> Int { p.mid }\nout(f({ lo: 1, hi: 2 }))",
+            "Y112: no field `mid` on type `{ lo: Int, hi: Int }`",
+        ),
+    ] {
+        assert_eq!(errors_of(src), vec![want.to_string()], "{src}");
+    }
+}
+
+/// **ADR-187.** A record type's field names are fields, not names: none is
+/// looked up, so one spelled like a type, a value or a prelude function is
+/// just a field. The field's *type* is resolved like any annotation, and a
+/// field written twice is `Y008`, as in a `struct` — each once.
+#[test]
+fn a_record_types_field_names_are_never_resolved() {
+    for src in [
+        "fn f(p: { max: Int, out: Text, Int: Bool }) -> Int { p.max }\nout(f({ max: 1, out: \"\", Int: true }))",
+        "var total = 1\nvar p: { total: Int } = { total: total }\nout(p.total)",
+    ] {
+        assert!(errors_of(src).is_empty(), "{src}: {:?}", errors_of(src));
+    }
+    for (src, want) in [
+        (
+            "fn f(p: { lo: Itn, hi: Int }) -> Int { p.hi }\nout(f({ lo: 1, hi: 2 }))",
+            "N002: unknown type `Itn`",
+        ),
+        (
+            "var n = 1\nfn f(p: { lo: n }) -> Int { 1 }\nout(f({ lo: 1 }))",
+            "N003: `n` is a value, not a type",
+        ),
+        (
+            "fn f(p: { x: Int, x: Text }) -> Int { 1 }\nout(f({ x: 1 }))",
+            "Y008: duplicate field `x`",
+        ),
+    ] {
+        assert_eq!(errors_of(src), vec![want.to_string()], "{src}");
+    }
+}
+
 // --- records and match exhaustiveness ---------------------------------------
 
 #[test]

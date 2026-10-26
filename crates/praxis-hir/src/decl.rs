@@ -494,16 +494,17 @@ impl<'a> Annotations<'a> {
     /// something with no type — already reported by resolution as `N002`/`N003`,
     /// or by this pass as `Y007` — and the caller falls back to inference.
     pub(crate) fn resolve(&mut self, ty: &TypeRef) -> Option<Type> {
-        // The wrapper accepts all three annotation node kinds, so its node is
+        // The wrapper accepts all four annotation node kinds, so its node is
         // already the thing to dispatch on.
         self.resolve_node(ty.syntax())
     }
 
-    /// Resolve one annotation node. Total over the three node kinds
+    /// Resolve one annotation node. Total over the four node kinds
     /// [`SyntaxKind::is_type_node`] admits; anything else is `None`.
     fn resolve_node(&mut self, node: &SyntaxNode) -> Option<Type> {
         match node.kind() {
             SyntaxKind::TYPE_REF => self.resolve_named_or_grouped(node),
+            SyntaxKind::RECORD_TYPE => self.resolve_record_type(node),
             SyntaxKind::TUPLE_TYPE => {
                 let els = self.resolve_children(node);
                 Some(tuple_or_degenerate(self.db, els))
@@ -556,6 +557,52 @@ impl<'a> Annotations<'a> {
                 self.collection_from_name(name.text(), type_args, node.text_range())
             }
         }
+    }
+
+    /// `{ name: T, … }` — an anonymous record type (§5.6, ADR-187).
+    ///
+    /// Built through the same [`TypeDb::record`] a record *literal* is, so an
+    /// annotation and a value of one field set are one type, and the shape has
+    /// one canonical field order whichever was written first (ADR-152). A field
+    /// whose type does not resolve becomes a fresh variable, as a tuple element
+    /// does, so one bad field does not discard the shape. A field named twice is
+    /// `Y008`, as it is in a `struct`, and builds no record: which of the two
+    /// types the program meant is not a question this can answer.
+    fn resolve_record_type(&mut self, node: &SyntaxNode) -> Option<Type> {
+        let list = node
+            .children()
+            .find(|c| c.kind() == SyntaxKind::FIELD_LIST)?;
+        let mut fields: Vec<(String, Type)> = Vec::new();
+        let mut repeated = false;
+        for field in list.children().filter(|c| c.kind() == SyntaxKind::FIELD) {
+            // A field with no name is the parser's to report, and has been.
+            let Some(name) = direct_ident(&field) else {
+                continue;
+            };
+            let ty = field
+                .children()
+                .find(|c| c.kind().is_type_node())
+                .and_then(|t| self.resolve_node(&t))
+                .unwrap_or_else(|| self.db.fresh_var());
+            if fields.iter().any(|(seen, _)| seen == name.text()) {
+                let at = self.file_span(name.text_range());
+                self.diagnostics.push(crate::diagnostics::duplicate_member(
+                    at,
+                    "field",
+                    name.text(),
+                ));
+                repeated = true;
+                continue;
+            }
+            fields.push((name.text().to_string(), ty));
+        }
+        if repeated {
+            return None;
+        }
+        // The check above is what makes this infallible: `FieldSet` refuses a
+        // repeated name and there is no other way to build one.
+        let set = FieldSet::from_pairs(fields).ok()?;
+        Some(self.db.record(None, set))
     }
 
     /// Resolve every type-node child of `node`, in order. An unresolvable child

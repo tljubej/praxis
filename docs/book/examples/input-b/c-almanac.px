@@ -23,17 +23,21 @@ out(almanac.maps.len())
 out(almanac.maps.get(0).source)
 out(almanac.maps.get(0).destination)
 
-// An anonymous record type has no name to write in an annotation, so the
-// mapping is done in place rather than in a helper that would have to name it.
+// One map applied to one value. The ranges' record type is written out in the
+// signature, as any anonymous record type can be.
+fn through(v: Int, ranges: Vec[{ destination: Int, source: Int, length: Int }]) -> Int {
+    for r in ranges {
+        if v >= r.source && v < r.source + r.length {
+            return r.destination + (v - r.source)
+        }
+    }
+    v
+}
+
 var locations = almanac.seeds.values.map(|seed| {
     var v = seed
     for m in almanac.maps {
-        for r in m.ranges {
-            if v >= r.source && v < r.source + r.length {
-                v = r.destination + (v - r.source)
-                break
-            }
-        }
+        v = through(v, m.ranges)
     }
     v
 })

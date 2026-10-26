@@ -966,28 +966,102 @@ impl<'t> Parser<'t> {
         self.bump(); // `struct`
         self.expect(SyntaxKind::Ident, "struct name");
         self.expect(SyntaxKind::L_BRACE, "`{` to begin struct fields");
+        self.parse_field_list("struct fields", "`}` to end struct fields");
+        self.finish_node(); // STRUCT_ITEM
+        true
+    }
+
+    /// The `name: Type` members after a `{`, and the `}` that ends them, as one
+    /// `FIELD_LIST` of `FIELD`s — a `struct` body, and an anonymous record type
+    /// (ADR-187), which is the same list with no name in front of it. The `{`
+    /// is the caller's; `members` names the list in a separator report and
+    /// `close` is what the missing `}` is reported as.
+    fn parse_field_list(&mut self, members: &str, close: &str) {
         self.start_node(SyntaxKind::FIELD_LIST);
         if !self.at(SyntaxKind::R_BRACE) {
             loop {
                 let before = self.meaningful_index();
-                self.start_node(SyntaxKind::FIELD);
-                self.expect(SyntaxKind::Ident, "field name");
-                self.expect(SyntaxKind::COLON, "`:` before field type");
-                self.parse_type();
-                self.finish_node();
+                if self.at(SyntaxKind::Ident) {
+                    self.start_node(SyntaxKind::FIELD);
+                    self.bump(); // the field name
+                    self.expect(SyntaxKind::COLON, "`:` before field type");
+                    self.parse_type();
+                    self.finish_node();
+                } else {
+                    self.skip_unnamed_field();
+                }
                 // A comma **or** a line break separates fields — §4.5's own
                 // `struct Point { x: Int\n y: Int }` writes the second, and a
                 // trailing comma closes the list either way.
-                if !self.member_separator("struct fields") {
+                //
+                // Not `member_separator`: that stops the list at anything that
+                // cannot begin a member, and for a field list that is the one
+                // place to keep going — the next turn skips the bad member with
+                // one report, where stopping leaves the rest of the list to be
+                // read as statements.
+                let comma = self.eat(SyntaxKind::COMMA);
+                // A `)` or `]` closes something around the list, so the list
+                // itself was never closed: stop, and let the missing `}` be the
+                // one report.
+                if self.at(SyntaxKind::R_BRACE)
+                    || self.at(SyntaxKind::R_PAREN)
+                    || self.at(SyntaxKind::R_BRACK)
+                    || self.at_end()
+                {
                     break;
+                }
+                if !comma && !self.newline_before() && self.at(SyntaxKind::Ident) {
+                    let span = self.current_span();
+                    self.error_with(
+                        DiagCode::ExpectedStatementSeparator,
+                        span,
+                        format!("expected `,` or a line break between {members}"),
+                    );
                 }
                 self.ensure_progress(before);
             }
         }
-        self.expect(SyntaxKind::R_BRACE, "`}` to end struct fields");
+        self.expect(SyntaxKind::R_BRACE, close);
         self.finish_node(); // FIELD_LIST
-        self.finish_node(); // STRUCT_ITEM
-        true
+    }
+
+    /// A field that does not begin with its name — `{ 1: Int }` — reported
+    /// once, and skipped up to the separator or the `}` that ends it, or a `)`
+    /// or `]` that closes something around the list.
+    ///
+    /// `expect` would report the missing name, then the missing `:`, then the
+    /// missing type, then a `}` the list never reached, and leave the rest of
+    /// the declaration to be read as statements: fifteen reports for one wrong
+    /// token in a `struct` body. Skipping the member instead keeps the report to
+    /// the mistake and the rest of the list — and of the signature or
+    /// declaration around it — parsing as written. Brackets inside the skipped
+    /// member are balanced, so a `,` or `}` nested in it does not end it.
+    fn skip_unnamed_field(&mut self) {
+        self.start_node(SyntaxKind::PARSE_ERROR);
+        let span = self.current_span();
+        self.error(span, "expected field name");
+        let mut depth = 0usize;
+        let mut first = true;
+        while !self.at_end() {
+            let at_member_edge = self.at(SyntaxKind::COMMA)
+                || self.at(SyntaxKind::R_BRACE)
+                || self.at(SyntaxKind::R_PAREN)
+                || self.at(SyntaxKind::R_BRACK)
+                || (!first && self.newline_before());
+            if depth == 0 && at_member_edge {
+                break;
+            }
+            match self.peek() {
+                SyntaxKind::L_BRACE | SyntaxKind::L_PAREN | SyntaxKind::L_BRACK => depth += 1,
+                SyntaxKind::R_BRACE | SyntaxKind::R_PAREN | SyntaxKind::R_BRACK => {
+                    depth = depth.saturating_sub(1);
+                }
+                _ => {}
+            }
+            self.bump();
+            first = false;
+        }
+        self.finish_node();
     }
 
     /// Whether another member of a brace-delimited declaration follows, having
@@ -2107,12 +2181,15 @@ impl<'t> Parser<'t> {
     /// type := atom_type ("->" type)?       // function types, right-assoc
     /// atom_type := Ident                   // scalar: Int, Text, Bool, ...
     ///            | "(" [type ("," type)*] ")"  // tuple (≥2) or grouped type
+    ///            | "{" [Ident ":" type (("," | newline) Ident ":" type)*] "}"
+    ///                                      // anonymous record type (ADR-187)
     /// ```
     ///
     /// A scalar or grouped type becomes a [`TYPE_REF`](SyntaxKind::TYPE_REF); a
     /// parenthesized two-or-more-element list becomes a
-    /// [`TUPLE_TYPE`](SyntaxKind::TUPLE_TYPE); anything followed by `->` wraps in
-    /// an [`FN_TYPE`](SyntaxKind::FN_TYPE). Unknown identifiers (e.g. a typo or a
+    /// [`TUPLE_TYPE`](SyntaxKind::TUPLE_TYPE); a braced field list becomes a
+    /// [`RECORD_TYPE`](SyntaxKind::RECORD_TYPE); anything followed by `->` wraps
+    /// in an [`FN_TYPE`](SyntaxKind::FN_TYPE). Unknown identifiers (e.g. a typo or a
     /// reserved-but-unused scalar like `Float`) parse as `TYPE_REF` and are
     /// rejected by name resolution (`N002`), not by the parser.
     fn parse_type(&mut self) {
@@ -2126,13 +2203,14 @@ impl<'t> Parser<'t> {
             self.start_node_at(cp, SyntaxKind::FN_TYPE);
             self.finish_node();
         }
-        // A scalar atom is already a TYPE_REF; a tuple/group is TUPLE_TYPE; an
-        // arrow-wrapped one is FN_TYPE. The node is on the builder.
+        // A scalar atom is already a TYPE_REF; a tuple/group is TUPLE_TYPE; a
+        // braced field list is RECORD_TYPE; an arrow-wrapped one is FN_TYPE.
+        // The node is on the builder.
     }
 
     /// Parse one atomic type (no `->`). Emits exactly one node onto the builder:
     /// [`TYPE_REF`] for a scalar or grouped type, [`TUPLE_TYPE`] for two or more
-    /// comma-separated elements. A scalar name followed by `[T]` or `[K, V]` is
+    /// comma-separated elements, [`RECORD_TYPE`] for `{ name: T, … }`. A scalar name followed by `[T]` or `[K, V]` is
     /// a collection type (§4.4) — also emitted as `TYPE_REF` with the bracketed
     /// args as children.
     fn parse_atom_type(&mut self) {
@@ -2158,6 +2236,17 @@ impl<'t> Parser<'t> {
                 self.expect(SyntaxKind::R_BRACK, "`]`");
                 self.finish_node(); // wraps name + args into one TYPE_REF
             }
+            return;
+        }
+        if self.at(SyntaxKind::L_BRACE) {
+            // `{ name: T, … }` — an anonymous record type (§5.6, ADR-187). No
+            // block can stand in type position, so a `{` here is always one;
+            // the field list is a `struct` body's, read by the same function.
+            self.eat_trivia();
+            self.start_node(SyntaxKind::RECORD_TYPE);
+            self.bump(); // `{`
+            self.parse_field_list("record type fields", "`}` to end the record type");
+            self.finish_node();
             return;
         }
         if self.at(SyntaxKind::L_PAREN) {
@@ -3524,6 +3613,104 @@ mod tests {
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         let kinds = construct_names(&out.tree);
         assert!(kinds.contains(&SyntaxKind::FN_TYPE));
+    }
+
+    /// **ADR-187.** `{ name: T, … }` in type position is a `RECORD_TYPE`
+    /// holding a struct body's `FIELD_LIST` — in every place a type is
+    /// written, nested in every other type form, and across lines.
+    #[test]
+    fn a_record_type_parses_wherever_a_type_is_written() {
+        for src in [
+            "fn f(p: { lo: Int, hi: Int }) -> Bool { p.lo < p.hi }",
+            "fn mk() -> { x: Int } { { x: 1 } }",
+            "var p: { x: Int, y: Int } = { x: 1, y: 2 }",
+            "var v: Vec[{ x: Int }] = Vec()",
+            "var m: Map[{ x: Int }, { y: Text }] = Map()",
+            "var t: ({ x: Int }, Int) = ({ x: 1 }, 2)",
+            "var f: ({ x: Int }) -> { y: Int } = |r| { y: r.x }",
+            "var g = |r: { x: Int }| r.x",
+            "var n: { inner: { a: Int }, b: Text } = { b: \"\", inner: { a: 1 } }",
+            "struct S { pos: { x: Int, y: Int } }",
+            "enum E { P({ x: Int }) }",
+            "fn f(p: {\n    w: Int\n    h: Int,\n}) -> Int { p.w }",
+            "var e: {} = 1",
+        ] {
+            let out = parse_text(src);
+            assert!(out.diagnostics.is_empty(), "{src}: {:?}", out.diagnostics);
+            let kinds = construct_names(&out.tree);
+            assert!(kinds.contains(&SyntaxKind::RECORD_TYPE), "{src}");
+        }
+        // The shape: the fields are a struct body's, so every consumer of a
+        // `FIELD` reads them the same way.
+        let out = parse_text("var p: { x: Int, y: Text } = 1");
+        let record = out
+            .tree
+            .descendants()
+            .find(|n| n.kind() == SyntaxKind::RECORD_TYPE)
+            .expect("a record type");
+        let list = record
+            .children()
+            .find(|n| n.kind() == SyntaxKind::FIELD_LIST)
+            .expect("a field list");
+        let fields: Vec<String> = list
+            .children()
+            .filter(|n| n.kind() == SyntaxKind::FIELD)
+            .map(|f| f.text().to_string())
+            .collect();
+        assert_eq!(fields, vec!["x: Int", "y: Text"]);
+    }
+
+    /// **ADR-187.** A mistake inside a record type — or a `struct` body, which
+    /// is the same list — is one report, and the signature around it parses as
+    /// written: no lost function body, no tokens read as statements.
+    #[test]
+    fn a_mistake_in_a_field_list_is_one_report() {
+        for (src, message) in [
+            (
+                "fn f(p: { lo: Int) -> Int { 1 }",
+                "expected `}` to end the record type",
+            ),
+            (
+                "fn f(p: { lo Int }) -> Int { 1 }",
+                "expected `:` before field type",
+            ),
+            (
+                "fn f(p: { 1: Int, hi: Int }) -> Int { p.hi }",
+                "expected field name",
+            ),
+            (
+                "fn f(p: { (a, b): Int }) -> Int { 1 }",
+                "expected field name",
+            ),
+            (
+                "fn f(p: { x: Int 1 }) -> Int { p.x }",
+                "expected field name",
+            ),
+            (
+                "fn f(p: { , x: Int }) -> Int { p.x }",
+                "expected field name",
+            ),
+            ("struct S { 1: Int, y: Int }", "expected field name"),
+            ("struct T { x: Int\n  1\n  y: Int }", "expected field name"),
+            (
+                "struct U { x: Int y: Int }",
+                "expected `,` or a line break between struct fields",
+            ),
+            (
+                "fn f(p: { x: Int y: Int }) -> Int { p.x }",
+                "expected `,` or a line break between record type fields",
+            ),
+        ] {
+            let out = parse_text(src);
+            let messages: Vec<&str> = out.diagnostics.iter().map(|d| d.message()).collect();
+            assert_eq!(messages.len(), 1, "{src}: {messages:?}");
+            assert!(messages[0].starts_with(message), "{src}: {messages:?}");
+            // The function after the signature is still a function.
+            if src.starts_with("fn") {
+                let kinds = construct_names(&out.tree);
+                assert!(kinds.contains(&SyntaxKind::BLOCK_EXPR), "{src}");
+            }
+        }
     }
 
     #[test]

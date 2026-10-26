@@ -34,13 +34,14 @@
 //! A hint carries a `TextEdit` that writes the annotation into the file — but
 //! **only where the annotation is both legal and spellable**: on a `fn`/closure
 //! parameter or a `var` (a `for` variable has no annotation syntax), and only
-//! when the rendered type is one the parser would read back. `?T` is not, and
-//! neither is an anonymous record; those hints show and cannot be accepted,
-//! which is better than an edit that does not compile.
+//! when the type is one the parser would read back. `?T` is not, and neither is
+//! an anonymous enum; those hints show and cannot be accepted, which is better
+//! than an edit that does not compile. An anonymous record is, since ADR-187.
 
 use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Range, TextEdit};
 use praxis_hir::SymbolKind;
 use praxis_syntax::{SyntaxKind, SyntaxNode, SyntaxToken};
+use praxis_typeck::{CollectionCtor, Type, TypeData, TypeDb};
 use rowan::{NodeOrToken, TextRange};
 
 use crate::position::Encoding;
@@ -98,6 +99,10 @@ fn binding_hints(snapshot: &Snapshot, enc: Encoding) -> Vec<(u32, InlayHint)> {
         let Some(rendered) = symbol.rendered_type(db) else {
             continue;
         };
+        let spellable = symbol
+            .scheme
+            .as_ref()
+            .is_some_and(|s| !s.is_polymorphic() && is_spellable(db, s.body()));
         let at = u32::from(range.end());
         out.push((
             at,
@@ -110,7 +115,7 @@ fn binding_hints(snapshot: &Snapshot, enc: Encoding) -> Vec<(u32, InlayHint)> {
                 // it, because naming that variable properly is exactly what
                 // took the `?` away, so the binder list is what answers here.
                 text_edits: owner
-                    .filter(|_| is_spellable(&rendered) && symbol.enclosing_binders.is_empty())
+                    .filter(|_| spellable && symbol.enclosing_binders.is_empty())
                     .map(|_| {
                         vec![TextEdit {
                             range: Range {
@@ -222,19 +227,28 @@ fn has_annotation(owner: &SyntaxNode) -> bool {
     owner.children().any(|c| c.kind().is_type_node())
 }
 
-/// Whether a rendered type is one the parser would read back as an annotation.
+/// Whether a type is one the parser would read back as an annotation, so its
+/// rendering can be written into the file.
 ///
-/// Deliberately narrow. `?T` names a variable nothing binds, `{ x: Int }` is a
-/// structural record with no annotation syntax, and a function type's spelling
-/// is not this module's to guess — so those hints show and offer no edit.
-///
-/// It is a test on the *spelling* and so cannot see a variable an enclosing
-/// scheme quantified, which renders as the plain name `T`; the caller answers
-/// that from the binder list beside the type.
-fn is_spellable(rendered: &str) -> bool {
-    !rendered.is_empty()
-        && !rendered.contains('?')
-        && !rendered.contains('{')
-        && !rendered.contains('>')
-        && !rendered.contains("forall")
+/// Asked of the type and not of its spelling, because the spelling cannot tell
+/// the two brace forms apart: an anonymous record `{ x: Int }` is writable
+/// (ADR-187), and a one-variant anonymous enum renders `{ A(Int) }` and is not.
+/// Deliberately narrow otherwise: a type variable names nothing the parser
+/// knows, `Seq` is compiler-internal, and a function type's spelling is not this
+/// module's to guess — so those hints show and offer no edit. A variable an
+/// enclosing scheme quantified is the caller's to answer, from the binder list.
+fn is_spellable(db: &TypeDb, ty: Type) -> bool {
+    let all = |types: &[Type]| types.iter().all(|t| is_spellable(db, *t));
+    match db.data(db.follow(ty)) {
+        TypeData::Scalar(_) | TypeData::Unit | TypeData::Never => true,
+        TypeData::Tuple(elements) => all(elements),
+        TypeData::Collection { ctor, args } => *ctor != CollectionCtor::Seq && all(args),
+        TypeData::Record { def, args } => {
+            let rdef = db.record_def(*def);
+            let fields: Vec<Type> = rdef.fields.iter().map(|f| f.ty).collect();
+            all(args) && (rdef.name.is_some() || all(&fields))
+        }
+        TypeData::Enum { def, args } => db.enum_def(*def).name.is_some() && all(args),
+        TypeData::Func { .. } | TypeData::Var(_) => false,
+    }
 }

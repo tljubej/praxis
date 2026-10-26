@@ -56,10 +56,10 @@ fn every_corpus_program_runs_and_prints_the_answer_it_documents() {
     // **The floor is the actual count, not a comfortable margin below it**: a
     // slack floor is a floor nothing can be checked against. Bumping it when a
     // program lands is the price of the gate and the tree stating one fact.
-    // Today: 34 under `tests/aoc-corpus`, 13 under `tests/input-parsers`.
+    // Today: 52 under `tests/aoc-corpus`, 13 under `tests/input-parsers`.
     assert!(
-        programs.len() >= 47,
-        "expected at least 47 programs in the corpus under {}, found {}. \
+        programs.len() >= 65,
+        "expected at least 65 programs in the corpus under {}, found {}. \
          If you added one, raise this floor; if you removed one, say why.",
         root.display(),
         programs.len()

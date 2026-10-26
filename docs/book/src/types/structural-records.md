@@ -138,6 +138,82 @@ an operand is still required cannot be that block, because the block comes after
 a complete condition. So `if { hit: true }.hit { … }` reads both braces the way
 you would expect.
 
+## Writing its type
+
+The type is written the way it prints: the fields between braces, each a name,
+a `:` and a type, separated by commas or line breaks. It is a `struct` body with
+no name in front of it, and it goes anywhere a type does — a parameter, a return
+type, a `var`, a collection's argument, a tuple, a function type, a `struct`'s
+field.
+
+```praxis
+// A record type is written like a `struct` body with no name in front of it.
+// A literal of the same fields is the same type, in either order.
+fn area(r: { w: Int, h: Int }) -> Int {
+    r.w * r.h
+}
+
+var rooms: Vec[{ w: Int, h: Int }] = read lines(`{w:int}x{h:int}`)
+for room in rooms {
+    out(area(room))
+}
+out(area({ h: 5, w: 2 }))
+
+// The annotation is written first, so its order is the one values print in.
+var corner: { x: Int, y: Int } = { y: 7, x: 3 }
+out(corner)
+```
+
+Given
+
+```text
+3x4
+10x10
+```
+
+it prints
+
+```text
+12
+100
+10
+{ x: 3, y: 7 }
+```
+
+The annotation is the same type a literal or a template of those fields
+produces, so `area` takes the parsed rows and the hand-written room alike, and
+the literal that lists `h` first is no different. Field names are names of
+fields, not of anything in scope: `{ max: Int }` is a record with a field called
+`max`, and nothing is looked up.
+
+A value that is not that record is the one error it would be against any other
+type, at the place the value meets it:
+
+```praxis
+fn area(r: { w: Int, h: Int }) -> Int {
+    r.w * r.h
+}
+
+out(area({ w: 2 }))
+```
+
+```console
+$ praxis check written-type-mismatch.px --color never
+```
+
+```text
+error[Y001]: expected ({ w: Int, h: Int }) -> Int, found ({ w: Int }) -> ?T
+
+  written-type-mismatch.px:5:5
+  5 | out(area({ w: 2 }))
+    |     ^^^^^^^^^^^^^^ expected ({ w: Int, h: Int }) -> Int, found ({ w: Int }) -> ?T
+
+praxis: 1 error(s)
+```
+
+The `{` in a type is always a record type, because no block can stand there. In
+an expression it is the literal, decided by the rule above.
+
 ## Same fields, same type
 
 Two anonymous records are the same type when their field-name sets match and
@@ -293,6 +369,10 @@ canonical, and the read would answer the wrong field with nothing to report.
 All this costs is that display order depends on where the *first* spelling
 appears in the file. A program with a single spelling of each shape — which is
 nearly all of them — cannot tell.
+
+A written type is a spelling too, and counts where it is written. A `var`'s
+annotation comes before its value, which is why `corner` in [Writing its
+type](#writing-its-type) prints `x` first.
 
 ## Nominal identity is a definition applied to arguments
 

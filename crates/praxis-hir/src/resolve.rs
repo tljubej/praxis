@@ -1308,8 +1308,21 @@ impl Resolver {
     /// lookup against a scope of its own.
     fn check_type_annotation(&mut self, scope: ScopeId, ty: &praxis_ast::TypeRef) {
         let syntax = ty.syntax();
+        // A record type's field names (ADR-187) are names of *fields*, not of
+        // types: the `lo` in `{ lo: Int }` is looked up nowhere, as the `lo` in
+        // a `struct` body is not. Only the field's type is. Nor is a name the
+        // parser could not place: it has reported the member already, and a
+        // second report about a type nobody wrote would be the cascade.
         for tok in syntax.descendants_with_tokens().filter_map(|e| match e {
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::Ident => Some(t),
+            NodeOrToken::Token(t)
+                if t.kind() == SyntaxKind::Ident
+                    && !matches!(
+                        t.parent().map(|p| p.kind()),
+                        Some(SyntaxKind::FIELD | SyntaxKind::PARSE_ERROR)
+                    ) =>
+            {
+                Some(t)
+            }
             _ => None,
         }) {
             let name = tok.text();

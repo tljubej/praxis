@@ -549,10 +549,14 @@ three: match arms, the `for` binding, and closure parameters.
 type      := atom_type ("->" type)?                -- function type, right-associative
 atom_type := Ident ("[" type ("," type)* ","? "]")?
            | "(" (type ("," type)* ","?)? ")"      -- tuple (2+) or grouped type
+           | "{" (field (member_sep field)* member_sep?)? "}"  -- anonymous record
 ```
 
 `A -> B -> C` is `A -> (B -> C)`. A parenthesized single type is that type; two
-or more is a tuple. An unknown identifier parses fine here and is rejected by
+or more is a tuple. A braced field list is an
+[anonymous record type](../types/structural-records.md#writing-its-type), with
+the fields a `struct` body has; no block can stand in type position, so the `{`
+is never ambiguous here. An unknown identifier parses fine here and is rejected by
 name resolution — so a typo in a type annotation is `N002: unknown type` and not
 a syntax error. Unlike `N001`, which suggests the nearest name in scope, `N002`
 carries no suggestion.

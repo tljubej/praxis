@@ -1,10 +1,10 @@
 # What closing handover 33 turned up: two silent wrong answers, two noisy diagnostics, and three things in the tooling
 
 **Date:** 2026-10-26
-**Status:** **open — items 1, 2, 3, 5, 6 and 7 are fixed**, each with a
-**Fixed** line below it. The user decided both **Ask first** items: item 2 is
-refused (a binding that reuses a prelude name is `N004`, ADR-186), and item 4 is
-a record type writable in an annotation. Item 4 is still to do.
+**Status:** **closed — all seven items are fixed**, each with a **Fixed** line
+below it. The user decided both **Ask first** items: item 2 is refused (a binding
+that reuses a prelude name is `N004`, ADR-186), and item 4 is a record type
+writable in an annotation (ADR-187). Items 1, 2 and 4 are ADR-185 to ADR-187.
 **Build:** every reproduction below was run against `target/debug/praxis` built
 from `6638ec8`, the commit that closed
 [handover 33](./33-what-the-docs-pass-left.md). Run them against the current
@@ -273,6 +273,41 @@ writable in an annotation?
 
 Either way, the gate is a `praxis check` test asserting the program above is
 exactly one error, or none.
+
+**Fixed** ([ADR-187](../decisions/187-an-anonymous-record-type-is-written-like-a-struct-body.md)),
+as the user decided: yes, with the full treatment. In type position `{` begins a
+new `RECORD_TYPE` node holding a `struct` body's `FIELD_LIST` of `FIELD`s, read
+by the same `parse_field_list` the `struct` uses — fields separated by commas or
+line breaks, a trailing one allowed, `{}` the empty record — and admitted by
+`is_type_node`, so every annotation walker sees it. `Annotations::resolve_record_type`
+builds it through `TypeDb::record(None, …)`, the door a literal uses, so the
+annotation is the literal's and the template's type in either field order
+(ADR-152); a bad field type is a fresh variable plus its own error, and a field
+named twice is `Y008`. Resolution skips a field's own name, so `{ max: Int }`
+looks nothing up. Inference resolves a `var`'s annotation before its
+initializer, so the annotation, written first, fixes the shape's display order.
+The field list's recovery is now a list's: a field that does not begin with its
+name is one report and is skipped, and a `)` or `]` ends an unclosed list — which
+also takes `struct S { 1: Int, y: Int }` from fifteen errors to one. The program
+above checks clean and prints `true`. In the editor, inlay hints decide
+spellability on the type, so a record's hint carries its edit while a one-variant
+anonymous enum (`{ N(Int) }`) still does not, and document symbols no longer list
+a record type's fields as the enclosing `struct`'s. Gate:
+`check::a_record_type_in_an_annotation_checks_clean_and_runs` (the program above
+clean and printing `true`/`false` for both field orders; a bad field type exactly
+one `N002`) failed before with the `P001` cascade. Also
+`parse::tests::a_record_type_parses_wherever_a_type_is_written` and
+`a_mistake_in_a_field_list_is_one_report`; `infer_tests::a_record_type_annotation_is_the_type_its_literal_has`,
+`a_value_that_is_not_the_written_record_is_one_error` and
+`a_record_types_field_names_are_never_resolved`; the LSP's
+`document_symbols_do_not_list_a_record_types_fields_as_members` (which failed
+first), `a_record_types_fields_highlight_as_a_struct_bodys_do` and the two inlay
+tests; and `tests/aoc-corpus/adr187_record_type_annotations.px` (AoC 2018 day 3
+on the example; the corpus floor is now its real count, 65). The book:
+structural-records.md gains "Writing its type" with `types-a/written-type.px`
+and `types-a/written-type-mismatch.px`; the grammar appendix, the technical
+design's §5.6, both editor chapters and the cookbook's almanac (which now names
+its ranges' type in a helper) say the type is writable.
 
 ## 5. A malformed call in a template capture is underlined by one character
 

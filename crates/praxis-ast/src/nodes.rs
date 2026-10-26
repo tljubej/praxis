@@ -319,12 +319,14 @@ pub fn breakpoint_marker(stmt: &SyntaxNode) -> Option<Breakpoint> {
 // Type references
 // ---------------------------------------------------------------------------
 
-/// A type written in source: a scalar name, a tuple, or a function type.
+/// A type written in source: a scalar name, a tuple, a function type, or an
+/// anonymous record type.
 ///
-/// The parser emits one of three node kinds for an annotation — [`K::TYPE_REF`]
+/// The parser emits one of four node kinds for an annotation — [`K::TYPE_REF`]
 /// for a name (with or without bracketed arguments), [`K::TUPLE_TYPE`] for
-/// `(T, U)`, [`K::FN_TYPE`] for `(P) -> R` — and this wrapper accepts all
-/// three, so that a written type is seen as one in every annotation position
+/// `(T, U)`, [`K::FN_TYPE`] for `(P) -> R`, [`K::RECORD_TYPE`] for
+/// `{ x: T }` (ADR-187) — and this wrapper accepts all four, so that a written
+/// type is seen as one in every annotation position
 /// (`var`, parameters, return types, struct fields, enum payloads) rather than
 /// discarded for inference to reinvent.
 ///
@@ -335,8 +337,8 @@ pub struct TypeRef {
     syntax: SyntaxNode,
 }
 impl AstNode for TypeRef {
-    /// The kind a *name* annotation has. `cast` accepts the other two type node
-    /// kinds as well — see [`SyntaxKind::is_type_node`](praxis_syntax::SyntaxKind::is_type_node).
+    /// The kind a *name* annotation has. `cast` accepts the other three type
+    /// node kinds as well — see [`SyntaxKind::is_type_node`](praxis_syntax::SyntaxKind::is_type_node).
     const KIND: K = K::TYPE_REF;
     /// Accepts every node kind an annotation can be, not just [`Self::KIND`].
     fn cast(syntax: SyntaxNode) -> Option<Self> {

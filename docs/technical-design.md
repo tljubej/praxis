@@ -714,6 +714,10 @@ order, which is what the original sentence here promised.
 
 An anonymous record is written as well as derived: `{ x: 1, y: 2 }` is a record
 literal with no head, admitted wherever a `{` cannot open a block (ADR-152).
+Its **type** is written too: `{ x: Int, y: Int }` in any annotation is a `struct`
+body with no name, and it is the type a literal or a template of that field set
+has (ADR-187). A written type is a spelling for the order rule above, counted
+where it is written.
 
 **Canonicalization is for anonymous shapes only**, and a record the *runtime*
 builds is therefore nominal (ADR-158). The runtime fixes a value's layout before

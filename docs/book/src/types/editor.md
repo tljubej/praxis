@@ -137,9 +137,10 @@ The edit is offered only where the annotation would be both **legal** and
 - Spellable: the rendered type has to be one the parser reads back. `?T` is not,
   and neither is the `T` of a scheme — the language has no syntax for writing a
   type variable, so `pair`'s `item: T` above shows with no edit. Neither is an
-  anonymous record. Neither is a function type, whose spelling this module
-  deliberately does not guess — which is why `f: (Int) -> Int` above shows with
-  no edit while `q: Int` beside it has one.
+  anonymous *enum*, the type a `choice(…)` derives, which renders in braces and
+  has no annotation syntax. Neither is a function type, whose spelling this
+  module deliberately does not guess — which is why `f: (Int) -> Int` above
+  shows with no edit while `q: Int` beside it has one.
 
 ```praxis
 var points = read lines(`{x:int},{y:int}`)
@@ -153,11 +154,12 @@ On the two-line input `1,2` / `3,4`:
 5
 ```
 
-Neither hint on that file can be accepted, for the second reason:
-`points: Vec[{ x: Int, y: Int }]` and `first: { x: Int, y: Int }` name
-[anonymous records](structural-records.md), which the language has no annotation
-syntax for. Showing a hint that cannot be applied is better than offering an edit
-that would not compile.
+Both hints on that file can be accepted: `points: Vec[{ x: Int, y: Int }]` and
+`first: { x: Int, y: Int }` name [anonymous records](structural-records.md#writing-its-type),
+and a record type is written the way it prints. The braces are not the test —
+a one-case `choice` renders as `{ N(Int) }` and is still refused — because
+spellability is decided on the type, not on its text. Showing a hint that cannot
+be applied is better than offering an edit that would not compile.
 
 A language-server test — `applying_a_hints_edit_keeps_the_file_clean` — applies
 every edit a file's hints carry and asserts the result still checks with no

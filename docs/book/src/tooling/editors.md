@@ -268,8 +268,8 @@ than being hidden — as `T` where the enclosing `fn`'s scheme quantifies it and
 — because hiding it would make "no hint" mean both *the source already says this*
 and *nothing named this*. And a hint carries an edit that writes the annotation
 into the file only where the annotation is legal and spellable: a `for` variable
-has no annotation syntax, and neither a type variable nor an anonymous record is
-something the parser would read back. Those hints show and cannot be accepted,
+has no annotation syntax, and neither a type variable nor an anonymous enum is
+something the parser would read back. An anonymous record is, and is offered. Those hints show and cannot be accepted,
 which beats an edit that does not compile.
 
 The server has no setting to turn them off. `editor.inlayHints.enabled` is the

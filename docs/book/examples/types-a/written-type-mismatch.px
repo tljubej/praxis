@@ -1,0 +1,5 @@
+fn area(r: { w: Int, h: Int }) -> Int {
+    r.w * r.h
+}
+
+out(area({ w: 2 }))

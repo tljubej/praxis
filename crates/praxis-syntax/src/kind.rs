@@ -291,9 +291,10 @@ pub enum SyntaxKind {
     ENUM_ITEM,
     /// One variant of an enum: `Name` or `Name(Type, …)`.
     ENUM_VARIANT,
-    /// The `{ field: Type, … }` body of a struct declaration.
+    /// The `{ field: Type, … }` body of a struct declaration, or of an
+    /// anonymous [`RECORD_TYPE`](Self::RECORD_TYPE).
     FIELD_LIST,
-    /// A single `name: Type` field of a struct.
+    /// A single `name: Type` field of a struct or a record type.
     FIELD,
     /// A `Name { field: expr, … }` record-literal expression (§4.5).
     RECORD_LIT_EXPR,
@@ -428,6 +429,10 @@ pub enum SyntaxKind {
     TUPLE_TYPE,
     /// A function type `(P0, P1, …) -> R`.
     FN_TYPE,
+    /// An anonymous record type `{ name: T, … }` (§5.6, ADR-187): a
+    /// [`FIELD_LIST`](Self::FIELD_LIST) of [`FIELD`](Self::FIELD)s, the shape a
+    /// `struct` body has, with no name in front of it.
+    RECORD_TYPE,
     /// A parse-error placeholder node wrapping tokens the parser could not
     /// place. Recovery (§15.2) emits these so the tree stays well-formed.
     PARSE_ERROR,
@@ -507,9 +512,9 @@ impl SyntaxKind {
             .collect()
     }
 
-    /// Whether this kind is one of the three shapes a written type annotation
-    /// can take: a name (with or without bracketed arguments), a tuple, or a
-    /// function type.
+    /// Whether this kind is one of the four shapes a written type annotation
+    /// can take: a name (with or without bracketed arguments), a tuple, a
+    /// function type, or an anonymous record type.
     ///
     /// The set lives here, once, because everything that looks at an annotation
     /// needs the same answer: `praxis_ast::TypeRef::cast` accepts exactly these
@@ -518,7 +523,10 @@ impl SyntaxKind {
     /// would silently drop every direct tuple and function annotation.
     #[must_use]
     pub fn is_type_node(self) -> bool {
-        matches!(self, Self::TYPE_REF | Self::TUPLE_TYPE | Self::FN_TYPE)
+        matches!(
+            self,
+            Self::TYPE_REF | Self::TUPLE_TYPE | Self::FN_TYPE | Self::RECORD_TYPE
+        )
     }
 
     /// Whether this kind is a token the parser wraps in a

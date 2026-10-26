@@ -1,0 +1,55 @@
+// ADR-187: an anonymous record type is written in an annotation, and it is the
+// type a literal or a parser template of the same field set has.
+//
+// AoC 2018 day 3, on the puzzle's example: claims are rectangles of fabric.
+// Count the square inches two or more claims cover, and name the one claim that
+// overlaps nothing. Every helper names the claim's shape in its signature.
+
+var claims: Vec[{ id: Int, x: Int, y: Int, w: Int, h: Int }] = parse(
+    "#1 @ 1,3: 4x4\n#2 @ 3,1: 4x4\n#3 @ 5,5: 2x2",
+    lines(`#{id:int} @ {x:int},{y:int}: {w:int}x{h:int}`)
+)
+
+fn covered(c: { id: Int, x: Int, y: Int, w: Int, h: Int }) -> Vec[(Int, Int)] {
+    var squares = Vec()
+    for dx in 0..c.w {
+        for dy in 0..c.h {
+            squares.push((c.x + dx, c.y + dy))
+        }
+    }
+    squares
+}
+
+var counts = Counter()
+for c in claims {
+    for sq in covered(c) {
+        counts.inc(sq)
+    }
+}
+
+var overlapping = 0
+for kv in counts {
+    if kv.1 > 1 {
+        overlapping += 1
+    }
+}
+out(overlapping)
+
+fn alone(c: { id: Int, x: Int, y: Int, w: Int, h: Int }, seen: Counter[(Int, Int)]) -> Bool {
+    covered(c).all(|sq| seen[sq] == 1)
+}
+
+for c in claims {
+    if alone(c, counts) {
+        out(c.id)
+    }
+}
+
+// A literal of the same field set is the same type, whichever order it is
+// written in, so a hand-made claim goes through the same helper.
+out(covered({ h: 1, w: 2, y: 0, x: 0, id: 9 }))
+
+// A `var`'s annotation is written before its value, so its order is the
+// shape's, and the value prints that way.
+var origin: { x: Int, y: Int } = { y: 0, x: 0 }
+out(origin)

@@ -1309,9 +1309,14 @@ impl Inferer {
         // the level explicitly (not via db.scoped) because the inference borrows
         // `self` mutably alongside `self.db`.
         let prev = self.db.enter_level();
+        // The annotation first, because it is written first: an anonymous
+        // record type registers its shape's field order the moment it resolves,
+        // and the first spelling's order is the one the shape keeps (ADR-152,
+        // ADR-187) — so `var p: { x: Int, y: Int } = { y: 2, x: 1 }` displays
+        // as `{ x: 1, y: 2 }`, the way the annotation wrote it.
+        let annot = stmt.ty().and_then(|t| self.resolve_type(&t));
         let rhs = stmt.init();
         let rhs_ty = rhs.as_ref().map(|e| self.infer_expr(e));
-        let annot = stmt.ty().and_then(|t| self.resolve_type(&t));
         // Unify annotation with the inferred RHS, if both are present. Point the
         // mismatch at the RHS initializer (the value with the wrong type),
         // falling back to the whole statement.

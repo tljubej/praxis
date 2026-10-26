@@ -178,6 +178,9 @@ fn members(
 ) -> Vec<DocumentSymbol> {
     item.descendants()
         .filter(|n| n.kind() == child_kind)
+        // A record type in a member's type (ADR-187) holds `FIELD`s of its own,
+        // and they are that type's fields, not the declaration's.
+        .filter(|n| !n.ancestors().any(|a| a.kind() == SyntaxKind::RECORD_TYPE))
         .filter_map(|n| {
             let name = name_token(&n)?;
             Some(symbol(

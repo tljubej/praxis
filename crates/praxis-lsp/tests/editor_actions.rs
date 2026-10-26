@@ -337,7 +337,7 @@ fn an_annotated_binding_gets_no_hint() {
 /// annotation is legal *and* the type is one the parser reads back.
 #[test]
 fn a_hint_offers_an_edit_only_where_the_annotation_would_compile() {
-    let src = "fn foo(a) { a + 1 }\nfn id(t) { t }\nvar v = read lines(`{x:int}`)\nvar ns = Vec[Int]()\nfor k in ns { out(k) }\nout(foo(1) + v.len())\n";
+    let src = "fn foo(a) { a + 1 }\nfn id(t) { t }\nvar v = read lines(`{x:int}`)\nvar ns = Vec[Int]()\nfor k in ns { out(k) }\nvar c = parse(\"7\", choice(N: int))\nout(foo(1) + v.len())\n";
     let s = snap(src);
     let hints = praxis_lsp::inlay::hints(&s, whole_file(), ENC);
     let by_label: Vec<(String, bool)> = hints
@@ -353,10 +353,15 @@ fn a_hint_offers_an_edit_only_where_the_annotation_would_compile() {
         "`T` is a variable the `fn` quantified, not a type name to write: {by_label:?}"
     );
     assert!(
+        by_label.contains(&(": Vec[{ x: Int }]".to_string(), true)),
+        "an anonymous record is written as it renders (ADR-187): {by_label:?}"
+    );
+    assert!(
         by_label
             .iter()
-            .any(|(l, edit)| l.contains("{ x: Int }") && !edit),
-        "an anonymous record has no annotation syntax: {by_label:?}"
+            .any(|(l, edit)| l.contains("{ N(Int) }") && !edit),
+        "a one-variant anonymous enum renders with braces too, and has no \
+         annotation syntax: {by_label:?}"
     );
     assert!(
         by_label.iter().any(|(l, edit)| l == ": Int" && !edit),
@@ -368,7 +373,8 @@ fn a_hint_offers_an_edit_only_where_the_annotation_would_compile() {
 /// test that catches an annotation the grammar would refuse.
 #[test]
 fn applying_a_hints_edit_keeps_the_file_clean() {
-    let src = "fn foo(a, b) { a + b }\nvar v = Vec[Int]()\nout(foo(1, 2) + v.len())\n";
+    let src = "fn foo(a, b) { a + b }\nvar v = Vec[Int]()\nvar rows = parse(\"1,2\", lines(`{x:int},{y:int}`))\n\
+               var p = { w: 1, h: (2, \"t\") }\nout(foo(1, 2) + v.len() + rows.len() + p.w)\n";
     let s = snap(src);
     let mut edited = src.to_string();
     let mut edits: Vec<(usize, String)> = Vec::new();
@@ -396,6 +402,15 @@ fn applying_a_hints_edit_keeps_the_file_clean() {
             .collect::<Vec<_>>()
     );
     assert!(edited.contains("fn foo(a: Int, b: Int)"), "{edited}");
+    // A record type is written back as it renders, and reads back as itself.
+    assert!(
+        edited.contains("var rows: Vec[{ x: Int, y: Int }] = "),
+        "{edited}"
+    );
+    assert!(
+        edited.contains("var p: { w: Int, h: (Int, Text) } = "),
+        "{edited}"
+    );
 }
 
 /// A `read` bound straight to a `var` is hinted **once**: the binding's hint

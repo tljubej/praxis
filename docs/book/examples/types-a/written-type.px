@@ -1,0 +1,15 @@
+// A record type is written like a `struct` body with no name in front of it.
+// A literal of the same fields is the same type, in either order.
+fn area(r: { w: Int, h: Int }) -> Int {
+    r.w * r.h
+}
+
+var rooms: Vec[{ w: Int, h: Int }] = read lines(`{w:int}x{h:int}`)
+for room in rooms {
+    out(area(room))
+}
+out(area({ h: 5, w: 2 }))
+
+// The annotation is written first, so its order is the one values print in.
+var corner: { x: Int, y: Int } = { y: 7, x: 3 }
+out(corner)

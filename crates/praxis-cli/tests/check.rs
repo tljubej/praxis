@@ -882,3 +882,40 @@ fn a_binding_that_reuses_a_prelude_name_is_refused() {
         "{stderr}"
     );
 }
+
+/// **A record type is writable in an annotation** (handover 34 item 4,
+/// ADR-187). The handover's program was twenty-six errors — a `P001` at the
+/// `{`, then the lost signature's cascade. It is none now, and it runs: the
+/// literal written in the other field order is the same type (ADR-152).
+#[test]
+fn a_record_type_in_an_annotation_checks_clean_and_runs() {
+    let src = "fn f(p: { lo: Int, hi: Int }) -> Bool {\n    p.lo < p.hi\n}\n\
+               out(f({ lo: 1, hi: 2 }))\nout(f({ hi: 1, lo: 2 }))\n";
+    let (code, stderr) = check_source("record_type_param.px", src);
+    assert_eq!((code, stderr.as_str()), (0, ""), "{stderr}");
+    let out = Command::new(bin_path())
+        .args(["run", "--color", "never", "--debug", "never"])
+        .arg(scratch_dir().join("record_type_param.px"))
+        .output()
+        .expect("failed to run praxis");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "true\nfalse\n");
+
+    // A mistake in a record type is one error, at the mistake, and the rest
+    // of the signature still holds.
+    let (code, stderr) = check_source(
+        "record_type_bad_field.px",
+        "fn f(p: { lo: Itn, hi: Int }) -> Int {\n    p.hi\n}\nout(f({ lo: 1, hi: 2 }))\n",
+    );
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("error[N002]: unknown type `Itn`"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("praxis: 1 error(s)"), "{stderr}");
+}

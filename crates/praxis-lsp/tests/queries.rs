@@ -632,6 +632,44 @@ fn document_symbols_list_the_top_level_declarations() {
     assert_eq!(variants, vec!["A", "B"]);
 }
 
+/// A record type inside a declaration (ADR-187) is a field's *type*, and its
+/// fields are not the declaration's: `S` has two fields, `pos` and `tag`, and
+/// `E` has one variant, whatever their types spell.
+#[test]
+fn document_symbols_do_not_list_a_record_types_fields_as_members() {
+    let src = "struct S { pos: { x: Int, y: Int }, tag: Text }\nenum E { P({ z: Int }) }\n";
+    let s = snap(src);
+    let symbols = praxis_lsp::navigation::document_symbols(&s, Encoding::Utf16);
+    let members = |i: usize| -> Vec<String> {
+        symbols[i]
+            .children
+            .as_ref()
+            .expect("a declaration lists its members")
+            .iter()
+            .map(|c| c.name.clone())
+            .collect()
+    };
+    assert_eq!(members(0), vec!["pos", "tag"]);
+    assert_eq!(members(1), vec!["P"]);
+}
+
+/// A record type's field names highlight as properties, the way a `struct`
+/// body's do, and its field types as types.
+#[test]
+fn a_record_types_fields_highlight_as_a_struct_bodys_do() {
+    let src = "fn f(p: { lo: Int }) -> Int { p.lo }\nout(f({ lo: 1 }))\n";
+    let s = snap(src);
+    let tokens = praxis_lsp::semantic::classify(&s);
+    let find = |offset: u32| {
+        tokens
+            .iter()
+            .find(|t| t.span.start().to_u32() == offset)
+            .map(|t| t.ty.name())
+    };
+    assert_eq!(find(at(src, "lo: Int")), Some("property"));
+    assert_eq!(find(at(src, "Int }")), Some("type"));
+}
+
 // ---------------------------------------------------------------------------
 // Semantic tokens
 // ---------------------------------------------------------------------------
