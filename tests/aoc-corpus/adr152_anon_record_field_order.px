@@ -28,11 +28,11 @@ out(width_of(c))
 out(width_of(d))
 
 // Two literals.
-var e = { w: 30, h: 40 }
+var k = { w: 30, h: 40 }
 var f = { h: 400, w: 300 }
-out(e)
+out(k)
 out(f)
-out(width_of(e))
+out(width_of(k))
 out(width_of(f))
 
 // The rule is per shape, not per program: a different field set has its own

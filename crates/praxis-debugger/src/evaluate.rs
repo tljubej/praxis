@@ -469,22 +469,18 @@ fn synthesize_from(
 /// before mono/MIR — the JIT path (`exec`) re-runs those steps on its own fresh
 /// analysis (it needs the `db` owned, and a separate `Jit`).
 /// The synthesized module, built: its one function, the expression's type, and
-/// the type database and symbol table they were built against.
+/// the type database they were built against.
 struct Built {
     typed_fn: praxis_hir::TypedFn,
     expr_ty: Type,
     db: TypeDb,
-    names: praxis_hir::NameTable,
 }
 
 impl Built {
     /// The read-only gate over the expression, which needs the module's types
-    /// (what is a function) and symbols (what a call names).
+    /// (what is a function); a call carries what it names.
     fn assert_read_only(&self) -> Result<(), String> {
-        let module = crate::purity::Module {
-            names: &self.names,
-            db: &self.db,
-        };
+        let module = crate::purity::Module { db: &self.db };
         assert_read_only(&self.typed_fn.body.tail, &module)
     }
 }
@@ -519,7 +515,6 @@ fn build_pipeline(source: &str) -> Result<Built, String> {
         typed_fn,
         expr_ty,
         db: analysis.db,
-        names: analysis.names,
     })
 }
 
@@ -915,7 +910,8 @@ mod tests {
         let runtime = Runtime::new();
         let mut db = TypeDb::new();
         let int = db.int();
-        let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+        // No `e`: a local cannot reuse a prelude name (ADR-186).
+        let names = ["a", "b", "c", "d", "i", "f", "g", "h"];
         let frame = frame_with(
             names
                 .iter()
@@ -955,7 +951,7 @@ mod tests {
             &mut runtime,
             &snapshot,
             &snapshot.frames[0],
-            "a + b + c + d + e + f + g + h",
+            "a + b + c + d + i + f + g + h",
             &generation,
         )
         .expect_err("eight names exceed the arity");

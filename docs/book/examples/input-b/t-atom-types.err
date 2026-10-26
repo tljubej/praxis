@@ -25,25 +25,25 @@ error[Y001]: expected Bool, found Float
 error[Y001]: expected Bool, found Int
 
   t-atom-types.px:7:15
-  7 | var e: Bool = read byte
+  7 | var f: Bool = read byte
     |               ^^^^^^^^^ expected Bool, found Int
 
 error[Y001]: expected Bool, found Char
 
   t-atom-types.px:8:15
-  8 | var f: Bool = read char
+  8 | var g: Bool = read char
     |               ^^^^^^^^^ expected Bool, found Char
 
 error[Y001]: expected Bool, found Text
 
   t-atom-types.px:9:15
-  9 | var g: Bool = read word
+  9 | var h: Bool = read word
     |               ^^^^^^^^^ expected Bool, found Text
 
 error[Y001]: expected Bool, found Char
 
   t-atom-types.px:10:15
-  10 | var h: Bool = read one_of("LR")
+  10 | var i: Bool = read one_of("LR")
      |               ^^^^^^^^^^^^^^^^^ expected Bool, found Char
 
 praxis: 8 error(s)

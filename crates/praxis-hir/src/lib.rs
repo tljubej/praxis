@@ -35,9 +35,9 @@ pub mod symbol;
 pub mod unused;
 
 pub use lower::{
-    AssignOp, BinOp, ENTRY_NAME, Lit, TypedBlock, TypedBreakpoint, TypedExpr, TypedFn, TypedItem,
-    TypedMatchArm, TypedModule, TypedParam, TypedPattern, TypedStmt, UnaryOp, entry_point,
-    expr_span, expr_ty, lower, stmt_exprs, stmt_span, tail_breakpoint_exprs,
+    AssignOp, BinOp, Callee, ENTRY_NAME, Lit, TypedBlock, TypedBreakpoint, TypedExpr, TypedFn,
+    TypedItem, TypedMatchArm, TypedModule, TypedParam, TypedPattern, TypedStmt, UnaryOp,
+    entry_point, expr_span, expr_ty, lower, stmt_exprs, stmt_span, tail_breakpoint_exprs,
     tail_breakpoint_exprs_mut,
 };
 pub use name_table::NameTable;

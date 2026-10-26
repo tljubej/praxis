@@ -473,8 +473,8 @@ fn a_misspelled_capture_parser_has_a_fix_too() {
 /// **"…and add missing match arms."**
 #[test]
 fn a_non_exhaustive_match_has_a_fix_that_compiles() {
-    let src = "enum E { A, B }\nfn f(e: E) -> Int {\n    match e {\n        A => 1\n    }\n}\nout(f(A))\n";
-    assert_fix_makes_it_clean(src, "match e", "add the missing match arms");
+    let src = "enum E { A, B }\nfn f(ev: E) -> Int {\n    match ev {\n        A => 1\n    }\n}\nout(f(A))\n";
+    assert_fix_makes_it_clean(src, "match ev", "add the missing match arms");
 }
 
 /// A misspelled binding and a misspelled method are the same mistake and get
@@ -740,7 +740,9 @@ fn hovering_a_prelude_name_shows_the_preludes_own_sentence() {
 
 /// **A binding that shadows a prelude name is not the prelude name.**
 ///
-/// This is the mistake a by-spelling lookup makes, and it is silent: hover's
+/// The binding is `N004` (ADR-186), but it is still bound, so the editor keeps
+/// describing the file as written while the error stands. Answering by spelling
+/// is the mistake a by-spelling lookup makes, and it is silent: hover's
 /// scheme line would say `out: Int` — the local — while the sentence under it
 /// describes the builtin the local hides. The declaration site is what
 /// distinguishes them, because a seeded symbol has none.

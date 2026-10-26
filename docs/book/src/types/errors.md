@@ -450,7 +450,7 @@ praxis: 1 error(s)
 
 `N0xx` is the name-resolution category: a name that is not in scope, a name in
 type position that names a value, a second `fn` of a name already declared (a
-`var` may redeclare, a `fn` may not), a `fn` body reaching for a binding declared
+`var` may redeclare, a `fn` may not, and neither may reuse a prelude name), a `fn` body reaching for a binding declared
 outside it. They are mistakes about what was
 *declared*, which is why they are not `Y0xx` — there is no pair of types that
 failed to unify.

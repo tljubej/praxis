@@ -233,17 +233,17 @@ var a = 1
 var b = 2
 var c = 3
 var d = 4
-var e = 5
-var f = 6
-var g = 7
+var f = 5
+var g = 6
+var h = 7
 var squares = (0..40).map(|n| n * n)
 out(squares[500])
 ```
 
 ```text
-Praxis crash> p a + b + c + d + e + f
+Praxis crash> p a + b + c + d + f + g
 21
-Praxis crash> p a + b + c + d + e + f + g
+Praxis crash> p a + b + c + d + f + g + h
 error: the expression names 7 locals; `p` supports up to 6
 ```
 

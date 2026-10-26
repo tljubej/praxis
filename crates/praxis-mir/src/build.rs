@@ -15,8 +15,8 @@
 #![allow(dead_code)] // Consumed by the Cranelift backend (Phase 4).
 
 use praxis_hir::{
-    AssignOp, BinOp, Lit, TypedBlock, TypedExpr, TypedFn, TypedItem, TypedModule, TypedParam,
-    TypedStmt, UnaryOp, capture::Capture,
+    AssignOp, BinOp, Callee, Lit, TypedBlock, TypedExpr, TypedFn, TypedItem, TypedModule,
+    TypedParam, TypedStmt, UnaryOp, capture::Capture,
 };
 use praxis_stdlib::abi::RuntimeSymbol;
 use praxis_typeck::{Type, TypeDb};
@@ -1395,7 +1395,6 @@ fn lower_expr_gc(b: &mut Builder<'_>, e: &TypedExpr) -> LocalId {
         }
         TypedExpr::Call {
             callee,
-            callee_name,
             args,
             callee_expr,
             ty,
@@ -1415,107 +1414,21 @@ fn lower_expr_gc(b: &mut Builder<'_>, e: &TypedExpr) -> LocalId {
                 b.call_indirect(dst, callee_local, arg_locals);
                 return dst;
             }
-            // Collection construction: `Vec[T]()`, `Deque[T]()`, etc.
-            // (§11.1/§11.2). The element type is extracted from the call's result
-            // type (the collection type) and carried through
-            // `AllocKind::Collection` so the codegen resolves the real element
-            // descriptor. `out`/`panic` and other builtins fall through to the
-            // generic call path below.
-            if let Some(ctor) = praxis_typeck::CollectionCtor::from_name(callee_name) {
-                // The sized forms' operands are lowered **first** (ADR-146), so
-                // an argument that allocates runs before the destination local
-                // exists — the order `lower_list_lit` already keeps.
-                let init = lower_collection_init(b, ctor, args);
-                let sized = init != CollectionInit::Empty;
-                let alloc = collection_alloc_kind(b, ctor, *ty, init);
-                // A sized construction carries its span; a nullary one does
-                // not. The asymmetry is the fault: `Vec(-1, x)` stops the
-                // program, and the crash snapshot names the expression that
-                // asked for the impossible size only if the destination local
-                // knows where it came from. `Vec()` cannot be
-                // refused for anything it was given, so a span on it would only
-                // add a row to a snapshot that is never about it — and the
-                // snapshot has a window, so an added row costs a real one.
-                let span = if sized { espan } else { None };
-                let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, span);
-                // Which of these faults is `alloc.constructor()`'s answer, not a
-                // rule written here: `praxis_grid_new` validates its dimensions
-                // and the two filled wrappers validate theirs, while the other
-                // eight `praxis_*_new` wrappers are `Effect::Allocates`.
-                b.alloc(dst, alloc);
-                return dst;
-            }
-            // The `out(x)` builtin writes x to stdout via praxis_write_stdout.
-            if callee_name == "out" {
-                let arg_local = args
-                    .first()
-                    .map(|a| lower_expr_gc(b, a))
-                    .unwrap_or_else(|| lower_lit_gc(b, &Lit::Unit, espan));
-                // The call's result temp materializes `e` (the whole call expr),
-                // so its type is the call's, which inference records at the call
-                // site.
-                let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, espan);
-                // `praxis_write_stdout` is `Effect::Pure`: no check.
-                b.call_runtime(dst, RuntimeSymbol::WriteStdout, vec![arg_local]);
-                return dst;
-            }
-            // `dbg(x)`, `panic(x)` and `assert(c)` — the rest of §16.1's
-            // output/control group. Each is one runtime call with the argument
-            // the program wrote; `panic`/`assert` raise a fault, so each is
-            // followed by the usual fault check.
-            if let Some(sym) = control_builtin_symbol(callee_name) {
-                let arg_local = args
-                    .first()
-                    .map(|a| lower_expr_gc(b, a))
-                    .unwrap_or_else(|| lower_lit_gc(b, &Lit::Unit, espan));
-                let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, espan);
-                b.call_runtime(dst, sym, vec![arg_local]);
-                return dst;
-            }
-            // The §16.1 numeric helpers: `abs`, `sign`, `min`, `max`, `clamp`,
-            // `gcd`, `lcm`. Each is one runtime call taking the operands the
-            // program wrote — the arity is the wrapper's, and inference already
-            // rejected a call that does not match it, so the argument list is
-            // passed through as it stands (ADR-058).
-            if let Some(helper) = praxis_stdlib::numeric_helper(callee_name) {
-                let arg_locals: Vec<LocalId> = args.iter().map(|a| lower_expr_gc(b, a)).collect();
-                let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, espan);
-                b.call_runtime(dst, helper.symbol, arg_locals);
-                return dst;
-            }
-            // §6.5's graph helpers: the walks (`bfs`, `dfs`, `dijkstra`,
-            // `flood_fill`) and, for each goal-directed search, its
-            // `_distance` and `_path` forms. Each is one runtime call taking
-            // the start state and the closures the program wrote — the same one
-            // path as the numeric helpers, because every one of them takes only
-            // `Gc` operands and returns one. All of them allocate and all of
-            // them can fault (a closure they call may), so each is followed by
-            // a fault check (ADR-060).
-            if let Some(helper) = praxis_stdlib::graph_helper(callee_name) {
-                let arg_locals: Vec<LocalId> = args.iter().map(|a| lower_expr_gc(b, a)).collect();
-                let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, espan);
-                b.call_runtime(dst, helper.symbol, arg_locals);
-                return dst;
-            }
-            // Float constants `pi()`/`e()` (§4.12): direct runtime calls that
-            // allocate a Float. No arguments; no fault.
-            if callee_name == "pi" || callee_name == "e" {
-                let sym = if callee_name == "pi" {
-                    RuntimeSymbol::FloatPi
-                } else {
-                    RuntimeSymbol::FloatE
-                };
-                let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, None);
-                b.call_runtime(dst, sym, vec![]);
-                return dst;
+            // A prelude function (§16.1) is lowered by what it is. Asked of the
+            // callee's kind and never of its spelling (ADR-186): a binding named
+            // like a prelude function is a `Callee::Binding`, so it can never
+            // reach the prelude's tables and be called as the prelude's function.
+            if let Callee::Prelude(name) = callee {
+                return lower_prelude_call(b, name, args, *ty, espan);
             }
             let arg_locals: Vec<LocalId> = args.iter().map(|a| lower_expr_gc(b, a)).collect();
-            // Indirect call dispatch (§4.10): if the callee resolves to a
-            // local binding (a `var`/`param` holding a closure value), the
-            // call is indirect — read the closure's `fn_ptr` and call through it.
-            // Top-level `fn`s are never in `b.locals`, so this distinguishes the
-            // two soundly.
-            if let Some(callee_local) = b.locals.get(callee).copied() {
+            // Indirect call dispatch (§4.10): a binding (a `var`/`param`
+            // holding a closure value) is called through the closure's
+            // `fn_ptr`. Asked of the callee's *kind* (ADR-186) — a top-level
+            // `fn` is a `Callee::Fn` and never reaches this.
+            if let Callee::Binding { symbol, .. } = callee
+                && let Some(callee_local) = b.locals.get(symbol).copied()
+            {
                 let dst = b.alloc_gc(MirType::Known(*ty), None, LocalDebugKind::Temp, espan);
                 b.call_indirect(dst, callee_local, arg_locals);
                 return dst;
@@ -1527,7 +1440,7 @@ fn lower_expr_gc(b: &mut Builder<'_>, e: &TypedExpr) -> LocalId {
                 LocalDebugKind::Temp,
                 Some(praxis_hir::expr_span(e)),
             );
-            b.call_user(dst, callee_name.clone(), arg_locals);
+            b.call_user(dst, callee.name().to_string(), arg_locals);
             dst
         }
         TypedExpr::MethodCall {
@@ -5156,6 +5069,120 @@ fn control_builtin_symbol(callee_name: &str) -> Option<RuntimeSymbol> {
     }
 }
 
+/// Lower a call of a prelude function (§16.1): a collection constructor,
+/// `out`, the control builtins, the numeric and graph helpers, `pi` and `e`.
+///
+/// Reached only for a [`Callee::Prelude`] — a call whose name resolution bound
+/// to the prelude's own symbol — so the name here *is* the prelude's, and
+/// looking it up in the prelude's tables is looking up that symbol (ADR-186).
+fn lower_prelude_call(
+    b: &mut Builder<'_>,
+    name: &str,
+    args: &[TypedExpr],
+    ty: Type,
+    espan: Option<(u32, u32)>,
+) -> LocalId {
+    // Collection construction: `Vec[T]()`, `Deque[T]()`, etc.
+    // (§11.1/§11.2). The element type is extracted from the call's result
+    // type (the collection type) and carried through
+    // `AllocKind::Collection` so the codegen resolves the real element
+    // descriptor. `out`, the control builtins and the helpers are the
+    // checks after this one.
+    if let Some(ctor) = praxis_typeck::CollectionCtor::from_name(name) {
+        // The sized forms' operands are lowered **first** (ADR-146), so
+        // an argument that allocates runs before the destination local
+        // exists — the order `lower_list_lit` already keeps.
+        let init = lower_collection_init(b, ctor, args);
+        let sized = init != CollectionInit::Empty;
+        let alloc = collection_alloc_kind(b, ctor, ty, init);
+        // A sized construction carries its span; a nullary one does
+        // not. The asymmetry is the fault: `Vec(-1, x)` stops the
+        // program, and the crash snapshot names the expression that
+        // asked for the impossible size only if the destination local
+        // knows where it came from. `Vec()` cannot be
+        // refused for anything it was given, so a span on it would only
+        // add a row to a snapshot that is never about it — and the
+        // snapshot has a window, so an added row costs a real one.
+        let span = if sized { espan } else { None };
+        let dst = b.alloc_gc(MirType::Known(ty), None, LocalDebugKind::Temp, span);
+        // Which of these faults is `alloc.constructor()`'s answer, not a
+        // rule written here: `praxis_grid_new` validates its dimensions
+        // and the two filled wrappers validate theirs, while the other
+        // eight `praxis_*_new` wrappers are `Effect::Allocates`.
+        b.alloc(dst, alloc);
+        return dst;
+    }
+    // The `out(x)` builtin writes x to stdout via praxis_write_stdout.
+    if name == "out" {
+        let arg_local = args
+            .first()
+            .map(|a| lower_expr_gc(b, a))
+            .unwrap_or_else(|| lower_lit_gc(b, &Lit::Unit, espan));
+        // The call's result temp materializes `e` (the whole call expr),
+        // so its type is the call's, which inference records at the call
+        // site.
+        let dst = b.alloc_gc(MirType::Known(ty), None, LocalDebugKind::Temp, espan);
+        // `praxis_write_stdout` is `Effect::Pure`: no check.
+        b.call_runtime(dst, RuntimeSymbol::WriteStdout, vec![arg_local]);
+        return dst;
+    }
+    // `dbg(x)`, `panic(x)` and `assert(c)` — the rest of §16.1's
+    // output/control group. Each is one runtime call with the argument
+    // the program wrote; `panic`/`assert` raise a fault, so each is
+    // followed by the usual fault check.
+    if let Some(sym) = control_builtin_symbol(name) {
+        let arg_local = args
+            .first()
+            .map(|a| lower_expr_gc(b, a))
+            .unwrap_or_else(|| lower_lit_gc(b, &Lit::Unit, espan));
+        let dst = b.alloc_gc(MirType::Known(ty), None, LocalDebugKind::Temp, espan);
+        b.call_runtime(dst, sym, vec![arg_local]);
+        return dst;
+    }
+    // The §16.1 numeric helpers: `abs`, `sign`, `min`, `max`, `clamp`,
+    // `gcd`, `lcm`. Each is one runtime call taking the operands the
+    // program wrote — the arity is the wrapper's, and inference already
+    // rejected a call that does not match it, so the argument list is
+    // passed through as it stands (ADR-058).
+    if let Some(helper) = praxis_stdlib::numeric_helper(name) {
+        let arg_locals: Vec<LocalId> = args.iter().map(|a| lower_expr_gc(b, a)).collect();
+        let dst = b.alloc_gc(MirType::Known(ty), None, LocalDebugKind::Temp, espan);
+        b.call_runtime(dst, helper.symbol, arg_locals);
+        return dst;
+    }
+    // §6.5's graph helpers: the walks (`bfs`, `dfs`, `dijkstra`,
+    // `flood_fill`) and, for each goal-directed search, its
+    // `_distance` and `_path` forms. Each is one runtime call taking
+    // the start state and the closures the program wrote — the same one
+    // path as the numeric helpers, because every one of them takes only
+    // `Gc` operands and returns one. All of them allocate and all of
+    // them can fault (a closure they call may), so each is followed by
+    // a fault check (ADR-060).
+    if let Some(helper) = praxis_stdlib::graph_helper(name) {
+        let arg_locals: Vec<LocalId> = args.iter().map(|a| lower_expr_gc(b, a)).collect();
+        let dst = b.alloc_gc(MirType::Known(ty), None, LocalDebugKind::Temp, espan);
+        b.call_runtime(dst, helper.symbol, arg_locals);
+        return dst;
+    }
+    // Float constants `pi()`/`e()` (§4.12): direct runtime calls that
+    // allocate a Float. No arguments; no fault.
+    if name == "pi" || name == "e" {
+        let sym = if name == "pi" {
+            RuntimeSymbol::FloatPi
+        } else {
+            RuntimeSymbol::FloatE
+        };
+        let dst = b.alloc_gc(MirType::Known(ty), None, LocalDebugKind::Temp, None);
+        b.call_runtime(dst, sym, vec![]);
+        return dst;
+    }
+    // Every function the prelude declares and a program can call is one of the
+    // above; `Some`/`None` are variants and never reach here. A name that does
+    // is a prelude row with no lowering, which is a compiler bug, not a program
+    // error to recover from.
+    panic!("internal compiler error: the prelude function `{name}` has no lowering")
+}
+
 /// `[ a, b, … ]` — a `Vec` literal (§6.1). Allocates the `Vec`, then pushes each
 /// element into it, left to right.
 ///
@@ -8045,6 +8072,87 @@ out(a)"
         assert_eq!(runtime_calls(main, RuntimeSymbol::VecPush), 0);
     }
 
+    /// The builder's output for `src` **despite** its `N004`s: the one shape
+    /// test that has to lower a program the front end refuses.
+    ///
+    /// A binding that reuses a prelude name is refused (ADR-186), so no program
+    /// that reaches MIR has one. Whether MIR would still call the *binding* is
+    /// the defence that holds if a refusal is ever missed, and a refused program
+    /// is the only way to ask it. Every other diagnostic still fails the test,
+    /// so this cannot quietly lower a program that is wrong some other way.
+    fn lower_past_prelude_rebinds(src: &str) -> Lowered {
+        use praxis_ast::AstNode as _;
+        let map = praxis_source::SourceMap::new();
+        let file = map.intern("rebind_test.px", src);
+        let parsed = praxis_parser::parse(file, src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let mut analysis = praxis_hir::analyze_root(file, &parsed.tree);
+        assert!(
+            analysis
+                .diagnostics
+                .iter()
+                .all(|d| d.code().to_string() == "N004"
+                    && d.message().ends_with("is already declared by the prelude")),
+            "only the rebinds are refused: {:?}",
+            analysis.diagnostics
+        );
+        let root = praxis_ast::SourceFile::cast(parsed.tree.clone()).unwrap();
+        let module = praxis_hir::lower(file, &root, &mut analysis);
+        assert!(module.diagnostics.is_empty(), "{:?}", module.diagnostics);
+        let module = praxis_hir::mono::monomorphize(module, &analysis.names, &mut analysis.db);
+        let funcs = lower_module_unoptimized(&module, &mut analysis.db);
+        Lowered {
+            src: src.to_string(),
+            funcs,
+            analysis,
+        }
+    }
+
+    /// Every `CallIndirect` in `f` — a call through a closure value.
+    fn indirect_calls(f: &Function) -> usize {
+        f.blocks
+            .iter()
+            .flat_map(|b| b.insts.iter())
+            .filter(|i| matches!(i, Inst::CallIndirect { .. }))
+            .count()
+    }
+
+    /// **Handover 34 item 2, ADR-186.** A call is dispatched on the symbol
+    /// resolution bound its name to, never on the spelling: a binding that holds
+    /// a closure is called through the closure, whatever its name.
+    ///
+    /// Before, the builder asked `numeric_helper(name)` and `graph_helper(name)`
+    /// before it asked whether the callee was a local, so `var abs = |n| n * 2`
+    /// then `abs(3)` called the prelude's `abs` and the closure never ran.
+    #[test]
+    fn a_call_is_dispatched_on_its_symbol_and_never_on_its_spelling() {
+        let numeric = |name: &str| praxis_stdlib::numeric_helper(name).unwrap().symbol;
+        let graph = |name: &str| praxis_stdlib::graph_helper(name).unwrap().symbol;
+
+        let lowered = lower_past_prelude_rebinds(
+            "var abs = |n| n * 2\nout(abs(3))\nvar min = |a, b| a + b\nout(min(4, 5))\n",
+        );
+        let entry = lowered.entry();
+        assert_eq!(runtime_calls(entry, numeric("abs")), 0);
+        assert_eq!(runtime_calls(entry, numeric("min")), 0);
+        assert_eq!(indirect_calls(entry), 2, "both closures are called");
+
+        // A parameter, and a graph helper's name.
+        let lowered = lower_past_prelude_rebinds(
+            "fn go(dfs: (Int) -> Int) -> Int { dfs(1) }\nout(go(|n| n + 1))\n",
+        );
+        let go = lowered.function("go");
+        assert_eq!(runtime_calls(go, graph("dfs")), 0);
+        assert_eq!(indirect_calls(go), 1);
+
+        // The prelude's own names still reach the prelude.
+        let lowered = lower_src_to_mir("out(abs(0 - 3))\nout(min(4, 5))\n");
+        let entry = lowered.entry();
+        assert_eq!(runtime_calls(entry, numeric("abs")), 1);
+        assert_eq!(runtime_calls(entry, numeric("min")), 1);
+        assert_eq!(indirect_calls(entry), 0);
+    }
+
     /// Every runtime call to `sym` in `f`, for the shape tests in this module.
     ///
     /// A `mod tests` has no submodules, so this one item is in scope for all of
@@ -8843,7 +8951,7 @@ fn f(n: Int, x0: Float) -> Float {
     #[test]
     fn a_sized_grid_lowers_to_the_grid_wrapper_and_an_empty_one_still_does_not() {
         let lowered = lower_src_to_mir(
-            "fn main() {\n  var g = Grid(2, 3, 0)\n  var e = Grid()\n  var v = Vec()\n  out(g)\n  out(e)\n  out(v)\n}\n",
+            "fn main() {\n  var g = Grid(2, 3, 0)\n  var empty = Grid()\n  var v = Vec()\n  out(g)\n  out(empty)\n  out(v)\n}\n",
         );
         let main = lowered.function("main");
         let mut seen: Vec<(Option<RuntimeSymbol>, usize)> = Vec::new();

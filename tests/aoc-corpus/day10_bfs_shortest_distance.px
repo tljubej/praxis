@@ -35,8 +35,8 @@ while frontier.len() > 0 {
     // Scan edges for neighbors of `node`.
     var i = 0
     while i < edges.len() {
-        var e = edges.get(i)
-        // e is (from, to); if e.0-like matches node, enqueue e.1.
+        var edge = edges.get(i)
+        // edge is (from, to); if edge.0-like matches node, enqueue edge.1.
         // (Tuple field access .0/.1 is a follow-up; we re-derive via the
         // edge list encoding: push neighbors explicitly.)
         i = i + 1

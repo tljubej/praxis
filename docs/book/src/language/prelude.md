@@ -465,23 +465,62 @@ the size is the reason: it is an ordinary `Int` computed at run time, so a
 negative or absurd one cannot be caught at `praxis check` and is a fault instead.
 See [the fault model](../debugger/faults.md) for what happens after a fault.
 
-## They are ordinary bindings
+## A binding cannot reuse one
 
-A prelude name is a normal binding in the file's root scope, so a `var` of the
-same name shadows it for the rest of the file, exactly as any other shadow
-works:
+The prelude's names are declared in the file's root scope before anything the
+file declares, and a name is declared once. A top-level `fn` of a prelude name is
+`N004`, and so is every binding that reuses one — a `var`, a `fn` or closure
+parameter, a `for` variable, a name a pattern binds:
 
 ```praxis
+// The prelude's names are declared already, so a binding cannot reuse one —
+// not a `var`, and not a parameter either.
 var max = 10
-out(max + 1)
+fn grow(abs) { abs + 1 }
+```
+
+```console
+$ praxis check prelude-names-are-taken.px --color never
+```
+
+```text
+error[N004]: `max` is already declared by the prelude
+
+  prelude-names-are-taken.px:3:5
+  3 | var max = 10
+    |     ^^^ `max` is already declared by the prelude
+
+error[N004]: `abs` is already declared by the prelude
+
+  prelude-names-are-taken.px:4:9
+  4 | fn grow(abs) { abs + 1 }
+    |         ^^^ `abs` is already declared by the prelude
+
+praxis: 2 error(s)
+```
+
+That covers every name on this page, the short ones included — `e` is the
+prelude's `e()`, so an edge or an entry is called `edge` or `entry` — and the
+type names, `Some` and `None` with them. A bare `None` in a pattern is not a
+binding: it names the variant, and matches it. A binding that reuses a name the
+*file* declares is still an ordinary [shadow](bindings.md).
+
+The rule is what keeps a call meaning one thing. A name in call position is the
+prelude's function, or the file's own `fn`, or a binding holding a closure — and
+never a binding that happens to share a prelude function's spelling. Name the
+binding for what it holds, and the prelude's name is still the prelude's:
+
+```praxis
+// Name the binding for what it holds, and the prelude's `max` is still `max`.
+var limit = 10
+out(limit + 1)
+out(max(limit, 3))
 ```
 
 ```text
 11
+10
 ```
-
-Worth knowing mostly so that "`max` is not a function" stops being mysterious
-once you have used the name for something else.
 
 ## What is not here
 

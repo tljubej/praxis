@@ -452,9 +452,10 @@ fn lexical_items(snapshot: &Snapshot) -> Vec<CompletionItem> {
 /// The stdlib's own sentence about `sym`, when `sym` is one of its names.
 ///
 /// **A declaration site is the test**, the same one hover uses: a symbol the
-/// prelude seeded has none, and `var out = 1` — which shadows one — does. A
-/// lookup by spelling alone would attach "Write one value to stdout" to the
-/// user's local.
+/// prelude seeded has none, and `var out = 1` does. That binding is `N004`
+/// (ADR-186), but resolution still makes it so the file reads as written while
+/// the error stands, and a lookup by spelling alone would attach "Write one
+/// value to stdout" to the user's local.
 fn builtin_doc(sym: &praxis_hir::Symbol) -> Option<&'static str> {
     if sym.decl.is_some() {
         return None;

@@ -34,19 +34,10 @@ warning[N011]: `d` is never read
 help: if it is meant to be unused, name it `_d`
       _d
 
-warning[N011]: `e` is never read
-
-  expr-limits.px:8:5
-  8 | var e = 5
-    |     ^ `e` is never read
-
-help: if it is meant to be unused, name it `_e`
-      _e
-
 warning[N011]: `f` is never read
 
-  expr-limits.px:9:5
-  9 | var f = 6
+  expr-limits.px:8:5
+  8 | var f = 5
     |     ^ `f` is never read
 
 help: if it is meant to be unused, name it `_f`
@@ -54,12 +45,21 @@ help: if it is meant to be unused, name it `_f`
 
 warning[N011]: `g` is never read
 
-  expr-limits.px:10:5
-  10 | var g = 7
-     |     ^ `g` is never read
+  expr-limits.px:9:5
+  9 | var g = 6
+    |     ^ `g` is never read
 
 help: if it is meant to be unused, name it `_g`
       _g
+
+warning[N011]: `h` is never read
+
+  expr-limits.px:10:5
+  10 | var h = 7
+     |     ^ `h` is never read
+
+help: if it is meant to be unused, name it `_h`
+      _h
 
 praxis: 7 warning(s)
 error: program faulted: index out of bounds
@@ -72,9 +72,9 @@ Backtrace:
     b: Int = 2
     c: Int = 3
     d: Int = 4
-    e: Int = 5
-    f: Int = 6
-    g: Int = 7
+    f: Int = 5
+    g: Int = 6
+    h: Int = 7
     squares: Vec[Int] = [0, 1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121, 144, ...]
   temps:
     <tmp#1: Int> @ "1" = 1

@@ -64,6 +64,22 @@ pub(crate) fn duplicate_declaration(at: FileSpan, name: &str) -> Diagnostic {
     )
 }
 
+/// `N004` — a local binding reuses a name the prelude declares (ADR-186).
+///
+/// The same code as a second `fn` of one name: the prelude has declared the
+/// name, and the program declares it again. Spelled apart from
+/// [`duplicate_declaration`] because "in this scope" would be false — the
+/// prelude is the root scope, and the binding is usually in one nested inside
+/// it.
+pub(crate) fn prelude_name_rebound(at: FileSpan, name: &str) -> Diagnostic {
+    Diagnostic::new(
+        Severity::Error,
+        DiagCode::DuplicateDeclaration,
+        format!("`{name}` is already declared by the prelude"),
+        at,
+    )
+}
+
 /// `N005` — a function is declared inside a function.
 ///
 /// The grammar parses one and name resolution does not declare it, so the

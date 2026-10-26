@@ -18,8 +18,8 @@ for column in 0..width {
     }
 }
 var g = gamma.to_text().int_radix(2).unwrap_or(0)
-var e = epsilon.to_text().int_radix(2).unwrap_or(0)
-out([g, e, g * e])
+var eps = epsilon.to_text().int_radix(2).unwrap_or(0)
+out([g, eps, g * eps])
 
 // The same lines through the `bin` atomic are Ints already.
 var values = parse(report.join("\n"), lines(bin))

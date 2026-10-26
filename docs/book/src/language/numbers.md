@@ -219,8 +219,8 @@ A negative exponent has no `Int` answer — `2.pow(-1)` is a half — and it fau
 rather than rounding to one:
 
 ```praxis
-var e = -1
-out(2.pow(e))
+var exponent = -1
+out(2.pow(exponent))
 ```
 
 ```console
@@ -231,14 +231,14 @@ Backtrace:
 #0   <entry>
 
   locals:
-    e: Int = -1
+    exponent: Int = -1
   temps:
     <tmp#1: Int> @ "1" = 1
     <tmp#2: Int> @ "-1" = 0
     <tmp#3: Int> @ "-1" = -1
     <tmp#5: Int> @ "2" = 2
-    <tmp#6: Int> @ "2.pow(e)" = <uninit>
-    <tmp#7: Unit> @ "out(2.pow(e))" = <uninit>
+    <tmp#6: Int> @ "2.pow(exponent)" = <uninit>
+    <tmp#7: Unit> @ "out(2.pow(exponent))" = <uninit>
 ```
 
 The bit methods read an `Int` as the 64-bit two's-complement word it is stored

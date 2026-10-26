@@ -224,6 +224,12 @@ become a `Text`.
 Shadowing is the only way to rebind a name at a new type. If you want the
 `Text`, shadow; if you want the same `Int` with a new value, assign.
 
+What a binding cannot shadow is a prelude name. `max`, `e`, `out` and the rest
+are declared before the file starts, and a `var`, a parameter, a `for` variable
+or a pattern name that reuses one is `N004` — see [the
+prelude](prelude.md#a-binding-cannot-reuse-one). A name the file itself
+declares, a `fn` included, can be shadowed like any other.
+
 ## A binding nothing reads
 
 A binding that nothing reads is a **warning**, `N011`. That covers a `var`, a

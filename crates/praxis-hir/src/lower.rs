@@ -243,6 +243,46 @@ pub enum TypedStmt {
     Breakpoint(TypedBreakpoint),
 }
 
+/// What a named call's callee is, read off the symbol resolution bound the name
+/// to (ADR-186).
+///
+/// The MIR builder dispatches a call on this. Before, it carried the symbol and
+/// the spelling side by side and asked the prelude's tables about the spelling
+/// first, so `var abs = |n| n * 2` then `abs(3)` called the prelude's `abs`.
+/// Here a prelude function and a binding are different variants, so a call
+/// cannot be both, and nothing downstream can ask the prelude about a binding.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Callee {
+    /// A function the prelude declares (§16.1) — `out`, `abs`, `Vec`, `bfs`,
+    /// `pi`, … — by its name, which is the prelude's own spelling of it.
+    Prelude(String),
+    /// A top-level `fn`. `name` is the backend's name for it: the source name,
+    /// or the clone's mangled name once monomorphization has retargeted the
+    /// call (§13.6).
+    Fn { symbol: SymbolId, name: String },
+    /// A binding — a `var`, a parameter, a `for` variable or a pattern name —
+    /// whose value is a closure, called through that value.
+    Binding { symbol: SymbolId, name: String },
+    /// No declaration the call can target: a name that resolved to nothing or to
+    /// something that is not callable (the front end has reported it), or a
+    /// call on an expression (`callee_expr`), whose name is empty.
+    Unresolved { name: String },
+}
+
+impl Callee {
+    /// The callee's name as the source (or, for a monomorphized `fn`, the
+    /// backend) spells it. Empty for a call on an expression.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Callee::Prelude(name)
+            | Callee::Fn { name, .. }
+            | Callee::Binding { name, .. }
+            | Callee::Unresolved { name } => name,
+        }
+    }
+}
+
 /// The assignment operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AssignOp {
@@ -421,19 +461,14 @@ pub enum TypedExpr {
     },
     /// `callee(args)`.
     Call {
-        /// The declaration the callee name resolves to, or
-        /// [`SymbolId::UNRESOLVED`] when it resolves to none — which is also
-        /// the case for every `callee_expr` call, since those have no callee
-        /// *name* to resolve. A consumer must check `callee_expr` first rather
-        /// than dispatching on this: an unresolved callee that carries a
-        /// `callee_expr` is an indirect call, and a direct call emitted for it
-        /// (`fs.get(0)(100)`) would call through nothing.
-        callee: SymbolId,
-        /// The callee's source name, resolved during HIR lowering so the MIR
-        /// builder (and the JIT) can name the target without a NameTable.
-        /// Empty when the call has no named callee at all; a named callee that
-        /// merely failed to resolve still records its text.
-        callee_name: String,
+        /// What the callee name resolved to, decided once from the symbol's kind
+        /// (ADR-186): a prelude function, a top-level `fn`, a binding holding a
+        /// closure, or nothing. A consumer dispatches on this and never on the
+        /// spelling, so a binding named like a prelude function is called as the
+        /// binding. A consumer must check `callee_expr` first: a call with one is
+        /// [`Callee::Unresolved`] with an empty name, and it is an indirect call
+        /// through the expression's value (`fs.get(0)(100)`).
+        callee: Callee,
         args: Vec<TypedExpr>,
         /// The concrete argument types at this call site (§13.6). The mono pass
         /// uses these to instantiate a polymorphic callee; the MIR builder
@@ -2419,9 +2454,21 @@ impl<'a> Lowerer<'a> {
             .into_iter()
             .map(|t| self.deep(t))
             .collect();
+        // The callee is what the symbol is, never what the name spells.
+        let callee = match self.symbol_kind(callee) {
+            Some(crate::SymbolKind::Builtin) => Callee::Prelude(callee_name),
+            Some(crate::SymbolKind::Fn) => Callee::Fn {
+                symbol: callee,
+                name: callee_name,
+            },
+            Some(crate::SymbolKind::Var | crate::SymbolKind::Param) => Callee::Binding {
+                symbol: callee,
+                name: callee_name,
+            },
+            _ => Callee::Unresolved { name: callee_name },
+        };
         TypedExpr::Call {
             callee,
-            callee_name,
             args,
             arg_types,
             callee_expr,

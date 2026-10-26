@@ -210,7 +210,7 @@ Explained in [Grids and graphs](../language/grid-and-graphs.md),
 
 A named-capture template turns each line into a record: `{name:word}: {score:int}`
 produces `{name: Text, score: Int}`, and the whole read is a vector of those.
-Field access is `e.name`, and the record type was never declared.
+Field access is `entry.name`, and the record type was never declared.
 
 `above` is a function that *returns a closure*. `cut` is captured and the
 closure outlives the call that built it — which is the difference between a
@@ -231,17 +231,17 @@ var entries = read lines(`{name:word}: {score:int}`)
 // A function that returns a closure. `cut` is captured by value; the closure
 // outlives the call that made it.
 fn above(cut) {
-    |e| e.score > cut
+    |entry| entry.score > cut
 }
 
 var passing = above(50)
 
 out(entries.len())
-out(entries.filter(passing).map(|e| e.name))
-out(entries.map(|e| e.score).fold(0, |a, s| a + s))
-out(entries.sorted_by_key(|e| 0 - e.score).take(2).map(|e| e.name))
+out(entries.filter(passing).map(|entry| entry.name))
+out(entries.map(|entry| entry.score).fold(0, |a, s| a + s))
+out(entries.sorted_by_key(|entry| 0 - entry.score).take(2).map(|entry| entry.name))
 // `frequencies` counts, and a `Counter` reads absent keys as zero.
-var initials = entries.map(|e| e.name[0]).frequencies()
+var initials = entries.map(|entry| entry.name[0]).frequencies()
 out(initials['a'])
 out(initials['z'])
 ```

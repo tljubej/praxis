@@ -379,7 +379,7 @@ var a = read frobnicate(int)
 var b = read optional(int, word)
 var c = read choice(int)
 var d = read sep(int, int)
-var e = read chars(digit, skip: wihtespace)
+var f = read chars(digit, skip: wihtespace)
 ```
 
 ```console
@@ -420,7 +420,7 @@ error[I014]: `sep` argument 1 is a parser, but the separator must be a string li
 error[I014]: `skip: wihtespace` is not a skip policy — `none` (skips nothing), `whitespace` (skips spaces and tabs) or `newlines` (skips spaces, tabs and line endings)
 
   f-err-shape.px:7:14
-  7 | var e = read chars(digit, skip: wihtespace)
+  7 | var f = read chars(digit, skip: wihtespace)
     |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `skip: wihtespace` is not a skip policy — `none` (skips nothing), `whitespace` (skips spaces and tabs) or `newlines` (skips spaces, tabs and line endings)
 
 praxis: 6 error(s)

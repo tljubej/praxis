@@ -5,4 +5,4 @@ var a: Bool = read `hello`
 var b: Bool = read `{int}`
 var c: Bool = read `{int},{int}`
 var d: Bool = read `{x:int},{y:int}`
-var e: Bool = read `{name:word} {values:csv(int)}`
+var f: Bool = read `{name:word} {values:csv(int)}`

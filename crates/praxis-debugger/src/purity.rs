@@ -50,21 +50,16 @@
 use praxis_stdlib::Purity;
 
 use praxis_hir::capture::CaptureKind;
-use praxis_hir::{NameTable, SymbolId, SymbolKind, TypedBlock, TypedExpr};
+use praxis_hir::{Callee, TypedBlock, TypedExpr};
 use praxis_typeck::{Type, TypeData, TypeDb};
 
 /// What the gate needs from the module the expression was built in: which
-/// symbol a call names, and which types are functions.
+/// types are functions. What a call names, it carries itself (ADR-186).
 pub struct Module<'a> {
-    pub names: &'a NameTable,
     pub db: &'a TypeDb,
 }
 
 impl Module<'_> {
-    fn kind(&self, symbol: SymbolId) -> Option<SymbolKind> {
-        self.names.get(symbol).map(|s| s.kind)
-    }
-
     fn is_function(&self, ty: Type) -> bool {
         matches!(self.db.data(self.db.follow(ty)), TypeData::Func { .. })
     }
@@ -261,7 +256,6 @@ fn walk_expr(e: &TypedExpr, module: &Module<'_>) -> Result<(), String> {
         // program's.
         TypedExpr::Call {
             callee,
-            callee_name,
             args,
             callee_expr,
             ..
@@ -272,15 +266,16 @@ fn walk_expr(e: &TypedExpr, module: &Module<'_>) -> Result<(), String> {
                         .to_string(),
                 );
             }
-            match module.kind(*callee) {
-                Some(SymbolKind::Builtin) => read_only_prelude(callee_name)?,
-                Some(SymbolKind::Var | SymbolKind::Param) => {
+            let callee_name = callee.name();
+            match callee {
+                Callee::Prelude(name) => read_only_prelude(name)?,
+                Callee::Binding { .. } => {
                     return Err(format!(
                         "`{callee_name}` holds a closure, and `p` cannot see what calling it \
                          would do"
                     ));
                 }
-                _ => {
+                Callee::Fn { .. } | Callee::Unresolved { .. } => {
                     return Err(format!(
                         "`{callee_name}` is a function, and `p` cannot see what calling it \
                          would do"
@@ -414,8 +409,7 @@ mod tests {
     /// The gate over `e`, in a module with no symbols: enough for every node
     /// these tests build, none of which is a call.
     fn check(db: &praxis_typeck::TypeDb, e: &TypedExpr) -> Result<(), String> {
-        let names = praxis_hir::NameTable::default();
-        assert_read_only(e, &Module { names: &names, db })
+        assert_read_only(e, &Module { db })
     }
 
     fn lit_int(db: &mut praxis_typeck::TypeDb) -> TypedExpr {

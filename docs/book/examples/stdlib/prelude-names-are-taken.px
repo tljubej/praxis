@@ -1,0 +1,4 @@
+// The prelude's names are declared already, so a binding cannot reuse one —
+// not a `var`, and not a parameter either.
+var max = 10
+fn grow(abs) { abs + 1 }

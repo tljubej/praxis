@@ -1,0 +1,13 @@
+error[N004]: `max` is already declared by the prelude
+
+  prelude-names-are-taken.px:3:5
+  3 | var max = 10
+    |     ^^^ `max` is already declared by the prelude
+
+error[N004]: `abs` is already declared by the prelude
+
+  prelude-names-are-taken.px:4:9
+  4 | fn grow(abs) { abs + 1 }
+    |         ^^^ `abs` is already declared by the prelude
+
+praxis: 2 error(s)

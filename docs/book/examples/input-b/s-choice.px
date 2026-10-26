@@ -7,8 +7,8 @@ var entries = read lines(choice(
     Number: `{name:word}: {value:int}`,
 ))
 
-for e in entries {
-    match e {
+for entry in entries {
+    match entry {
         Number(p) => out(p.value)
         Pair({ left, right }) => out(left + right)
     }

@@ -144,10 +144,11 @@ pub fn hover(snapshot: &Snapshot, offset: u32, enc: Encoding) -> Option<Hover> {
 /// §16.1's own sentence about `info`'s name, when the name really is the
 /// prelude's.
 ///
-/// **The symbol decides, not the spelling.** `var out = 1` shadows the prelude's
-/// `out`, and a lookup by text would describe the shadowed builtin while hover's
-/// own scheme line described the local — two halves of one tooltip disagreeing
-/// about which binding the cursor is on. A prelude symbol is the one with no
+/// **The symbol decides, not the spelling.** `var out = 1` is `N004` (ADR-186)
+/// but is still bound, so the file reads as written while the error stands; a
+/// lookup by text would describe the prelude's `out` while hover's own scheme
+/// line described the local — two halves of one tooltip disagreeing about which
+/// binding the cursor is on. A prelude symbol is the one with no
 /// declaration site: nothing in the file declares it, which is what "seeded into
 /// the root scope" means.
 fn prelude_sentence(analysis: &Analysis, info: &HoverInfo) -> Option<&'static str> {

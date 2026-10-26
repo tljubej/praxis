@@ -1,10 +1,10 @@
 # What closing handover 33 turned up: two silent wrong answers, two noisy diagnostics, and three things in the tooling
 
 **Date:** 2026-10-26
-**Status:** **open — items 1, 3, 5, 6 and 7 are fixed**, each with a **Fixed**
-line below it. The user has decided both **Ask first** items: item 2 is refused
-(a local binding that reuses a prelude name is `N004`), and item 4 is a record
-type writable in an annotation. Items 2 and 4 are still to do.
+**Status:** **open — items 1, 2, 3, 5, 6 and 7 are fixed**, each with a
+**Fixed** line below it. The user decided both **Ask first** items: item 2 is
+refused (a binding that reuses a prelude name is `N004`, ADR-186), and item 4 is
+a record type writable in an annotation. Item 4 is still to do.
 **Build:** every reproduction below was run against `target/debug/praxis` built
 from `6638ec8`, the commit that closed
 [handover 33](./33-what-the-docs-pass-left.md). Run them against the current
@@ -165,6 +165,38 @@ and they differ in what the language says:
 
 Either way, MIR must dispatch on the resolved symbol, so that this class of bug
 cannot recur for some other name.
+
+**Fixed** ([ADR-186](../decisions/186-a-binding-cannot-reuse-a-prelude-name.md)),
+as the user decided: option 2, refuse it. Resolution's new `bind_local` is the
+one funnel for a `var`, a `fn` or closure parameter, a `for` variable and a name
+a pattern binds (a punned record field included), and it reports `N004`,
+"`{name}` is already declared by the prelude", for any name the prelude seeds —
+its functions, constants, collection constructors, `Option`, `Some`, `None` and
+the built-in type names — and binds the name anyway, so the rest of the file
+resolves as written and one mistake is one error. A bare `None` in a pattern
+names the variant and is left alone; a shadow of the file's own declarations is
+unchanged. And MIR now dispatches on the symbol: `TypedExpr::Call`'s
+`callee`/`callee_name` pair is one `Callee` enum decided from the symbol's kind —
+`Prelude(name)`, `Fn { symbol, name }`, `Binding { symbol, name }`,
+`Unresolved { name }` — so a call cannot be both a prelude function and a
+binding. The prelude chain moved into `lower_prelude_call`, reached only for
+`Callee::Prelude`; mono rewrites only `Callee::Fn`; the debugger's purity gate
+reads the same field and no longer needs the symbol table. Gates, both failing
+before: `check::a_binding_that_reuses_a_prelude_name_is_refused` (every binding
+form and kind of prelude name, one error each; `abss`, `_abs`, a shadowed own
+`fn` and `None =>` still clean; a top-level `fn abs` keeps its old message) and
+`build::tests::a_call_is_dispatched_on_its_symbol_and_never_on_its_spelling`
+(this item's program and a `dfs` parameter, lowered past their `N004`s, call
+the closures and never `praxis_int_abs`/`min`/the `dfs` walk). Also
+`infer_tests::a_binding_that_reuses_a_prelude_name_is_a_redeclaration` at the
+resolver, and `shadowing_an_outer_name_is_not_a_redeclaration` rewritten for the
+shadows that stay legal. The name that bites is `e`: six corpus programs, nine
+book examples, two CLI fixtures and some thirty test programs bound `e`, `out`,
+`min` or `max` and were renamed (`edge`, `entry`, `exponent`; a lettered `a`…`h`
+run now skips `e`). prelude.md's "They are ordinary bindings" is now "A binding
+cannot reuse one", with `stdlib/prelude-names-are-taken.px` (the `N004`) and
+`stdlib/prelude-names-stay-the-preludes.px` replacing `prelude-shadowing.px`;
+bindings.md, errors.md and the `N004` index row say the same.
 
 ## 3. The JIT test harness runs programs that have errors
 

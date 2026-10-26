@@ -33,7 +33,7 @@ use rowan::{NodeOrToken, TextRange};
 
 use crate::diagnostics::{
     duplicate_declaration, function_reads_outer_binding, name_is_not_a_type, nested_declaration,
-    nested_function, unknown_type, unresolved_name,
+    nested_function, prelude_name_rebound, unknown_type, unresolved_name,
 };
 use crate::name_table::NameTable;
 use crate::scope::{ScopeId, ScopeTree};
@@ -174,6 +174,14 @@ struct Resolver {
     calls: HashMap<SymbolId, HashSet<SymbolId>>,
     /// The `N007`s whose wording waits on `calls` being complete.
     pending_captures: Vec<PendingCapture>,
+    /// Every name the prelude seeds into the root scope, and the kind it seeds
+    /// it as — what [`bind_local`](Self::bind_local) refuses (ADR-186).
+    ///
+    /// Kept apart from the root scope rather than read back out of it, because
+    /// the root scope is where a top-level `var` binds too: once `var abs` has
+    /// been refused and bound, the scope's `abs` is the program's, and a second
+    /// `var abs` asking the scope would find a binding rather than the prelude.
+    prelude: HashMap<String, SymbolKind>,
 }
 
 impl Resolver {
@@ -184,6 +192,7 @@ impl Resolver {
             fn_boundary: None,
             calls: HashMap::new(),
             pending_captures: Vec::new(),
+            prelude: HashMap::new(),
         }
     }
 
@@ -228,6 +237,33 @@ impl Resolver {
         // this symbol (not whatever a name lookup would find under shadowing).
         self.out.decls.insert(range, id);
         id
+    }
+
+    /// Bind a name the program declares **locally** — a `var`, a `fn` or
+    /// closure parameter, a `for` variable, a name a pattern introduces — and
+    /// refuse it with `N004` when the prelude declares that name (ADR-186).
+    ///
+    /// A top-level `fn` of a prelude name was always `N004`, because the prelude
+    /// is the root scope and a `fn` is declared there. A local is declared in a
+    /// scope of its own, so it used to shadow the prelude name instead — and MIR,
+    /// which dispatched calls by spelling, then called the prelude's function
+    /// rather than the binding. The two declaration forms now agree.
+    ///
+    /// The binding is still made. The rest of the file resolves the name to the
+    /// binding it wrote, so one mistake is one error and not a cascade of type
+    /// errors about a prelude function nobody meant to call.
+    fn bind_local(
+        &mut self,
+        scope: ScopeId,
+        kind: SymbolKind,
+        name: String,
+        range: TextRange,
+    ) -> SymbolId {
+        if self.prelude.contains_key(&name) {
+            let at = self.file_span(range_to_span(range));
+            self.out.diagnostics.push(prelude_name_rebound(at, &name));
+        }
+        self.bind(scope, kind, name, range)
     }
 
     fn lookup(&self, scope: ScopeId, name: &str) -> Option<SymbolId> {
@@ -354,6 +390,7 @@ impl Resolver {
             };
             let id = self.mint(kind, entry.name, None);
             self.out.scopes.bind(root, entry.name, id);
+            self.prelude.insert(entry.name.to_string(), kind);
         }
         self.seed_type_names(root);
     }
@@ -375,6 +412,8 @@ impl Resolver {
         for ty in praxis_stdlib::BUILTIN_TYPES.iter().filter(|t| t.seeded) {
             let id = self.mint(SymbolKind::BuiltinType, ty.name.to_string(), None);
             self.out.scopes.bind(root, ty.name.to_string(), id);
+            self.prelude
+                .insert(ty.name.to_string(), SymbolKind::BuiltinType);
         }
     }
 
@@ -579,7 +618,7 @@ impl Resolver {
         }
         // Only now does the new binding enter scope.
         if let Some(name_tok) = stmt.name() {
-            self.bind(
+            self.bind_local(
                 scope,
                 SymbolKind::Var,
                 name_tok.text().to_string(),
@@ -664,7 +703,7 @@ impl Resolver {
     /// name reaches it, and lowering finds it by range.
     fn bind_param(&mut self, scope: ScopeId, p: &Param) {
         if let Some(name_tok) = p.name() {
-            self.bind(
+            self.bind_local(
                 scope,
                 SymbolKind::Param,
                 name_tok.text().to_string(),
@@ -899,7 +938,15 @@ impl Resolver {
             | praxis_ast::PatternKind::Error => {}
             praxis_ast::PatternKind::Name(name) => {
                 if let Some(tok) = pat.name_token() {
-                    self.bind(scope, SymbolKind::Var, name, tok.text_range());
+                    // A bare `None` is the prelude's variant, matched rather
+                    // than bound — inference reads a bare name that names a
+                    // variant of the scrutinee's enum as that variant — so it is
+                    // not a binding that reuses a prelude name.
+                    if self.prelude.get(&name) == Some(&SymbolKind::EnumVariant) {
+                        self.bind(scope, SymbolKind::Var, name, tok.text_range());
+                    } else {
+                        self.bind_local(scope, SymbolKind::Var, name, tok.text_range());
+                    }
                 }
             }
             // `(a, b)` — every element is a pattern of its own.
@@ -927,7 +974,7 @@ impl Resolver {
                     match field.pattern() {
                         Some(sub) => self.resolve_pattern_bindings(scope, &sub),
                         None => {
-                            self.bind(
+                            self.bind_local(
                                 scope,
                                 SymbolKind::Var,
                                 name_tok.text().to_string(),

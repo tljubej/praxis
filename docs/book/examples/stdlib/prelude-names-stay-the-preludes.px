@@ -1,0 +1,4 @@
+// Name the binding for what it holds, and the prelude's `max` is still `max`.
+var limit = 10
+out(limit + 1)
+out(max(limit, 3))

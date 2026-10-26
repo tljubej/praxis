@@ -40,9 +40,9 @@ out(1.0 / d)            // was inf
 // `i64`. Mixed signs keep the integer result inside `i64` — two negative
 // patterns added would overflow and fault, which is the crash this is meant to
 // print past rather than hit.
-var e = -1.5
-e += 2.5
-out(e)                  // was -1125899906842624
+var k = -1.5
+k += 2.5
+out(k)                  // was -1125899906842624
 
 var f = -1.5
 f -= -2.5

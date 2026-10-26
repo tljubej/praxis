@@ -22,10 +22,10 @@ var a: Bool = read int
 var b: Bool = read digit
 var c: Bool = read uint
 var d: Bool = read float
-var e: Bool = read byte
-var f: Bool = read char
-var g: Bool = read word
-var h: Bool = read one_of("LR")
+var f: Bool = read byte
+var g: Bool = read char
+var h: Bool = read word
+var i: Bool = read one_of("LR")
 ```
 
 ```console
@@ -60,25 +60,25 @@ error[Y001]: expected Bool, found Float
 error[Y001]: expected Bool, found Int
 
   t-atom-types.px:7:15
-  7 | var e: Bool = read byte
+  7 | var f: Bool = read byte
     |               ^^^^^^^^^ expected Bool, found Int
 
 error[Y001]: expected Bool, found Char
 
   t-atom-types.px:8:15
-  8 | var f: Bool = read char
+  8 | var g: Bool = read char
     |               ^^^^^^^^^ expected Bool, found Char
 
 error[Y001]: expected Bool, found Text
 
   t-atom-types.px:9:15
-  9 | var g: Bool = read word
+  9 | var h: Bool = read word
     |               ^^^^^^^^^ expected Bool, found Text
 
 error[Y001]: expected Bool, found Char
 
   t-atom-types.px:10:15
-  10 | var h: Bool = read one_of("LR")
+  10 | var i: Bool = read one_of("LR")
      |               ^^^^^^^^^^^^^^^^^ expected Bool, found Char
 
 praxis: 8 error(s)
@@ -112,7 +112,7 @@ var a: Bool = read `hello`
 var b: Bool = read `{int}`
 var c: Bool = read `{int},{int}`
 var d: Bool = read `{x:int},{y:int}`
-var e: Bool = read `{name:word} {values:csv(int)}`
+var f: Bool = read `{name:word} {values:csv(int)}`
 ```
 
 ```console
@@ -149,7 +149,7 @@ error[Y001]: expected Bool, found { x: Int, y: Int }
 error[Y001]: expected Bool, found { name: Text, values: Vec[Int] }
 
   t-template-types.px:8:15
-  8 | var e: Bool = read `{name:word} {values:csv(int)}`
+  8 | var f: Bool = read `{name:word} {values:csv(int)}`
     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Bool, found { name: Text, values: Vec[Int] }
 
 praxis: 5 error(s)
@@ -188,12 +188,12 @@ var a: Bool = read lines(int)
 var b: Bool = read sections(lines(csv(int)))
 var c: Bool = read ws(word)
 var d: Bool = read sep(" -> ", word)
-var e: Bool = read grid(char)
-var f: Bool = read matrix(float)
-var g: Bool = read chars(one_of("^v"), skip: newlines)
-var h: Bool = read chars(int, skip: whitespace)
-var i: Bool = read optional(`{x:int},{y:int}`)
-var j: Bool = read scan(`mul({int},{int})`)
+var f: Bool = read grid(char)
+var g: Bool = read matrix(float)
+var h: Bool = read chars(one_of("^v"), skip: newlines)
+var i: Bool = read chars(int, skip: whitespace)
+var j: Bool = read optional(`{x:int},{y:int}`)
+var k: Bool = read scan(`mul({int},{int})`)
 ```
 
 ```console
@@ -228,37 +228,37 @@ error[Y001]: expected Bool, found Vec[Text]
 error[Y001]: expected Bool, found Grid[Char]
 
   t-collection-types.px:7:15
-  7 | var e: Bool = read grid(char)
+  7 | var f: Bool = read grid(char)
     |               ^^^^^^^^^^^^^^^ expected Bool, found Grid[Char]
 
 error[Y001]: expected Bool, found Grid[Float]
 
   t-collection-types.px:8:15
-  8 | var f: Bool = read matrix(float)
+  8 | var g: Bool = read matrix(float)
     |               ^^^^^^^^^^^^^^^^^^ expected Bool, found Grid[Float]
 
 error[Y001]: expected Bool, found Vec[Char]
 
   t-collection-types.px:9:15
-  9 | var g: Bool = read chars(one_of("^v"), skip: newlines)
+  9 | var h: Bool = read chars(one_of("^v"), skip: newlines)
     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Bool, found Vec[Char]
 
 error[Y001]: expected Bool, found Vec[Int]
 
   t-collection-types.px:10:15
-  10 | var h: Bool = read chars(int, skip: whitespace)
+  10 | var i: Bool = read chars(int, skip: whitespace)
      |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Bool, found Vec[Int]
 
 error[Y001]: expected Bool, found Option[{ x: Int, y: Int }]
 
   t-collection-types.px:11:15
-  11 | var i: Bool = read optional(`{x:int},{y:int}`)
+  11 | var j: Bool = read optional(`{x:int},{y:int}`)
      |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Bool, found Option[{ x: Int, y: Int }]
 
 error[Y001]: expected Bool, found Vec[(Int, Int)]
 
   t-collection-types.px:12:15
-  12 | var j: Bool = read scan(`mul({int},{int})`)
+  12 | var k: Bool = read scan(`mul({int},{int})`)
      |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Bool, found Vec[(Int, Int)]
 
 praxis: 10 error(s)

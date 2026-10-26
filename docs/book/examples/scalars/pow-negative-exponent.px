@@ -1,2 +1,2 @@
-var e = -1
-out(2.pow(e))
+var exponent = -1
+out(2.pow(exponent))

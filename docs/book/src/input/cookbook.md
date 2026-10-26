@@ -680,9 +680,9 @@ cmg -> qnr nvd lhk bvb
 var edges = read lines(`{from:word} -> {to:ws(word)}`)
 
 out(edges.len())
-for e in edges {
-    out(e.from)
-    out(e.to)
+for edge in edges {
+    out(edge.from)
+    out(edge.to)
 }
 
 // The same line read the other way: two fields split on the arrow.

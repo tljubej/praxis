@@ -1394,8 +1394,8 @@ fn every_binding_kind_is_assignable_and_still_type_checked() {
             "fn f(v: Vec[Int]) -> Int { for x in v { x = \"one\" }; 0 }",
         ),
         (
-            "enum E { N(Int) }\nfn f(e: E) -> Int { match e { N(n) => { n = 1; n } } }",
-            "enum E { N(Int) }\nfn f(e: E) -> Int { match e { N(n) => { n = \"one\"; n } } }",
+            "enum E { N(Int) }\nfn f(ev: E) -> Int { match ev { N(n) => { n = 1; n } } }",
+            "enum E { N(Int) }\nfn f(ev: E) -> Int { match ev { N(n) => { n = \"one\"; n } } }",
         ),
     ] {
         assert!(
@@ -1477,7 +1477,7 @@ fn an_else_less_if_is_unit_unless_its_branch_diverges() {
     // A divergent branch is absorbed, so these keep type-checking.
     for src in [
         "fn f(c: Bool) -> Int { if c { panic(\"x\") }\n  1 }",
-        "enum E { A }\nfn f(c: Bool, e: E) -> Int { if c { match e { A => panic(\"x\") } }\n  1 }",
+        "enum E { A }\nfn f(c: Bool, ev: E) -> Int { if c { match ev { A => panic(\"x\") } }\n  1 }",
     ] {
         assert!(
             !has_type_error(src),
@@ -1527,7 +1527,7 @@ fn a_return_is_checked_against_the_function_it_leaves() {
         "fn f(c: Bool) -> Int { if c { return \"x\" }\n  1 }"
     ));
     assert!(has_type_error(
-        "enum E { A }\nfn f(e: E) -> Int { match e { A => { return \"x\" } }\n  1 }"
+        "enum E { A }\nfn f(ev: E) -> Int { match ev { A => { return \"x\" } }\n  1 }"
     ));
     // A `return` inside a closure leaves the *closure*: `|n| { return n }` is
     // Int -> Int inside a function returning Text, and that is not an error.
@@ -1869,8 +1869,8 @@ fn a_divergent_branch_is_absorbed_wherever_branches_meet() {
         // Nested, so the join has to happen at both levels.
         "fn f(c: Bool) -> Int { if c { if c { panic(\"x\") } else { 1 } } else { 2 } }",
         // Match arms.
-        "enum E { A, B }\nfn f(e: E) -> Int { match e { A => 1, B => panic(\"x\") } }",
-        "enum E { A, B }\nfn f(e: E) -> Int { match e { A => panic(\"x\"), B => 2 } }",
+        "enum E { A, B }\nfn f(ev: E) -> Int { match ev { A => 1, B => panic(\"x\") } }",
+        "enum E { A, B }\nfn f(ev: E) -> Int { match ev { A => panic(\"x\"), B => 2 } }",
     ] {
         assert!(
             !has_type_error(src),
@@ -1886,7 +1886,7 @@ fn a_divergent_branch_is_absorbed_wherever_branches_meet() {
     // fresh variable would have made it silently agree with any use.
     assert_eq!(
         scheme_of(
-            "enum E { A, B }\nfn f(e: E) -> Int { var m = match e { A => panic(\"x\"), B => panic(\"y\") }; 0 }",
+            "enum E { A, B }\nfn f(ev: E) -> Int { var m = match ev { A => panic(\"x\"), B => panic(\"y\") }; 0 }",
             "m"
         )
         .as_deref(),
@@ -1902,7 +1902,7 @@ fn two_ordinary_branches_still_have_to_agree() {
         "fn f(c: Bool) -> Int { if c { 1 } else { \"two\" } }"
     ));
     assert!(has_type_error(
-        "enum E { A, B }\nfn f(e: E) -> Int { match e { A => 1, B => \"two\" } }"
+        "enum E { A, B }\nfn f(ev: E) -> Int { match ev { A => 1, B => \"two\" } }"
     ));
 }
 
@@ -3547,13 +3547,16 @@ fn a_duplicate_function_is_reported_once_and_the_first_one_survives() {
     );
 }
 
-/// A `fn` of one name in two *different* scopes is not a redeclaration, and a
-/// `var` shadowing a prelude name never was — `is_bound_here` is what keeps the
-/// check from firing on either.
+/// A `fn` of one name in two *different* scopes is not a redeclaration, and
+/// neither is a `var` shadowing the program's own declaration — `is_bound_here`
+/// is what keeps the check from firing on either. A binding that reuses a
+/// *prelude* name is the exception, and is one (ADR-186): see
+/// [`a_binding_that_reuses_a_prelude_name_is_a_redeclaration`].
 #[test]
 fn shadowing_an_outer_name_is_not_a_redeclaration() {
     for src in [
-        "fn main() -> Int { var out = 1\n out }",
+        "fn main() -> Int { var output = 1\n output }",
+        "fn total() -> Int { 1 }\nfn main() -> Int { var total = 2\n total }",
         "fn f(duplicate: Int) -> Int { duplicate }\nfn duplicate() -> Int { 1 }\nfn main() -> Int { f(2) }",
     ] {
         let analysis = analyze(src);
@@ -3566,6 +3569,61 @@ fn shadowing_an_outer_name_is_not_a_redeclaration() {
             analysis.diagnostics
         );
     }
+}
+
+/// **ADR-186.** Every way a program binds a name locally refuses a prelude
+/// name, with one `N004` at the binding, and binds it anyway — so the uses
+/// resolve to the binding the program wrote and nothing cascades.
+#[test]
+fn a_binding_that_reuses_a_prelude_name_is_a_redeclaration() {
+    let rebinds = |src: &str| -> Vec<String> {
+        analyze(src)
+            .diagnostics
+            .iter()
+            .map(|d| format!("{} {}", d.code(), d.message()))
+            .collect()
+    };
+    let prelude = |name: &str| format!("N004 `{name}` is already declared by the prelude");
+    for (src, name) in [
+        ("fn main() -> Int { var out = 1\n out }", "out"),
+        ("var abs = |n| n * 2\nout(abs(3))", "abs"),
+        ("fn f(min: Int) -> Int { min }\nout(f(1))", "min"),
+        ("out([1].map(|max| max + 1))", "max"),
+        ("for sign in [1] { out(sign) }", "sign"),
+        ("for (pi, _b) in [(1, 2)] { out(pi) }", "pi"),
+        ("match 1 { e => out(e) }", "e"),
+        (
+            "struct P { gcd: Int }\nmatch (P { gcd: 1 }) { P { gcd } => out(gcd) }",
+            "gcd",
+        ),
+        ("var Map = 1\nout(Map)", "Map"),
+        ("var Text = 1\nout(Text)", "Text"),
+        ("var None = 1\nout(None)", "None"),
+        ("var components = 1\nout(components)", "components"),
+    ] {
+        assert_eq!(rebinds(src), vec![prelude(name)], "{src}");
+    }
+    // A bare `None` in a pattern is the variant, not a binding.
+    assert_eq!(
+        rebinds("var o: Option[Int] = None\nmatch o { Some(x) => out(x), None => out(0) }"),
+        Vec::<String>::new()
+    );
+    // Two bindings of one prelude name are two reports: the second does not
+    // see the first's binding as the name's owner.
+    assert_eq!(
+        rebinds("var lcm = 1\nvar lcm = 2\nout(lcm)"),
+        vec![prelude("lcm"), prelude("lcm")]
+    );
+    // The binding is made: its uses type against it, not the prelude function.
+    let analysis = analyze("var max = \"text\"\nvar n: Int = max");
+    assert!(
+        analysis
+            .diagnostics
+            .iter()
+            .any(|d| d.code().to_string() == "Y001"),
+        "`max` is the Text the program bound: {:?}",
+        analysis.diagnostics
+    );
 }
 
 // --- records and match exhaustiveness ---------------------------------------
@@ -4569,7 +4627,7 @@ fn the_child_walker_reaches_every_expression_position() {
         "  var u = !(|n| 11)\n",            // Unary.operand
         "  var z = (|n| 12) == (|n| 13)\n", // Bin.lhs / Bin.rhs
         "  var g = R { f: |n| 14 }.f\n",    // RecordLit.fields, FieldGet.receiver
-        "  var e = V(|n| 15)\n",            // EnumVariant.args
+        "  var ev = V(|n| 15)\n",           // EnumVariant.args
         "  if (|n| 16)(0) { var h = |n| 17 } else { var i = |n| 18 }\n", // If cond + branches
         "  while c { var j = |n| 19 }\n",   // While.body
         "  for x in v { var l = |n| 20 }\n", // For.body
@@ -4694,7 +4752,7 @@ const EVERY_EXPRESSION_POSITION: &str = concat!(
     "  var u = !(|n| 11)\n",
     "  var z = (|n| 12) == (|n| 13)\n",
     "  var g = R { f: |n| 14 }.f\n",
-    "  var e = V(|n| 15)\n",
+    "  var ev = V(|n| 15)\n",
     "  if (|n| 16)(0) { var h = |n| 17 } else { var i = |n| 18 }\n",
     "  while c { var j = |n| 19 }\n",
     "  for x in v { var l = |n| 20 }\n",
@@ -5254,7 +5312,7 @@ fn empty_parentheses_in_a_variant_pattern_are_counted_as_zero() {
 
     // Payload-less: a second spelling of the bare name, and the fix drops `()`.
     let diags = check(
-        "enum E { A, B(Int) }\nfn f(e: E) -> Int { match e { A() => 1, B(_) => 2 } }\nout(f(A))\n",
+        "enum E { A, B(Int) }\nfn f(ev: E) -> Int { match ev { A() => 1, B(_) => 2 } }\nout(f(A))\n",
     );
     assert_eq!(diags.len(), 1, "one report and no parse errors: {diags:?}");
     assert_eq!(diags[0].code().to_string(), "Y124");
@@ -5266,7 +5324,7 @@ fn empty_parentheses_in_a_variant_pattern_are_counted_as_zero() {
 
     // Payload-carrying: the count is zero, not one, and the fix names a slot.
     let diags = check(
-        "enum E { A, B(Int, Int) }\nfn f(e: E) -> Int { match e { A => 1, B() => 2 } }\nout(f(A))\n",
+        "enum E { A, B(Int, Int) }\nfn f(ev: E) -> Int { match ev { A => 1, B() => 2 } }\nout(f(A))\n",
     );
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(

@@ -25,12 +25,12 @@ distance[0] = 0
 // absent, which is what `.len()` counts at the end.
 var pass = 0
 while pass < 3 {
-    for e in edges {
+    for edge in edges {
         // A `read` yields an *anonymous* structural record, which no record
         // pattern can name (REP-10's patterns are nominal), so its fields are
         // read with `.` as §4.5 writes them.
-        if distance.contains(e.from) {
-            relax(distance, e.to, distance[e.from] + e.weight)
+        if distance.contains(edge.from) {
+            relax(distance, edge.to, distance[edge.from] + edge.weight)
         }
     }
     pass = pass + 1
@@ -40,8 +40,8 @@ out(distance[4])
 
 // `max=` is the dual, and the first score for a key is accepted the same way.
 var best = Map()
-for e in edges {
-    best["any"] max= e.weight
+for edge in edges {
+    best["any"] max= edge.weight
 }
 out(best["any"])
 

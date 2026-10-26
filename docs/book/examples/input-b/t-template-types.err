@@ -27,7 +27,7 @@ error[Y001]: expected Bool, found { x: Int, y: Int }
 error[Y001]: expected Bool, found { name: Text, values: Vec[Int] }
 
   t-template-types.px:8:15
-  8 | var e: Bool = read `{name:word} {values:csv(int)}`
+  8 | var f: Bool = read `{name:word} {values:csv(int)}`
     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected Bool, found { name: Text, values: Vec[Int] }
 
 praxis: 5 error(s)

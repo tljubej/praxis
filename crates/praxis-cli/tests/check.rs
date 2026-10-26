@@ -782,3 +782,103 @@ fn a_malformed_call_in_a_capture_is_underlined_by_its_whole_extent() {
         assert!(stderr.contains("praxis: 1 error(s)"), "{name}:\n{stderr}");
     }
 }
+
+/// **A binding cannot reuse a prelude name** (handover 34 item 2, ADR-186): a
+/// `var`, a `fn` or closure parameter, a `for` variable and a name a pattern
+/// binds are `N004`, as a top-level `fn` of the same name already was. Each
+/// program is exactly one error per binding, under the binding's name.
+///
+/// Before this, the `var` was accepted and the call `abs(3)` ran the prelude's
+/// `abs` — the program's closure never ran, and nothing said so.
+#[test]
+fn a_binding_that_reuses_a_prelude_name_is_refused() {
+    for (name, src, refused) in [
+        (
+            "prelude_var_closure.px",
+            "var abs = |n| n * 2\nout(abs(3))\nvar min = |a, b| a + b\nout(min(4, 5))\n",
+            &["abs", "min"][..],
+        ),
+        (
+            "prelude_var_value.px",
+            "var max = 10\nout(max + 1)\n",
+            &["max"],
+        ),
+        ("prelude_var_constant.px", "var e = 5\nout(e)\n", &["e"]),
+        (
+            "prelude_fn_param.px",
+            "fn grow(sign) { sign + 1 }\nout(grow(1))\n",
+            &["sign"],
+        ),
+        (
+            "prelude_closure_param.px",
+            "out([1, 2].map(|gcd| gcd * 2))\n",
+            &["gcd"],
+        ),
+        (
+            "prelude_for_var.px",
+            "for clamp in [1, 2] { out(clamp) }\n",
+            &["clamp"],
+        ),
+        (
+            "prelude_pattern_name.px",
+            "for (lcm, _rest) in [(1, 2)] { out(lcm) }\nmatch 3 {\n    out => dbg(out)\n}\n",
+            &["lcm", "out"],
+        ),
+        (
+            "prelude_punned_field.px",
+            "match { dbg: 1 } {\n    { dbg } => out(dbg)\n}\n",
+            &["dbg"],
+        ),
+        // Every kind of prelude name: a collection, a graph helper, a type and
+        // `Option`'s variants are as reserved as a numeric helper.
+        (
+            "prelude_other_kinds.px",
+            "var Vec = 1\nvar bfs = 2\nvar Int = 3\nvar Some = 4\nout(Vec + bfs + Int + Some)\n",
+            &["Vec", "bfs", "Int", "Some"],
+        ),
+    ] {
+        let (code, stderr) = check_source(name, src);
+        assert_eq!(code, 1, "{name}:\n{stderr}");
+        for binding in refused {
+            assert!(
+                stderr.contains(&format!(
+                    "error[N004]: `{binding}` is already declared by the prelude"
+                )),
+                "{name}: `{binding}` is refused:\n{stderr}"
+            );
+        }
+        assert!(
+            stderr.contains(&format!("praxis: {} error(s)", refused.len())),
+            "{name}: one error per binding, nothing else:\n{stderr}"
+        );
+    }
+
+    // Not refused: a name the prelude does not declare, one marked unused, a
+    // binding that shadows the program's *own* declaration, and a bare `None` in
+    // a pattern — which names the variant rather than binding anything.
+    for (name, src) in [
+        (
+            "prelude_near_names.px",
+            "var abss = 1\nvar _abs = 2\nout(abss)\n",
+        ),
+        (
+            "prelude_own_fn_shadowed.px",
+            "fn twice(n) { n * 2 }\nvar twice = 3\nout(twice)\n",
+        ),
+        (
+            "prelude_variant_pattern.px",
+            "var o: Option[Int] = None\nmatch o {\n    Some(x) => out(x),\n    None => out(0),\n}\n",
+        ),
+    ] {
+        let (code, stderr) = check_source(name, src);
+        assert_eq!((code, stderr.as_str()), (0, ""), "{name}");
+    }
+
+    // A top-level `fn` keeps the report it always had.
+    let (code, stderr) = check_source("prelude_fn.px", "fn abs(n) { n }\nout(abs(1))\n");
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("error[N004]: `abs` is already declared in this scope"),
+        "{stderr}"
+    );
+}

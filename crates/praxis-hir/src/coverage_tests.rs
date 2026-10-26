@@ -26,8 +26,9 @@ fn codes(analysis: &crate::Analysis, want: DiagCode) -> Vec<&praxis_source::Diag
 /// only `praxis run` reaches.
 #[test]
 fn a_non_exhaustive_match_is_reported_by_analysis() {
-    let analysis =
-        analyze("enum E { A, B }\nfn f(e: E) -> Int {\n    match e {\n        A => 1\n    }\n}\n");
+    let analysis = analyze(
+        "enum E { A, B }\nfn f(ev: E) -> Int {\n    match ev {\n        A => 1\n    }\n}\n",
+    );
     let found = codes(&analysis, DiagCode::NonExhaustiveMatch);
     assert_eq!(found.len(), 1, "{:?}", analysis.diagnostics);
     assert!(
@@ -41,7 +42,7 @@ fn a_non_exhaustive_match_is_reported_by_analysis() {
 /// one of them may report.
 #[test]
 fn it_is_reported_once() {
-    let src = "enum E { A, B }\nfn f(e: E) -> Int {\n    match e {\n        A => 1\n    }\n}\n";
+    let src = "enum E { A, B }\nfn f(ev: E) -> Int {\n    match ev {\n        A => 1\n    }\n}\n";
     let analysis = analyze(src);
     assert_eq!(codes(&analysis, DiagCode::NonExhaustiveMatch).len(), 1);
 
@@ -81,7 +82,7 @@ fn an_exhaustive_match_is_silent() {
 #[test]
 fn a_scrutinee_pinned_later_in_the_file_is_not_reported() {
     let analysis = analyze(
-        "enum E { A, B }\nfn f(e) -> Int {\n    match e {\n        A => 1\n        B => 2\n    }\n}\nout(f(A))\n",
+        "enum E { A, B }\nfn f(ev) -> Int {\n    match ev {\n        A => 1\n        B => 2\n    }\n}\nout(f(A))\n",
     );
     assert!(
         codes(&analysis, DiagCode::NonExhaustiveMatch).is_empty(),
@@ -94,7 +95,7 @@ fn a_scrutinee_pinned_later_in_the_file_is_not_reported() {
 #[test]
 fn an_unreachable_arm_is_reported_by_analysis() {
     let analysis = analyze(
-        "enum E { A, B }\nfn f(e: E) -> Int {\n    match e {\n        _ => 0\n        A => 1\n    }\n}\n",
+        "enum E { A, B }\nfn f(ev: E) -> Int {\n    match ev {\n        _ => 0\n        A => 1\n    }\n}\n",
     );
     assert_eq!(
         codes(&analysis, DiagCode::UnreachableArm).len(),
@@ -111,11 +112,11 @@ fn an_unreachable_arm_is_reported_by_analysis() {
 #[test]
 fn applying_the_suggested_arms_makes_the_file_clean() {
     for src in [
-        "enum E { A, B, C }\nfn f(e: E) -> Int {\n    match e {\n        A => 1\n    }\n}\n",
+        "enum E { A, B, C }\nfn f(ev: E) -> Int {\n    match ev {\n        A => 1\n    }\n}\n",
         "enum Flag { On, Off }\nenum W { Wrap(Flag) }\n\
          fn f(w: W) -> Int {\n    match w {\n        Wrap(On) => 1\n    }\n}\n",
         // One line, so the fix has to invent an indent rather than copy one.
-        "enum E { A, B }\nfn f(e: E) -> Int { match e { A => 1 } }\n",
+        "enum E { A, B }\nfn f(ev: E) -> Int { match ev { A => 1 } }\n",
     ] {
         let analysis = analyze(src);
         let found = codes(&analysis, DiagCode::NonExhaustiveMatch);
@@ -166,7 +167,7 @@ fn a_catch_all_witness_offers_no_fix() {
 /// are already there — a file indented with tabs gets tabs.
 #[test]
 fn the_fix_copies_the_files_indentation() {
-    let src = "enum E { A, B }\nfn f(e: E) -> Int {\n\tmatch e {\n\t\tA => 1\n\t}\n}\n";
+    let src = "enum E { A, B }\nfn f(ev: E) -> Int {\n\tmatch ev {\n\t\tA => 1\n\t}\n}\n";
     let analysis = analyze(src);
     let found = codes(&analysis, DiagCode::NonExhaustiveMatch);
     assert_eq!(found.len(), 1, "{:?}", analysis.diagnostics);
@@ -327,14 +328,14 @@ fn a_program_run_refuses_is_a_program_check_refuses() {
 fn a_diagnostic_two_passes_agree_on_is_reported_once() {
     for (src, want) in [
         (
-            "enum E { A, B }\nfn f(e: E) -> Int { match e { A => 1, Nope(x) => 2, B => 3 } }\n",
+            "enum E { A, B }\nfn f(ev: E) -> Int { match ev { A => 1, Nope(x) => 2, B => 3 } }\n",
             DiagCode::UnknownEnumVariant,
         ),
         // A `for` header is the other walk, and it must agree the same way. A
         // *bare* `Nope` would be a binding, so this names one that can only be
         // a variant pattern.
         (
-            "enum E { A, B }\nvar e = A\nfor Nope(x) in [e] { out(0) }\n",
+            "enum E { A, B }\nvar ev = A\nfor Nope(x) in [ev] { out(0) }\n",
             DiagCode::UnknownEnumVariant,
         ),
     ] {
@@ -369,8 +370,8 @@ fn every_pattern_position_is_checked_by_analysis() {
                for P { x, y } in ps { out(x + y) }\n\
                var f = |(a, b)| a + b\n\
                out(f((1, 2)))\n\
-               var e = A(1)\n\
-               out(match e { A(n) => n, B => 0 })\n";
+               var ev = A(1)\n\
+               out(match ev { A(n) => n, B => 0 })\n";
     let (_, parsed) = parse_file(src);
     assert!(
         parsed.diagnostics.is_empty(),

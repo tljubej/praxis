@@ -144,7 +144,7 @@ fn every_runtime_symbol_mir_emits_is_registered() {
         "  var c = Counter()\n  c.inc(5)\n",
         "  var t = (1, 2)\n",
         "  var p = P { x: 1, y: 2 }\n",
-        "  var e = B(7)\n",
+        "  var b7 = B(7)\n",
         "  var f = |z| z + 1\n",
         "  var b = BitSet()\n  b.insert(6)\n",
         "  var mh = MinHeap()\n  mh.push(7)\n",
@@ -3166,7 +3166,7 @@ fn pipeline_map_filter_count_fuses() {
 #[test]
 fn pipeline_map_filter_collect_len() {
     // Fused chain ending in collect → len. [1..5].map(*2).filter(>4)=[6,8].len()=2.
-    let src = "fn main() -> Int {\n  var v = Vec()\n  v.push(1)\n  v.push(2)\n  v.push(3)\n  v.push(4)\n  var out = v.map(|x| x * 2).filter(|x| x > 4)\n  out.len()\n}\n";
+    let src = "fn main() -> Int {\n  var v = Vec()\n  v.push(1)\n  v.push(2)\n  v.push(3)\n  v.push(4)\n  var mapped = v.map(|x| x * 2).filter(|x| x > 4)\n  mapped.len()\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 2);
@@ -3530,7 +3530,7 @@ fn pipeline_zip_count_pairs_to_shorter() {
 fn pipeline_flat_map_collect_len() {
     // [1,2,3].flat_map(|x| Vec-of-two) → 6 elements. Each closure returns a
     // 2-element Vec via push. We then collect and read len.
-    let src = "fn main() -> Int {\n  var v = Vec()\n  v.push(1)\n  v.push(2)\n  v.push(3)\n  var out = v.flat_map(|x| {\n    var r = Vec()\n    r.push(x)\n    r.push(x)\n    r\n  })\n  out.len()\n}\n";
+    let src = "fn main() -> Int {\n  var v = Vec()\n  v.push(1)\n  v.push(2)\n  v.push(3)\n  var mapped = v.flat_map(|x| {\n    var r = Vec()\n    r.push(x)\n    r.push(x)\n    r\n  })\n  mapped.len()\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 6);
@@ -4428,7 +4428,7 @@ fn record_field_access_independently() {
 #[test]
 fn record_with_text_field() {
     // A record with a Text field, accessed and used.
-    let src = "struct Entry { key: Int, label: Text }\nfn main() -> Int {\n  var e = Entry { key: 42, label: \"hello\" }\n  e.key\n}\n";
+    let src = "struct Entry { key: Int, label: Text }\nfn main() -> Int {\n  var entry = Entry { key: 42, label: \"hello\" }\n  entry.key\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 42);
@@ -5065,7 +5065,7 @@ fn adv_pipeline_mutable_capture_mutated_in_fused_loop() {
     // pipeline, and GC pressure (the map allocates an Int per call).
     // v=[1..5].map(|x| { counter += x; x }) → counter=15, map result sum=15.
     let src = format!(
-        "fn main() -> Int {{\n  var counter = 0\n  {vec}\n  var out = v.map(|x| {{ counter += x; x }})\n  counter\n}}\n",
+        "fn main() -> Int {{\n  var counter = 0\n  {vec}\n  var mapped = v.map(|x| {{ counter += x; x }})\n  counter\n}}\n",
         vec = vec_of(1, 5)
     );
     let (rt, result) = run_main(&src);
@@ -5079,7 +5079,7 @@ fn adv_pipeline_mutable_capture_mutated_in_fused_loop_gc_stress() {
     // fused loop while the VarCell is being mutated. If the VarCell isn't
     // rooted across the fused loop's safepoints, the cell gets collected and
     // the counter resets or corrupts.
-    let src = "fn main() -> Int {\n  var counter = 0\n  var v = Vec()\n  var i = 0\n  while i < 300 { v.push(i); i = i + 1 }\n  var out = v.map(|x| { counter += x; x })\n  counter\n}\n";
+    let src = "fn main() -> Int {\n  var counter = 0\n  var v = Vec()\n  var i = 0\n  while i < 300 { v.push(i); i = i + 1 }\n  var mapped = v.map(|x| { counter += x; x })\n  counter\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     // sum(0..=299) = 299*300/2 = 44850
@@ -5092,7 +5092,7 @@ fn adv_pipeline_map_result_used_after_gc_stress() {
     // the loop. Forces the collect_vec to stay rooted across GC inside the
     // loop, then read back. This exercises the Sink::Collect path under
     // pressure (the existing GC-stress test only sums, never reads the Vec).
-    let src = "fn main() -> Int {\n  var v = Vec()\n  var i = 0\n  while i < 300 { v.push(i); i = i + 1 }\n  var out = v.map(|x| x * 2)\n  out.len()\n}\n";
+    let src = "fn main() -> Int {\n  var v = Vec()\n  var i = 0\n  while i < 300 { v.push(i); i = i + 1 }\n  var mapped = v.map(|x| x * 2)\n  mapped.len()\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 300);
@@ -5103,7 +5103,7 @@ fn adv_pipeline_collect_vec_elements_survive_gc_stress() {
     // Collect into a Vec under heavy GC pressure, then sum the collected Vec
     // in a *separate* step. If the collect_vec's freshly-pushed elements are
     // not properly rooted, the second sum reads garbage / freed objects.
-    let src = "fn main() -> Int {\n  var v = Vec()\n  var i = 0\n  while i < 300 { v.push(i); i = i + 1 }\n  var out = v.map(|x| x * 3)\n  var sum = 0\n  var j = 0\n  while j < out.len() { sum += out.get(j); j = j + 1 }\n  sum\n}\n";
+    let src = "fn main() -> Int {\n  var v = Vec()\n  var i = 0\n  while i < 300 { v.push(i); i = i + 1 }\n  var mapped = v.map(|x| x * 3)\n  var sum = 0\n  var j = 0\n  while j < mapped.len() { sum += mapped.get(j); j = j + 1 }\n  sum\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     // 3 * sum(0..=299) = 3 * 44850 = 134550
@@ -5399,7 +5399,8 @@ fn adv_pipeline_flat_map_gc_stress_preserves_inner_vecs() {
 fn adv_pipeline_empty_source_collect_is_empty_vec() {
     // Empty source → collect → empty Vec → len 0. Verifies the Collect sink's
     // collect_vec is allocated and returned even when the loop body never runs.
-    let src = "fn main() -> Int {\n  var v = Vec()\n  var out = v.map(|x| x * 2)\n  out.len()\n}\n";
+    let src =
+        "fn main() -> Int {\n  var v = Vec()\n  var mapped = v.map(|x| x * 2)\n  mapped.len()\n}\n";
     let (rt, result) = run_main(src);
     assert!(!rt.has_pending_fault(), "fault: {:?}", rt.fault());
     assert_eq!(result.as_int(), 0);

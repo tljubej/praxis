@@ -103,8 +103,8 @@ var r = 0
 while r < h {
     var yv = yr[r]
     var cross = Vec()
-    for e in vert {
-        if e.1 <= yv && yv < e.2 { cross.push(e.0) }
+    for edge in vert {
+        if edge.1 <= yv && yv < edge.2 { cross.push(edge.0) }
     }
     var xings = cross.sorted()
     var spans = Vec()
@@ -113,8 +113,8 @@ while r < h {
         spans.push((xings[t], xings[t + 1]))
         t = t + 2
     }
-    for e in horiz {
-        if e.0 == yv { spans.push((e.1, e.2)) }
+    for edge in horiz {
+        if edge.0 == yv { spans.push((edge.1, edge.2)) }
     }
 
     // Sweep the x-bands against the spans in one pass. Sorting by the left end

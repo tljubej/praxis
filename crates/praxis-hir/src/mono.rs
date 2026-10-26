@@ -262,25 +262,23 @@ fn rewrite_stmt(stmt: &mut TypedStmt, pass: &mut MonoPass<'_>) {
 
 fn rewrite_expr(e: &mut TypedExpr, pass: &mut MonoPass<'_>) {
     // The one thing this pass does: retarget a polymorphic callee to its clone.
+    // Only a top-level `fn` has a body to clone: a prelude function, a binding
+    // and an unresolved callee are never polymorphic user functions.
     if let TypedExpr::Call {
-        callee,
-        callee_name,
+        callee: crate::Callee::Fn { symbol, name },
         arg_types,
         ty,
         ..
     } = e
     {
-        // Is this callee a polymorphic user fn? (Closure-value callees have no
-        // scheme / are not in originals.)
-        let is_poly = scheme_of(pass.names, *callee).is_some_and(|s| s.is_polymorphic())
-            && pass.originals.contains_key(callee);
+        let is_poly = scheme_of(pass.names, *symbol).is_some_and(|s| s.is_polymorphic())
+            && pass.originals.contains_key(symbol);
         if is_poly {
             // An empty argument list is still a real generic call site — the
             // call's own type is what pins a callee like `fn empty() { Vec() }`
             // — so it must not be skipped, or the original would be dropped
             // with no clone for the call to target.
-            let mangled = pass.instantiate(*callee, arg_types, *ty);
-            *callee_name = mangled;
+            *name = pass.instantiate(*symbol, arg_types, *ty);
         }
     }
     // …everywhere else, recurse. The child list is `children_mut`'s, written

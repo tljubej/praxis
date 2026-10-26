@@ -80,8 +80,9 @@ impl ScopeTree {
     /// chain.
     ///
     /// [`ScopeTree::lookup`] cannot answer this: a top-level `fn` declared twice
-    /// and a `var` shadowing a prelude name both find a symbol, and only the
-    /// first is a mistake.
+    /// and a `var` shadowing an outer binding both find a symbol, and only the
+    /// first is a mistake. (A binding that reuses a *prelude* name is one too,
+    /// but that is asked of the prelude's names, not of a scope — ADR-186.)
     #[must_use]
     pub fn is_bound_here(&self, scope: ScopeId, name: &str) -> bool {
         self.scopes[scope.0 as usize].bindings.contains_key(name)
