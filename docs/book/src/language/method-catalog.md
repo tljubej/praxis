@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 175 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 176th
+Every method in Praxis is a row in one table. There are 176 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 177th
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -855,6 +855,7 @@ and the power and euclidean remainder.
 | `get(Int)` | `Char` | no | yes | yes | The `Char` at `index`; faults if out of range. `t[index]` is the same row and the same answer. |
 | `float()` | `Option[Float]` | no | no | yes | The Float this text spells as `Some(x)`, or `None` if it spells none. |
 | `int()` | `Option[Int]` | no | no | yes | The Int this text spells as `Some(n)`, or `None` if it spells none. |
+| `int_radix(Int)` | `Option[Int]` | no | yes | yes | The Int this text spells in base `radix` as `Some(n)`, or `None`; faults if `radix` is outside `2..=36`. |
 | `is_empty()` | `Bool` | no | no | no | True iff the text has no chars. |
 | `len()` | `Int` | no | no | yes | Number of Unicode scalar values (chars) in the text. |
 
@@ -903,7 +904,12 @@ Two answers surprise people, and both follow from that rule:
 - `"inf".float()` and `"nan".float()` are `None`. `Float` has those values —
   `1.0 / 0.0` is one, and `to_text()` prints them — but no text spells one.
 
-A value past `Int`'s range is `None` too. The [input parser](../input/read.md)
+A value past `Int`'s range is `None` too. `int_radix(r)` is `int()` in base
+`r`: the same rule with that base's digits in either case, the alphabet the
+input parser's [`hex` and `bin` atomics](../input/atoms.md#numbers-in-other-bases)
+share with it, and a fault for a base outside `2..=36`.
+
+The [input parser](../input/read.md)
 is the other way to get a number out of text, and the one to reach for when the
 text came from input in the first place: it reports where the parse broke instead
 of answering `None`.

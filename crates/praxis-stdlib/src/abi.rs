@@ -456,6 +456,8 @@ runtime_symbols! {
     TextGet = "praxis_text_get": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     TextFloat = "praxis_text_float": (Ctx, Gc) -> Gc, Allocates;
     TextInt = "praxis_text_int": (Ctx, Gc) -> Gc, Allocates;
+    // ADR-172: faults `InvalidSize` on a base outside `2..=36`.
+    TextIntRadix = "praxis_text_int_radix": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     TextIsEmpty = "praxis_text_is_empty": (Ctx, Gc) -> Gc, Pure;
     TextLen = "praxis_text_len": (Ctx, Gc) -> Gc, Allocates;
     TupleGet = "praxis_tuple_get": (Ctx, Gc, RawI64) -> Gc, Pure;

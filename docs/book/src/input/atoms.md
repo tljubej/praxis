@@ -3,7 +3,7 @@
 An atomic parser is a leaf: it reads one run of bytes starting at the cursor and
 produces one value. Everything else in the input sublanguage — templates,
 `lines`, `grid`, `choice` — exists to decide *which* bytes an atomic is handed.
-There are ten of them and the list is closed.
+There are twelve of them and the list is closed.
 
 | parser | what it reads | type |
 |---|---|---|
@@ -11,6 +11,8 @@ There are ten of them and the list is closed.
 | `uint` | decimal digits; a leading `-` is refused | `Int` |
 | `float` | an optional sign, digits, an optional `.` fraction, an optional exponent | `Float` |
 | `byte` | a decimal integer in `0..=255` | `Int` |
+| `hex` | hexadecimal digits, either case; no sign, no `0x` | `Int` |
+| `bin` | binary digits; no sign, no `0b` | `Int` |
 | `char` | one Unicode scalar value, whatever it is | `Char` |
 | `digit` | one decimal digit | `Int` |
 | `word` | a non-empty run up to a space, tab, comma, CR or LF | `Text` |
@@ -19,12 +21,14 @@ There are ten of them and the list is closed.
 | `rest` | the region it is given | `Text` |
 
 ```praxis
-// All ten atomic parsers, once each, against text chosen so the value is
+// All twelve atomic parsers, once each, against text chosen so the value is
 // visible. `text` and `rest` are in `atom-text-rest.px`.
 out(parse("-42", int))
 out(parse("007", uint))
 out(parse("-2.5e3", float))
 out(parse("255", byte))
+out(parse("7f", hex))
+out(parse("1011", bin))
 out(parse("é", char))
 out(parse("7", digit))
 out(parse("a-b:c d", word))
@@ -36,6 +40,8 @@ out(parse("count_2 = 3", identifier))
 7
 -2500.0
 255
+127
+11
 é
 7
 a-b:c
@@ -49,13 +55,57 @@ of "parser" type to bind.
 `one_of("LR")` is a leaf too, but it takes an argument, so it lives with
 [the constructors](structural.md) rather than here. Its result is `Char`.
 
+## Numbers in other bases
+
+`hex` and `bin` read an unsigned run of their base's digits as an `Int`. There
+is no sign and no prefix: a `0x` or a `#` in the input is literal text in the
+template, which is where the rest of the line's punctuation already lives. A run
+past `Int`'s range is a mismatch, as an `int`'s is, not a wrap.
+
+```praxis
+// `hex` and `bin` read an unsigned run of their digits as an Int. A prefix is
+// literal text in the template, and the value is a number like any other.
+var color = parse("#70c710", `#{rgb:hex}`)
+out(color.rgb)
+
+var cmd = parse("0x1f -> 0b101", `0x{a:hex} -> 0b{b:bin}`)
+out(cmd.a + cmd.b)
+
+// Text you already hold has the method instead: the same digits, an optional
+// `-`, over the whole trimmed text — so it reads a piece the atomic runs past.
+var code = "70c710"
+out(code.take(5).to_text().int_radix(16))
+out(code[5].to_text().int_radix(16))
+out("-101".int_radix(2))
+out("0x1f".int_radix(16))
+```
+
+```text
+7390992
+36
+Some(461937)
+Some(0)
+Some(-5)
+None
+```
+
+The atomic reads as many digits as there are, which is what a field usually
+wants and not always what a puzzle wants: `#70c710` is one number to `hex`,
+where a puzzle that packs a distance into the first five digits and a direction
+into the sixth needs them apart. `Text.int_radix(r)` is the other half — the
+same digit rule, in any base from 2 to 36, over a `Text` the program already
+holds — and it answers `None` where `int()` would, so a piece cut out of a
+field reads in its own base. A base outside `2..=36` faults with `size or extent
+out of range`.
+
 ## Leading spaces and tabs
 
-Seven of the ten skip a leading run of spaces and tabs before they look at
+Nine of the twelve skip a leading run of spaces and tabs before they look at
 anything. Three do not, and it matters: a space is a character, and leading
 whitespace is part of a text.
 
-- **Skips it:** `int`, `uint`, `float`, `byte`, `digit`, `word`, `identifier`.
+- **Skips it:** `int`, `uint`, `float`, `byte`, `hex`, `bin`, `digit`, `word`,
+  `identifier`.
 - **Reads it:** `char`, `text`, `rest`.
 
 ```praxis

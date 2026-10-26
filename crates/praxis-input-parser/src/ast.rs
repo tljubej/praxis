@@ -5,7 +5,7 @@
 //! parser produces rowan nodes; `praxis-hir` converts those into this `ParserAst`
 //! before validation, type synthesis, and plan construction.
 //!
-//! The node set is §7.4's ten atomics ([`AtomicKind`]), §7.5's fourteen
+//! The node set is §7.4's twelve atomics ([`AtomicKind`]), §7.5's fourteen
 //! structural constructors ([`Constructor`]), and backtick templates with
 //! `{name:parser}` / `{parser}` captures ([`TemplatePart`]).
 
@@ -13,7 +13,8 @@ use praxis_source::Span;
 
 /// One of the atomic parsers (§7.4).
 ///
-/// **§7.4's list is closed, and this is all ten of it.** A name the design
+/// **§7.4's list is closed, and this is all twelve of it** (ADR-172 added
+/// `hex` and `bin`). A name the design
 /// document requires but this enum omits gets "unknown atomic parser".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AtomicKind {
@@ -39,6 +40,15 @@ pub enum AtomicKind {
     /// existed once and could be printed, compared and stored, but not named,
     /// converted or added, so it was retired rather than finished.
     Byte,
+    /// An unsigned run of hexadecimal digits, either case → `Int` (ADR-172).
+    ///
+    /// No sign and no `0x`: the prefix is template literal text, so
+    /// `` `0x{n:hex}` `` reads it, and a negative number in hex is not a
+    /// spelling input uses. A run past `Int`'s range is a miss, as `int`'s is.
+    Hex,
+    /// An unsigned run of binary digits → `Int` (ADR-172). `hex`'s rule with
+    /// the digits `0` and `1`.
+    Bin,
     /// One Unicode scalar value → `Char`.
     Char,
     /// One decimal digit → `Int`.
@@ -72,6 +82,8 @@ impl AtomicKind {
             AtomicKind::UInt => "uint",
             AtomicKind::Float => "float",
             AtomicKind::Byte => "byte",
+            AtomicKind::Hex => "hex",
+            AtomicKind::Bin => "bin",
             AtomicKind::Char => "char",
             AtomicKind::Digit => "digit",
             AtomicKind::Word => "word",
@@ -92,6 +104,8 @@ impl AtomicKind {
             AtomicKind::UInt => "Non-negative decimal integer; a leading `-` is refused.",
             AtomicKind::Float => "Decimal floating-point number.",
             AtomicKind::Byte => "A decimal integer in `0..=255` — a number, not a raw input byte.",
+            AtomicKind::Hex => "Hexadecimal digits, either case, as an Int; no sign and no `0x`.",
+            AtomicKind::Bin => "Binary digits as an Int; no sign and no `0b`.",
             AtomicKind::Char => "One Unicode scalar value, whitespace included where offered.",
             AtomicKind::Digit => "One decimal digit.",
             AtomicKind::Word => {
@@ -113,6 +127,8 @@ impl AtomicKind {
             "uint" => AtomicKind::UInt,
             "float" => AtomicKind::Float,
             "byte" => AtomicKind::Byte,
+            "hex" => AtomicKind::Hex,
+            "bin" => AtomicKind::Bin,
             "char" => AtomicKind::Char,
             "digit" => AtomicKind::Digit,
             "word" => AtomicKind::Word,
@@ -130,6 +146,8 @@ impl AtomicKind {
         AtomicKind::UInt,
         AtomicKind::Float,
         AtomicKind::Byte,
+        AtomicKind::Hex,
+        AtomicKind::Bin,
         AtomicKind::Char,
         AtomicKind::Digit,
         AtomicKind::Word,
@@ -987,8 +1005,9 @@ impl Constructor {
 mod tests {
     use super::*;
 
-    /// §7.4's list is a **closed set of ten**, and every one of the design
-    /// document's atomic names round-trips through the table.
+    /// §7.4's list is a **closed set of twelve** (ten, and `hex` and `bin`
+    /// since ADR-172), and every one of the design document's atomic names
+    /// round-trips through the table.
     #[test]
     fn atomic_round_trips_keywords() {
         for kind in AtomicKind::ALL {
@@ -996,14 +1015,16 @@ mod tests {
             // Every §7.4 name is spelled here, exhaustively, for the reason
             // `Constructor`'s sweep below gives: the `names` assertion under
             // this loop looks like it pins the set, but it collects *from
-            // `ALL`*, so an eleventh atomic left out of `ALL` leaves that list
-            // ten long and green. Adding a variant fails to compile here
+            // `ALL`*, so a thirteenth atomic left out of `ALL` leaves that list
+            // twelve long and green. Adding a variant fails to compile here
             // instead.
             match kind {
                 AtomicKind::Int
                 | AtomicKind::UInt
                 | AtomicKind::Float
                 | AtomicKind::Byte
+                | AtomicKind::Hex
+                | AtomicKind::Bin
                 | AtomicKind::Char
                 | AtomicKind::Digit
                 | AtomicKind::Word
@@ -1023,6 +1044,8 @@ mod tests {
                 "uint",
                 "float",
                 "byte",
+                "hex",
+                "bin",
                 "char",
                 "digit",
                 "word",
@@ -1031,7 +1054,7 @@ mod tests {
                 "rest"
             ]
         );
-        // And nothing else is an atomic — an eleventh name would have to be
+        // And nothing else is an atomic — a thirteenth name would have to be
         // added to §7.4 first.
         for not_an_atomic in ["uint8", "integer", "string", "line", "lines", "sep"] {
             assert_eq!(AtomicKind::from_keyword(not_an_atomic), None);

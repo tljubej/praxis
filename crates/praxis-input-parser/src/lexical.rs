@@ -117,6 +117,20 @@ impl AtomicKind {
                     Err(_) => miss(len),
                 }
             }
+            // ADR-172: an unsigned run of the base's digits. A sign is a
+            // miss — `-` is not a digit, so the run is empty — and so is a run
+            // past `Int`'s range.
+            AtomicKind::Hex | AtomicKind::Bin => {
+                let radix = if self == AtomicKind::Hex { 16 } else { 2 };
+                let (digits, len) = take_radix_run(s, radix, Sign::Refused);
+                if digits.is_empty() {
+                    return miss(0);
+                }
+                match i64::from_str_radix(digits, radix) {
+                    Ok(v) => read(len, AtomicValue::Int(v)),
+                    Err(_) => miss(len),
+                }
+            }
             AtomicKind::Word => {
                 let (word, len) = take_word_run(s);
                 if word.is_empty() {
@@ -225,6 +239,40 @@ pub fn take_int_run(bytes: &[u8]) -> (&str, usize) {
         end += 1;
     }
     // ASCII digits are valid UTF-8.
+    let s = std::str::from_utf8(&bytes[..end]).unwrap_or("");
+    (s, end)
+}
+
+/// Whether a radix run may begin with a `-` (ADR-172).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    /// `Text.int_radix`: an optional `-`, as `int` takes one.
+    Allowed,
+    /// The `hex` and `bin` atomics: digits only.
+    Refused,
+}
+
+/// Take a run of base-`radix` integer characters — an optional `-` when `sign`
+/// allows one, then digits of that base in either case — returning the text
+/// and the byte length consumed (ADR-172).
+///
+/// The one rule for "a number in another base", shared by `Text.int_radix` and
+/// the `hex` and `bin` atomics for [`take_int_run`]'s reason. No `+` and no
+/// `0x`/`0b` prefix, as `int` takes neither.
+///
+/// # Panics
+/// If `radix` is outside `2..=36`, which every caller has refused first.
+#[must_use]
+pub fn take_radix_run(bytes: &[u8], radix: u32, sign: Sign) -> (&str, usize) {
+    assert!((2..=36).contains(&radix), "a radix is 2..=36, got {radix}");
+    let mut end = 0;
+    if sign == Sign::Allowed && bytes.first() == Some(&b'-') {
+        end += 1;
+    }
+    while end < bytes.len() && char::from(bytes[end]).is_digit(radix) {
+        end += 1;
+    }
+    // ASCII digits and letters are valid UTF-8.
     let s = std::str::from_utf8(&bytes[..end]).unwrap_or("");
     (s, end)
 }
@@ -363,6 +411,67 @@ mod tests {
         assert_eq!(AtomicKind::Word.reads_all_of("ab,c"), Err(Part));
         assert_eq!(AtomicKind::Identifier.reads_all_of("9x"), Err(Nothing));
         assert_eq!(AtomicKind::Rest.reads_all_of("anything at all"), Ok(()));
+    }
+
+    /// **ADR-172.** A radix run is the base's digits in either case, after a
+    /// `-` only where one is allowed — and nothing that merely looks like a
+    /// number in that base: no `+`, no prefix, no digit past the base.
+    #[test]
+    fn a_radix_run_is_the_bases_digits_and_an_allowed_sign() {
+        use Sign::{Allowed, Refused};
+        for (text, radix, sign, want) in [
+            ("ff ", 16, Refused, "ff"),
+            ("FfG", 16, Refused, "Ff"),
+            ("-ff", 16, Refused, ""),
+            ("-ff", 16, Allowed, "-ff"),
+            ("+1", 10, Allowed, ""),
+            ("0x1f", 16, Allowed, "0"),
+            ("10201", 2, Refused, "10"),
+            ("zZ9", 36, Refused, "zZ9"),
+            ("789", 8, Refused, "7"),
+            ("", 2, Allowed, ""),
+            ("-", 2, Allowed, "-"),
+        ] {
+            assert_eq!(
+                take_radix_run(text.as_bytes(), radix, sign).0,
+                want,
+                "{text:?} in base {radix}"
+            );
+        }
+    }
+
+    /// **ADR-172.** `hex` and `bin` read an unsigned run as an `Int`, skip the
+    /// horizontal space the numeric atomics skip, and miss on a sign or a run
+    /// past `Int`'s range rather than wrapping it.
+    #[test]
+    fn hex_and_bin_read_an_unsigned_run_as_an_int() {
+        use ShortRead::{Nothing, Part};
+        assert_eq!(
+            AtomicKind::Hex.read(b" 7fA;"),
+            Ok(AtomicRead {
+                start: 1,
+                len: 3,
+                value: AtomicValue::Int(0x7fa)
+            })
+        );
+        assert_eq!(
+            AtomicKind::Bin.read(b"1012"),
+            Ok(AtomicRead {
+                start: 0,
+                len: 3,
+                value: AtomicValue::Int(5)
+            })
+        );
+        assert_eq!(AtomicKind::Hex.reads_all_of("7fffffffffffffff"), Ok(()));
+        assert_eq!(
+            AtomicKind::Hex.reads_all_of("8000000000000000"),
+            Err(Nothing)
+        );
+        assert_eq!(AtomicKind::Bin.reads_all_of(&"1".repeat(63)), Ok(()));
+        assert_eq!(AtomicKind::Bin.reads_all_of(&"1".repeat(64)), Err(Nothing));
+        assert_eq!(AtomicKind::Hex.reads_all_of("-1"), Err(Nothing));
+        assert_eq!(AtomicKind::Hex.reads_all_of("0x1"), Err(Part));
+        assert_eq!(AtomicKind::Bin.reads_all_of("2"), Err(Nothing));
     }
 
     /// What `read` reports is where the runtime's value and failure land.

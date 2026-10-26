@@ -1,0 +1,39 @@
+// ADR-172: integers in other bases — the `hex` and `bin` atomics, and
+// `Text.int_radix(r)`.
+//
+// AoC 2021 day 3 part 1 on the puzzle's example: gamma is the most common bit
+// in each column, epsilon the least, and the answer is their product.
+var report = read lines(word)
+var width = report[0].len()
+var gamma = Vec()
+var epsilon = Vec()
+for column in 0..width {
+    var ones = report.count(|line| line[column] == '1')
+    if ones * 2 > report.len() {
+        gamma.push('1')
+        epsilon.push('0')
+    } else {
+        gamma.push('0')
+        epsilon.push('1')
+    }
+}
+var g = gamma.to_text().int_radix(2).unwrap_or(0)
+var e = epsilon.to_text().int_radix(2).unwrap_or(0)
+out([g, e, g * e])
+
+// The same lines through the `bin` atomic are Ints already.
+var values = parse(report.join("\n"), lines(bin))
+out(values.take(3))
+out(values.max())
+
+// AoC 2023 day 18 part 2's decoding: the first five hex digits are a distance
+// and the sixth a direction, so the atomic reads the colour whole and the
+// method reads the pieces.
+var dirs = "RDLU"
+for line in ["R 6 (#70c710)", "D 5 (#0dc571)", "L 2 (#5713f0)"] {
+    var step = parse(line, `{d:word} {n:int} (#{code:word})`)
+    var whole = parse(step.code, hex)
+    var distance = step.code.take(5).to_text().int_radix(16).unwrap_or(0)
+    var dir = step.code[5].to_text().int_radix(16).unwrap_or(0)
+    out("{whole}: {dirs[dir]} {distance}")
+}

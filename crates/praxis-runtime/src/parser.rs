@@ -2572,7 +2572,7 @@ mod tests {
         assert_eq!(len, 3);
     }
 
-    /// §7.4's ten atomic parsers all exist at runtime: every kind parses
+    /// §7.4's twelve atomic parsers all exist at runtime: every kind parses
     /// something and has a descriptor, and `uint`, `float`, `byte` and
     /// `identifier` mean what §7.4 says they mean.
     ///
@@ -2601,6 +2601,16 @@ mod tests {
 
         // `uint` is an Int and refuses a leading `-` — the non-negativity is
         // the parse rule, because `ScalarType::UInt` has no runtime object.
+        // `hex` and `bin` are Ints read in their base, unsigned (ADR-172).
+        let (_rt, v, consumed) = parse_one(AtomicKind::Hex, "Ff;").expect("hex reads ff");
+        assert_eq!((v.as_int(), consumed), (255, 2));
+        let (_rt, v, consumed) = parse_one(AtomicKind::Bin, "1102").expect("bin reads 110");
+        assert_eq!((v.as_int(), consumed), (6, 3));
+        assert!(
+            parse_one(AtomicKind::Hex, "-1").is_none(),
+            "`hex` has no sign"
+        );
+
         let (_rt, v, consumed) = parse_one(AtomicKind::UInt, "42rest").expect("uint reads 42");
         assert_eq!(v.as_int(), 42);
         assert_eq!(consumed, 2);

@@ -224,7 +224,7 @@
     "capture-type": {
       "comment": "Every atomic parser. Checked against AtomicKind::ALL by a Rust test.",
       "name": "support.type.capture.praxis",
-      "match": "\\b(int|uint|float|byte|char|digit|word|identifier|text|rest)\\b"
+      "match": "\\b(int|uint|float|byte|hex|bin|char|digit|word|identifier|text|rest)\\b"
     },
 
     "parser-template": {

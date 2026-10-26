@@ -1160,6 +1160,97 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- Integers in other bases (ADR-172) -------------------------------------
+
+/// **ADR-172.** `int_radix(r)` reads what `int()` reads with base-`r` digits:
+/// the text trimmed, an optional `-`, digits of either case, nothing else — no
+/// `0x` prefix, no `+`, no trailing junk, nothing past `Int`'s range.
+#[test]
+fn int_radix_reads_a_whole_trimmed_number_in_its_base() {
+    for (expr, want) in [
+        ("\"10110\".int_radix(2).unwrap_or(-1)", 22),
+        ("\"ff\".int_radix(16).unwrap_or(-1)", 255),
+        ("\"FF\".int_radix(16).unwrap_or(-1)", 255),
+        ("\" -7f \".int_radix(16).unwrap_or(0)", -127),
+        ("\"777\".int_radix(8).unwrap_or(-1)", 511),
+        ("\"zz\".int_radix(36).unwrap_or(-1)", 1295),
+        ("\"42\".int_radix(10).unwrap_or(-1)", 42),
+        ("\"7fffffffffffffff\".int_radix(16).unwrap_or(-1)", i64::MAX),
+        ("\"-8000000000000000\".int_radix(16).unwrap_or(0)", i64::MIN),
+        ("\"8000000000000000\".int_radix(16).unwrap_or(-1)", -1),
+        ("\"0x1f\".int_radix(16).unwrap_or(-1)", -1),
+        ("\"+5\".int_radix(10).unwrap_or(-1)", -1),
+        ("\"102\".int_radix(2).unwrap_or(-1)", -1),
+        ("\"1 0\".int_radix(2).unwrap_or(-1)", -1),
+        ("\"\".int_radix(2).unwrap_or(-1)", -1),
+        ("\"-\".int_radix(2).unwrap_or(-2)", -2),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+}
+
+/// **ADR-172.** A base outside `2..=36` is an invalid size: there is no digit
+/// alphabet for it, and an empty or one-digit "base" names nothing.
+#[test]
+fn int_radix_outside_two_to_thirty_six_is_an_invalid_size() {
+    for r in ["1", "0", "37", "-16"] {
+        let expr = format!("\"1\".int_radix({r}).unwrap_or(0)");
+        assert_eq!(
+            fault_of(&expr),
+            praxis_runtime::FaultKind::InvalidSize,
+            "{expr}"
+        );
+    }
+}
+
+/// **ADR-172.** The `hex` and `bin` atomics read an unsigned run of their
+/// digits as an `Int`, skipping leading horizontal space as `int` does, and a
+/// capture of one is an `Int` that does arithmetic.
+#[test]
+fn the_hex_and_bin_atomics_read_their_digits_as_an_int() {
+    let src = "fn main() -> Int {\n  var r = parse(\"#7fA 101 x\", `#{h:hex} {b:bin} x`)\n  \
+               r.h * 10 + r.b\n}\n";
+    assert_eq!(int_of_program(src), 0x7fa * 10 + 5);
+    let src = "fn main() -> Int {\n  var v = parse(\"ff,10, 1\", sep(\",\", hex))\n  v.sum()\n}\n";
+    assert_eq!(int_of_program(src), 255 + 16 + 1);
+    let src = "fn main() -> Int {\n  var v = parse(\"1101\\n0011\\n\", lines(bin))\n  v[0] * 100 + v[1]\n}\n";
+    assert_eq!(int_of_program(src), 1300 + 3);
+}
+
+/// **ADR-172.** Neither atomic takes a sign or a prefix, and a run past
+/// `Int`'s range is a mismatch, not a wrap.
+///
+/// Each read is inside a template that wants a `;` after the number, because a
+/// bare atomic at the top of `parse` leaves whatever it did not read alone —
+/// `parse("12x", int)` is `12` — so `0xff` would read as `0` there and prove
+/// nothing about the prefix.
+#[test]
+fn the_hex_and_bin_atomics_refuse_a_sign_a_prefix_and_an_overflow() {
+    for (input, parser) in [
+        ("-ff", "hex"),
+        ("0xff", "hex"),
+        ("2", "bin"),
+        ("-1", "bin"),
+        ("8000000000000000", "hex"),
+        ("g", "hex"),
+    ] {
+        let src = format!("fn main() -> Int {{\n  parse(\"{input};\", `{{n:{parser}}};`).n\n}}\n");
+        assert_eq!(
+            fault_of_program(&src),
+            praxis_runtime::FaultKind::ParseFailed,
+            "{parser} on {input:?}"
+        );
+    }
+}
+
+/// Run a whole program's `main` and answer the fault it raised, asserting that
+/// it raised one.
+fn fault_of_program(src: &str) -> praxis_runtime::FaultKind {
+    let (rt, _result) = run_main(src);
+    assert!(rt.has_pending_fault(), "did not fault:\n{src}");
+    rt.fault()
+}
+
 // --- Option.unwrap_or (ADR-181) --------------------------------------------
 
 /// **ADR-181.** `unwrap_or` answers a `Some`'s payload and the default for a
@@ -9342,8 +9433,8 @@ fn a_wildcard_parameter_keeps_its_slot_so_later_parameters_do_not_shift() {
 
 // --- §7.4's atomic parsers, end to end --------------------------------------
 
-/// Every one of §7.4's ten atomic parsers runs, `uint`, `float`, `byte` and
-/// `identifier` included.
+/// Every one of §7.4's twelve atomic parsers runs, `uint`, `float`, `byte`,
+/// `hex`, `bin` and `identifier` included.
 ///
 /// This is the half neither the type test nor the runtime unit test can see: a
 /// compiled program reading real input through the real ABI, so the value's

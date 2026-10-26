@@ -165,6 +165,7 @@ pub fn builtin_catalog() -> MethodCatalog {
         .entry(seq_to_bitset())
         .entry(text_len())
         .entry(text_int())
+        .entry(text_int_radix())
         .entry(text_float())
         .entry(text_is_empty())
         .entry(text_get())
@@ -719,6 +720,21 @@ fn text_int() -> MethodEntry {
         purity: Purity::Pure,
         lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::TextInt),
         doc: "The Int this text spells as `Some(n)`, or `None` if it spells none.",
+    }
+}
+
+/// `Text.int_radix(r) -> Option[Int]` — [`text_int`] in base `r` (ADR-172),
+/// sharing its digit rule with the `hex` and `bin` atomics.
+fn text_int_radix() -> MethodEntry {
+    MethodEntry {
+        receiver: text_receiver(),
+        name: "int_radix",
+        params: vec![TypePattern::Scalar(ScalarType::Int)],
+        result: TypePattern::Option(Box::new(TypePattern::Scalar(ScalarType::Int))),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::TextIntRadix),
+        doc: "The Int this text spells in base `radix` as `Some(n)`, or `None`; faults \
+              if `radix` is outside `2..=36`.",
     }
 }
 
@@ -4432,6 +4448,29 @@ mod tests {
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
             );
         }
+    }
+
+    /// **ADR-172.** `Text.int_radix` is `int()`'s row with a base: it takes an
+    /// `Int`, answers an `Option[Int]`, and — unlike `int()` — can fault, on
+    /// a base with no digit alphabet.
+    #[test]
+    fn int_radix_is_int_with_a_base_and_can_fault() {
+        let cat = builtin_catalog();
+        let text = TypePattern::Scalar(ScalarType::Text);
+        let one = |name| {
+            let rows: Vec<_> = cat.by_receiver_and_name(&text, name).collect();
+            assert_eq!(rows.len(), 1, "one `Text.{name}`");
+            (
+                rows[0].result.clone(),
+                rows[0].can_fault(),
+                rows[0].params.clone(),
+            )
+        };
+        let (int_result, int_faults, _) = one("int");
+        let (radix_result, radix_faults, params) = one("int_radix");
+        assert_eq!(radix_result, int_result, "the same answer type as `int()`");
+        assert!(!int_faults && radix_faults, "only the base can fault");
+        assert_eq!(params, vec![TypePattern::Scalar(ScalarType::Int)]);
     }
 
     /// **ADR-181.** `unwrap_or` is the only row on `Option[T]`: its default

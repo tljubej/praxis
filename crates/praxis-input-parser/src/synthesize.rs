@@ -191,7 +191,7 @@ fn synth_inner(
     })
 }
 
-/// The class of result §7.4's ten atomics produce — five for ten kinds.
+/// The class of result §7.4's twelve atomics produce — five for twelve kinds.
 ///
 /// **Stated here because it is answered twice, on either side of the
 /// parser-planner/parser-executor boundary.** `atomic_type` turns a class
@@ -233,9 +233,12 @@ impl AtomicClass {
     /// `0..=255` is what it accepts, not what it produces (ADR-166).
     pub fn of(kind: AtomicKind) -> AtomicClass {
         match kind {
-            AtomicKind::Int | AtomicKind::UInt | AtomicKind::Digit | AtomicKind::Byte => {
-                AtomicClass::Int
-            }
+            AtomicKind::Int
+            | AtomicKind::UInt
+            | AtomicKind::Digit
+            | AtomicKind::Byte
+            | AtomicKind::Hex
+            | AtomicKind::Bin => AtomicClass::Int,
             AtomicKind::Float => AtomicClass::Float,
             AtomicKind::Char => AtomicClass::Char,
             AtomicKind::Word | AtomicKind::Identifier | AtomicKind::Text | AtomicKind::Rest => {
@@ -346,7 +349,7 @@ mod tests {
         }
     }
 
-    /// Every one of §7.4's ten atomics has a result type, and `uint`'s is
+    /// Every one of §7.4's twelve atomics has a result type, and `uint`'s is
     /// `Int`.
     ///
     /// Not `ScalarType::UInt`: `praxis_repr::builtin_for_type` answers
@@ -362,9 +365,12 @@ mod tests {
         for kind in AtomicKind::ALL {
             let t = synthesize(&atom(*kind), &mut db).expect("an atomic synthesizes");
             let expected = match kind {
-                AtomicKind::Int | AtomicKind::UInt | AtomicKind::Digit | AtomicKind::Byte => {
-                    ScalarType::Int
-                }
+                AtomicKind::Int
+                | AtomicKind::UInt
+                | AtomicKind::Digit
+                | AtomicKind::Byte
+                | AtomicKind::Hex
+                | AtomicKind::Bin => ScalarType::Int,
                 AtomicKind::Float => ScalarType::Float,
                 AtomicKind::Char => ScalarType::Char,
                 AtomicKind::Word | AtomicKind::Identifier | AtomicKind::Text | AtomicKind::Rest => {

@@ -329,6 +329,7 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::TextGet => praxis_text_get as *const (),
         RuntimeSymbol::TextFloat => praxis_text_float as *const (),
         RuntimeSymbol::TextInt => praxis_text_int as *const (),
+        RuntimeSymbol::TextIntRadix => praxis_text_int_radix as *const (),
         RuntimeSymbol::TextIsEmpty => praxis_text_is_empty as *const (),
         RuntimeSymbol::TextLen => praxis_text_len as *const (),
         RuntimeSymbol::TupleGet => praxis_tuple_get as *const (),
@@ -6944,6 +6945,54 @@ pub unsafe extern "C" fn praxis_text_int(ctx: *mut RuntimeContext, text: GcRef) 
         match whole_trimmed(s, crate::parser::take_int_run).and_then(|t| t.parse::<i64>().ok()) {
             // SAFETY: `ctx` is live and wired; `int_ref` allocates the payload
             // and `option_some` roots it across the enum allocation.
+            Some(n) => unsafe {
+                let boxed = int_ref(ctx, n);
+                option_some(ctx, boxed)
+            },
+            // SAFETY: `ctx` is live and wired.
+            None => unsafe { option_none(ctx) },
+        }
+    })
+}
+
+/// The `Int` `text` spells in base `radix`, as `Some(n)`, or `None` when it
+/// spells none (ADR-172) — [`praxis_text_int`]'s rule with another digit
+/// alphabet: the whole trimmed text, an optional `-`, digits of the base in
+/// either case, no `+` and no `0x`, and nothing past `Int`'s range.
+///
+/// Faults `InvalidSize` on a base outside `2..=36`, before reading anything: a
+/// base below two has no digits to read, and one above 36 has no letters to
+/// spell them with.
+///
+/// # Safety
+/// `ctx` must be live and wired; `text` must be a valid `Text` `GcRef` and
+/// `radix` a valid `Int` `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_text_int_radix(
+    ctx: *mut RuntimeContext,
+    text: GcRef,
+    radix: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_text_int_radix", ctx, {
+        let Some(radix) = u32::try_from(unsafe { int_payload(radix) })
+            .ok()
+            .filter(|r| (2..=36).contains(r))
+        else {
+            unsafe { set_fault(ctx, RaisedFault::INVALID_SIZE) };
+            return unsafe { unit_sentinel(ctx) };
+        };
+        let s = unsafe { text_str(text) }.trim();
+        let (digits, len) = praxis_input_parser::lexical::take_radix_run(
+            s.as_bytes(),
+            radix,
+            praxis_input_parser::lexical::Sign::Allowed,
+        );
+        let value = (!digits.is_empty() && len == s.len())
+            .then(|| i64::from_str_radix(digits, radix).ok())
+            .flatten();
+        match value {
+            // SAFETY: `ctx` is live and wired; `option_some` roots the payload
+            // across the enum allocation.
             Some(n) => unsafe {
                 let boxed = int_ref(ctx, n);
                 option_some(ctx, boxed)

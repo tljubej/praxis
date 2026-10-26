@@ -1,0 +1,15 @@
+// `hex` and `bin` read an unsigned run of their digits as an Int. A prefix is
+// literal text in the template, and the value is a number like any other.
+var color = parse("#70c710", `#{rgb:hex}`)
+out(color.rgb)
+
+var cmd = parse("0x1f -> 0b101", `0x{a:hex} -> 0b{b:bin}`)
+out(cmd.a + cmd.b)
+
+// Text you already hold has the method instead: the same digits, an optional
+// `-`, over the whole trimmed text — so it reads a piece the atomic runs past.
+var code = "70c710"
+out(code.take(5).to_text().int_radix(16))
+out(code[5].to_text().int_radix(16))
+out("-101".int_radix(2))
+out("0x1f".int_radix(16))

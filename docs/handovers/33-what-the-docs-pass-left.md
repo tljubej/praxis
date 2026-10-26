@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 22, 23, 29, 30, 32 and 33. The documentation half of the
+19, 21, 22, 23, 29, 30, 32 and 33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1022,9 +1022,24 @@ chapter's count is 164, and its gate learned to write `171st`.
 
 **20.** `\{` and `\}` are a literal brace in a template; a lone `}` stays
 literal.
-**21.** Both: `Text.int_radix(r) -> Option[Int]` (trim, optional `-`, digits of
-base `r`, no prefix; `r` outside `2..=36` faults `InvalidSize`), and `hex` and
-`bin` atomics.
+**21. Integers in other bases — fixed, both halves**
+([ADR-172](../decisions/172-a-number-in-another-base-is-an-atomic-and-a-method.md)).
+`hex` and `bin` atomics: an unsigned run of the base's digits (hex in either
+case) as an `Int`, no sign, no prefix, a run past `Int`'s range a mismatch;
+§7.4's closed list is twelve. `Text.int_radix(r) -> Option[Int]`: `int()` in base
+`r` — trimmed, an optional `-`, no prefix — faulting `InvalidSize` for `r`
+outside `2..=36`. Both read through one `lexical::take_radix_run`. The VS Code
+grammar learned both atomics. Gates:
+`jit::int_radix_reads_a_whole_trimmed_number_in_its_base`,
+`int_radix_outside_two_to_thirty_six_is_an_invalid_size`,
+`the_hex_and_bin_atomics_read_their_digits_as_an_int`,
+`the_hex_and_bin_atomics_refuse_a_sign_a_prefix_and_an_overflow` (all four
+failed first); `lexical::a_radix_run_is_the_bases_digits_and_an_allowed_sign`,
+`hex_and_bin_read_an_unsigned_run_as_an_int`;
+`builtins::int_radix_is_int_with_a_base_and_can_fault`; the three
+every-atomic sweeps grew to twelve. Book: `input-a/atom-hex-bin` under a new
+"Numbers in other bases" in atoms.md, and `atom-tour` runs all twelve; corpus:
+`adr172_other_bases` (AoC 2021 day 3, 2023 day 18's decoding).
 **22. `contains` — ⚠ reversed with the user's yes, and fixed**
 ([ADR-173](../decisions/173-membership-is-a-row-on-each-receiver-that-has-members.md)).
 Concrete rows, `Vec.contains(T)` and `Deque.contains(T)` with `T` bounded by

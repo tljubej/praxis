@@ -1141,6 +1141,8 @@ int
 uint
 float
 byte
+hex
+bin
 char
 digit
 word
@@ -1157,6 +1159,7 @@ Semantics:
 - `text`: minimally consumes text until the following template literal can match. "The following literal" is the whole run of literal parts up to the next capture, so `` `{a:text} bar` `` and `` `{a:text}\s+bar` `` are one policy in two spellings and read the same input the same way. A run that can match the empty string (`\s*`, or a literal with no whitespace run in front of it and no text) constrains nothing, and a capture with nothing to stop before takes the rest of its region.
 - `rest`: consumes the remainder of the current region.
 - `digit`: one decimal digit, returned as `Int` or `Byte`; choose `Int` for v1 consistency.
+- `hex`, `bin`: an unsigned run of hexadecimal (either case) or binary digits, returned as `Int`; no sign and no prefix, and a run past `Int`'s range is a mismatch (ADR-172). `Text.int_radix(r)` reads the same digits in any base `2..=36` from text the program holds.
 
 ### 7.5 Structural parser constructors
 

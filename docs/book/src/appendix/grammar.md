@@ -576,7 +576,7 @@ arg          := parser_expr                    -- positional parser, or a bare f
 
 ### Atomic parsers
 
-A closed set of ten:
+A closed set of twelve:
 
 | name | matches | yields |
 |---|---|---|
@@ -584,6 +584,8 @@ A closed set of ten:
 | `uint` | non-negative decimal integer | `Int` |
 | `float` | decimal floating-point number | `Float` |
 | `byte` | a decimal integer in `0..=255` | `Int` |
+| `hex` | unsigned hexadecimal digits, either case | `Int` |
+| `bin` | unsigned binary digits | `Int` |
 | `char` | one Unicode scalar | `Char` |
 | `digit` | one decimal digit | `Int` |
 | `word` | a run up to the next space, tab, comma or line break | `Text` |

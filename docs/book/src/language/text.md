@@ -308,7 +308,7 @@ iterates compare against the same thing.
 
 ## The methods
 
-`Text`'s own catalog is five rows plus the subscript:
+`Text`'s own catalog is six rows plus the subscript:
 
 | Method | Result | Notes |
 |---|---|---|
@@ -317,11 +317,15 @@ iterates compare against the same thing.
 | `t.get(i)` | `Char` | faults if out of range |
 | `t[i]` | `Char` | the same row, the same answer |
 | `t.int()` | `Option[Int]` | the `Int` the trimmed text spells, or `None` |
+| `t.int_radix(r)` | `Option[Int]` | the same in base `r`; faults if `r` is outside `2..=36` |
 | `t.float()` | `Option[Float]` | the `Float` the trimmed text spells, or `None` |
 
 `int()` and `float()` read a number with the input parser's own scanner, so they
 agree with the [`int` and `float` atomics](../input/atoms.md) about what a
-number is; a text that spells none is absence rather than a fault. The [method
+number is; a text that spells none is absence rather than a fault.
+`int_radix(16)` and `int_radix(2)` agree with the
+[`hex` and `bin` atomics](../input/atoms.md#numbers-in-other-bases) the same
+way, and take a `-` they do not. The [method
 catalog](method-catalog.md#text) has the edge cases.
 
 Everything a bigger standard library would offer — `split`, `trim`, `lines`,
