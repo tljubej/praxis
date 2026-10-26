@@ -2436,6 +2436,12 @@ impl Inferer {
             if let Some(pat) = arm.pattern() {
                 self.infer_pattern(&pat, scrutinee_ty);
             }
+            // A guard is an `if`'s condition and is typed as one (ADR-176).
+            if let Some(guard) = arm.guard() {
+                let guard_ty = self.infer_expr(&guard);
+                let bool_ty = self.db.bool();
+                self.unify_at(bool_ty, guard_ty, guard.syntax().text_range());
+            }
             if let Some(body) = arm.body() {
                 let body_ty = self.infer_expr(&body);
                 match self.db.join(result, body_ty) {

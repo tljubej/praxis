@@ -5356,8 +5356,18 @@ fn lower_match(
         // Test this arm's pattern against the scrutinee; branch to on_success /
         // on_fail. Variable bindings are installed on the success path.
         emit_pattern_test(b, scrut_gc, &arm.pattern, on_success, on_fail);
-        // Success: lower the body, store result, jump to join.
         b.cur = on_success;
+        // A guard is tried after the pattern matched, with its bindings
+        // installed; false sends the value on to the next arm's test, exactly
+        // where a failed pattern goes (ADR-176).
+        if let Some(guard) = &arm.guard {
+            let guard_gc = lower_expr_gc(b, guard);
+            let holds = lower_extract_scalar(b, guard_gc, ScalarKind::Bool);
+            let body_blk = b.func.new_block();
+            b.branch(holds, body_blk, on_fail);
+            b.cur = body_blk;
+        }
+        // Success: lower the body, store result, jump to join.
         let body_val = lower_expr_gc(b, &arm.body);
         b.push(Inst::MoveGc {
             dst: result,

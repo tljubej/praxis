@@ -7,10 +7,11 @@ its reproduction and gaining a **Fixed** line naming the change and the gate, as
 handovers 30 and 31 do. **Part B is closed: all four items are decided and
 fixed** — a warning, `P003`; `byte` reads an `Int` and `Byte` is retired; an
 unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
-there is no formatter. **Part D is decided, all sixteen items, and is being
-implemented one item at a time** — see "Part D, as decided" below the table for
-each item's answer and, once it lands, its **Fixed** line. Landed so far: 18–24
-and 26–33. The documentation half of the
+there is no formatter. **Part D is closed: the user decided all sixteen items
+and all sixteen are implemented**, each with an ADR (169–184), gates that failed
+first, a book example and a corpus program — see "Part D, as decided" below the
+table for each item's **Fixed** line. **Every part of this handover is closed.**
+The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -986,8 +987,8 @@ Notes that apply to several:
 
 The user answered every item on 2026-10-26, choosing the recommended option
 each time except item 21, where the answer was both halves. ADR numbers
-169–184 are reserved for them in order, one per item. An item with no
-**Fixed** line below has an answer and no code yet.
+169–184 went to them in order, one per item, and every item below has its
+**Fixed** line.
 
 **18. Bitwise operations — fixed** ([ADR-169](../decisions/169-a-bit-operation-is-a-method-on-the-word.md)).
 Five `Int` methods, not operators: `bit_and`, `bit_or`, `bit_xor`, `shl`, `shr`.
@@ -1103,7 +1104,24 @@ and keys compare through `Inst::ValueCmp`. Gates:
 `infer_tests::a_by_key_sink_orders_by_the_key_and_asks_nothing_of_the_element`.
 Book: `pipelines/by-key`, the sink tables and the empty-sequence paragraphs;
 corpus: `adr175_by_key` (AoC 2022 day 1).
-**25.** Guards: `P if cond => …`; a guarded arm covers nothing.
+**25. Match guards — fixed**
+([ADR-176](../decisions/176-a-guarded-arm-covers-nothing.md)). `pattern if
+cond => body`: a `MATCH_GUARD` holding one `Bool` expression in the arm's scope,
+tried after the pattern matched; false goes to the next arm's test. A guarded arm
+covers nothing — it never joins ADR-055's matrix, so it satisfies no
+exhaustiveness and makes no later arm unreachable, and is itself checked for
+reachability. The debugger's `p` walks guards. Absorbs item 9's guard refusal;
+`MatchArm::is_unreadable` no longer counts a guard. Gates:
+`parse::a_match_guard_is_the_arms_condition_and_the_match_parses`,
+`infer_tests::a_match_guard_is_a_bool_that_sees_the_patterns_bindings`,
+`coverage_tests::a_guarded_arm_covers_nothing_and_can_itself_be_unreachable`,
+`jit::a_false_guard_falls_through_to_the_next_arm`,
+`a_guard_sees_the_payload_and_runs_only_after_its_pattern_matches` (all failed
+first); `check::a_match_guard_checks_as_the_arms_condition`;
+`purity::rejects_an_impure_call_in_a_match_guard`. Book:
+`records-enums/match-guard`, `match-guard-not-covering` under a new "Guards" in
+pattern-matching.md, the grammar appendix, design §4.6; corpus:
+`adr176_match_guards` (AoC 2020 day 2).
 **26. Negative integer literal patterns — fixed**
 ([ADR-177](../decisions/177-a-negative-literal-is-one-pattern-token-pair.md)).
 `-1`, the `-` against the number, is one literal pattern (`Pattern::is_negated`),

@@ -746,15 +746,28 @@ impl MatchArm {
         child(&self.syntax)
     }
     /// Whether the parser could not read this arm as written: its pattern is
-    /// one it gave up on ([`PatternKind::Error`]), or a guard (`P if cond`,
-    /// which `match` does not have) stands between the pattern and the `=>`.
-    /// Either way the pattern is not the whole of what the author meant the
-    /// arm to test, so no coverage answer drawn from it is about their program.
+    /// one it gave up on ([`PatternKind::Error`]). The pattern is then not what
+    /// the author meant the arm to test, so no coverage answer drawn from it is
+    /// about their program. A guard is *not* this (ADR-176): a guarded arm is
+    /// read, and covers nothing.
     pub fn is_unreadable(&self) -> bool {
+        self.pattern()
+            .is_some_and(|p| p.kind() == PatternKind::Error)
+    }
+    /// The arm's guard condition, `cond` in `P if cond => …` (ADR-176), or
+    /// `None` for an arm without one. An `if` whose condition did not parse is
+    /// `None` too; the parser has reported it.
+    pub fn guard(&self) -> Option<Expr> {
+        self.syntax
+            .children()
+            .find(|c| c.kind() == K::MATCH_GUARD)?
+            .children()
+            .find_map(Expr::cast_from_child)
+    }
+    /// Whether the arm has a guard at all, read or not — which is what
+    /// coverage asks: an arm with an `if` covers nothing.
+    pub fn has_guard(&self) -> bool {
         self.syntax.children().any(|c| c.kind() == K::MATCH_GUARD)
-            || self
-                .pattern()
-                .is_some_and(|p| p.kind() == PatternKind::Error)
     }
     /// The arm's body expression (after `=>`).
     pub fn body(&self) -> Option<Expr> {

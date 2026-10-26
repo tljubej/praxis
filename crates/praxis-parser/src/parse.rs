@@ -231,10 +231,6 @@ enum StmtSeparator {
 /// thing to forget to change.
 const ONE_ELEMENT_TUPLE_MSG: &str = "a tuple has two elements or more, so this comma names nothing";
 
-/// A guard's report. The fix is a rewrite of the arm, not of these tokens, so it
-/// is said rather than offered.
-const MATCH_GUARD_MSG: &str = "`match` has no guards; test the condition in the arm body";
-
 /// `enum E { A() }`'s report: a declared payload holds at least one type, so
 /// empty parentheses declare nothing a bare `A` does not.
 const EMPTY_PAYLOAD_MSG: &str =
@@ -1829,7 +1825,7 @@ impl<'t> Parser<'t> {
                 self.start_node(SyntaxKind::MATCH_ARM);
                 self.parse_pattern();
                 if self.at(SyntaxKind::KW_IF) {
-                    self.refuse_match_guard();
+                    self.parse_match_guard();
                 }
                 self.expect(SyntaxKind::FAT_ARROW, "`=>` in match arm");
                 // Arm body: a record literal is legal here. The `{` that could be
@@ -1870,38 +1866,29 @@ impl<'t> Parser<'t> {
         self.at(SyntaxKind::MINUS) && self.nth_kind(1) == SyntaxKind::IntLit
     }
 
-    /// **`match` has no guards** (§4.6). `P if cond => …` is reported once,
-    /// over the guard, and the guard is consumed into a `MATCH_GUARD` up to the
-    /// arm's `=>` — at bracket depth zero, so a guard holding a call or a block
-    /// is skipped whole — so the arm's body still parses and the arms after it
-    /// are still arms.
+    /// **A guard** (§4.6, ADR-176): `P if cond => …`. The `if` and its condition
+    /// are a `MATCH_GUARD` between the pattern and the `=>`, holding exactly one
+    /// expression, so the arm's body is still the expression after the `=>`.
     ///
-    /// The `MATCH_GUARD` is how coverage knows the arm was not what it looks
-    /// like: its pattern alone would claim every value a guarded arm only
-    /// claims some of.
-    fn refuse_match_guard(&mut self) {
-        let start = self.current_span();
-        let mut end = start;
+    /// The condition is parsed as an `if`'s is, with record literals off: a
+    /// `{` there is a block, which is what a guard that needs a statement
+    /// (`if { n += 1\n n > 3 }`) writes, and never the head of a record that
+    /// would swallow the `=>`. A missing condition is one report at the `=>`,
+    /// which is left for the arm: handed to the expression parser it would be
+    /// skipped as a bad token, and the arm would then report it missing too.
+    ///
+    /// The `MATCH_GUARD` is also how coverage knows the arm claims less than its
+    /// pattern: a guarded arm covers nothing.
+    fn parse_match_guard(&mut self) {
         self.start_node(SyntaxKind::MATCH_GUARD);
-        let mut depth = 0usize;
-        while !self.at_end() {
-            match self.peek() {
-                SyntaxKind::FAT_ARROW | SyntaxKind::COMMA if depth == 0 => break,
-                SyntaxKind::R_BRACE | SyntaxKind::R_PAREN | SyntaxKind::R_BRACK if depth == 0 => {
-                    break;
-                }
-                SyntaxKind::L_BRACE | SyntaxKind::L_PAREN | SyntaxKind::L_BRACK => depth += 1,
-                SyntaxKind::R_BRACE | SyntaxKind::R_PAREN | SyntaxKind::R_BRACK => depth -= 1,
-                _ => {}
-            }
-            end = self.current_span();
-            self.bump();
+        self.bump(); // `if`
+        if self.at(SyntaxKind::FAT_ARROW) {
+            let span = self.current_span();
+            self.error(span, "expected a condition after `if`");
+        } else {
+            self.parse_expr_no_struct_lit();
         }
         self.finish_node();
-        self.error(
-            Span::new(start.start().to_u32(), end.end().to_u32()),
-            MATCH_GUARD_MSG,
-        );
     }
 
     /// Parse a pattern (§4.6). Grammar:
@@ -3796,48 +3783,47 @@ mod tests {
         );
     }
 
-    /// **`match` has no guards**, so `P if cond => …` is one `P001` over the
-    /// guard, which is wrapped in a `MATCH_GUARD` — never read as the arm's
-    /// body — and the arm's own body and the arms after it parse as written.
+    /// **ADR-176.** `P if cond => …` is an arm with a guard: the `if` and its
+    /// condition are a `MATCH_GUARD` between the pattern and the `=>`, holding
+    /// one expression — never read as the arm's body — and the arms after it
+    /// parse as written, on one line or several.
     #[test]
-    fn a_match_guard_is_one_report_and_the_match_survives() {
+    fn a_match_guard_is_the_arms_condition_and_the_match_parses() {
         for src in [
             "var r = match n { a if a > 0 => 1, _ => 0 }\n",
             "var r = match n {\n    a if f(a, [1, 2]) => {\n        1\n    }\n    _ => 0\n}\n",
             "var r = match p { (a, b) if a == b => 1, _ => 0 }\n",
+            "var r = match o {\n    Some(n) if n > 3 && n < 9 => n\n    Some(_) => 0\n    None => -1\n}\n",
         ] {
             let parsed = parse_text(src);
-            assert_eq!(
-                parsed.diagnostics.len(),
-                1,
+            assert!(
+                parsed.diagnostics.is_empty(),
                 "{src}\n{:?}",
                 parsed.diagnostics
             );
-            assert_eq!(parsed.diagnostics[0].message(), MATCH_GUARD_MSG);
             let kinds = construct_names(&parsed.tree);
             assert_eq!(
                 kinds
                     .iter()
                     .filter(|k| **k == SyntaxKind::MATCH_ARM)
                     .count(),
-                2
+                src.matches("=>").count(),
+                "{src}"
             );
-            assert_eq!(
-                kinds
-                    .iter()
-                    .filter(|k| **k == SyntaxKind::MATCH_GUARD)
-                    .count(),
-                1
-            );
+            let guards: Vec<_> = parsed
+                .tree
+                .descendants()
+                .filter(|n| n.kind() == SyntaxKind::MATCH_GUARD)
+                .collect();
+            assert_eq!(guards.len(), 1, "{src}");
+            // The guard holds its `if` and exactly one expression, and the arm's
+            // body is the arm's own child after the `=>`.
+            assert_eq!(guards[0].children().count(), 1, "{src}");
+            assert!(guards[0].text().to_string().starts_with("if "), "{src}");
         }
-        let src = "var r = match n { a if a > 0 => 1, _ => 0 }\n";
-        let d = &parse_text(src).diagnostics[0];
-        let at = src.find("if").unwrap() as u32;
-        assert_eq!(
-            d.primary().span,
-            Span::new(at, at + "if a > 0".len() as u32),
-            "the caret is the guard"
-        );
+        // An `if` with no condition is the expression parser's own report, once.
+        let parsed = parse_text("var r = match n { a if => 1, _ => 0 }\n");
+        assert_eq!(parsed.diagnostics.len(), 1, "{:?}", parsed.diagnostics);
     }
 
     /// **A declared payload holds at least one type** (§4.6, the appendix's

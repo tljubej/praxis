@@ -179,17 +179,16 @@ fn the_fix_copies_the_files_indentation() {
 
 // --- An arm the parser could not read ----------------------------------------
 
-/// A match with an arm the parser refused — a spaced `- 1`, a guard, an
-/// interpolated literal — gets **no** coverage answer. Its pattern is a stand-in: as a
+/// A match with an arm the parser refused — a spaced `- 1`, an interpolated
+/// literal — gets **no** coverage answer. Its pattern is a stand-in: as a
 /// wildcard it would make every later arm `Y121`, and as nothing it would make
-/// the match `Y120`. The parser has said what is wrong, and only that.
+/// the match `Y120`. The parser has said what is wrong, and only that. (A guard
+/// was one of these until ADR-176 made it the arm's condition.)
 #[test]
 fn a_match_with_an_unreadable_arm_has_no_coverage_answer() {
     for src in [
         "var n = 1\nout(match n { - 1 => 0, _ => 1 })\n",
         "var n = 1\nout(match n { - 1 => 0 })\n",
-        "var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })\n",
-        "var n = 1\nout(match n { a if a > 0 => 1 })\n",
         "var s = \"a\"\nvar x = 1\nout(match s { \"{x}\" => 1, _ => 2 })\n",
     ] {
         let analysis = analyze(src);
@@ -216,6 +215,56 @@ fn a_match_with_an_unreadable_arm_has_no_coverage_answer() {
             DiagCode::NonExhaustiveMatch
         )
         .len(),
+        1
+    );
+}
+
+/// **ADR-176.** A guarded arm covers nothing: it never satisfies
+/// exhaustiveness and never makes a later arm unreachable, because what it
+/// claims depends on a condition coverage cannot evaluate. It is still an arm,
+/// so one that its predecessors already cover is unreachable like any other.
+#[test]
+fn a_guarded_arm_covers_nothing_and_can_itself_be_unreachable() {
+    let count = |src: &str, code: DiagCode| codes(&analyze(src), code).len();
+    // A guard alone covers nothing — not even with a `_` pattern.
+    assert_eq!(
+        count(
+            "var n = 1\nout(match n { a if a > 0 => 1 })\n",
+            DiagCode::NonExhaustiveMatch
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            "var n = 1\nout(match n { _ if n > 0 => 1 })\n",
+            DiagCode::NonExhaustiveMatch
+        ),
+        1
+    );
+    // `true` and a guarded `false` leave `false` missing.
+    assert_eq!(
+        count(
+            "var b = true\nvar c = true\nout(match b { true => 1, false if c => 2 })\n",
+            DiagCode::NonExhaustiveMatch
+        ),
+        1
+    );
+    // A guarded arm before a catch-all: covered, and nothing unreachable.
+    let ok = "var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })\n";
+    assert_eq!(count(ok, DiagCode::NonExhaustiveMatch), 0);
+    assert_eq!(count(ok, DiagCode::UnreachableArm), 0);
+    // A guarded `Some(n)` does not make the unguarded `Some(n)` after it
+    // unreachable.
+    let src =
+        "var o = Some(1)\nout(match o { Some(n) if n > 0 => n, Some(n) => 0 - n, None => 0 })\n";
+    assert_eq!(count(src, DiagCode::UnreachableArm), 0);
+    assert_eq!(count(src, DiagCode::NonExhaustiveMatch), 0);
+    // A guarded arm after a catch-all is unreachable, guard or no guard.
+    assert_eq!(
+        count(
+            "var n = 1\nout(match n { _ => 0, a if a > 0 => 1 })\n",
+            DiagCode::UnreachableArm
+        ),
         1
     );
 }

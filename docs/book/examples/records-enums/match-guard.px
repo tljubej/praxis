@@ -1,0 +1,20 @@
+// A guard is the arm's condition: tried after the pattern matches, with its
+// bindings in scope. A false guard sends the value on to the next arm.
+fn describe(n: Int) -> Text {
+    match n {
+        0 => "zero"
+        x if x > 0 => "positive"
+        _ => "negative"
+    }
+}
+out([3, 0, -4].map(|n| describe(n)))
+
+// On a variant, the guard reads the payload the pattern bound.
+fn size(o: Option[Int]) -> Text {
+    match o {
+        Some(n) if n > 9 => "big"
+        Some(_) => "small"
+        None => "none"
+    }
+}
+out([Some(12), Some(4), None].map(|o| size(o)))

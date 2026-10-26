@@ -1,0 +1,39 @@
+// ADR-176: match guards — `pattern if condition => body`, tried after the
+// pattern matches; a false guard goes on to the next arm, and a guarded arm
+// covers nothing.
+//
+// AoC 2020 day 2 on the puzzle's example: a password is valid when its letter
+// appears between `lo` and `hi` times (part 1), or at exactly one of the two
+// positions (part 2).
+var policies = read lines(`{lo:int}-{hi:int} {letter:char}: {password:word}`)
+
+fn counts_fit(p) {
+    match p.password.count(|c| c == p.letter) {
+        n if n < p.lo => false
+        n if n > p.hi => false
+        _ => true
+    }
+}
+
+fn one_position(p) {
+    var at_lo = p.password[p.lo - 1] == p.letter
+    var at_hi = p.password[p.hi - 1] == p.letter
+    match (at_lo, at_hi) {
+        (a, b) if a != b => true
+        _ => false
+    }
+}
+
+out(policies.count(|p| counts_fit(p)))
+out(policies.count(|p| one_position(p)))
+
+// A guard reads a variant's payload, and only runs when the pattern matched.
+var asked = 0
+var sizes = [Some(12), None, Some(3)].map(|o| match o {
+    Some(n) if { asked += 1
+        n > 9 } => "big"
+    Some(_) => "small"
+    None => "none"
+})
+out(sizes)
+out(asked)

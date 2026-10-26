@@ -1,0 +1,8 @@
+// A guarded arm covers nothing, so a match needs an arm without one.
+fn describe(n: Int) -> Text {
+    match n {
+        x if x > 0 => "positive"
+        x if x <= 0 => "not positive"
+    }
+}
+out(describe(1))

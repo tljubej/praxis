@@ -139,8 +139,16 @@ pub(crate) fn check_matches(
             // The **body** is not built: coverage is a question about patterns,
             // and lowering an arm's body here would be a second lowering of
             // every expression in the file. A `Lit::Unit` stands in for it.
+            // A guard's *presence* is what coverage needs, not its value, so it
+            // is a stand-in like the body.
+            let guard = arm.has_guard().then_some(crate::lower::TypedExpr::Lit {
+                value: Lit::Bool(true),
+                ty: scrutinee_ty,
+                span: (0, 0),
+            });
             arms.push(TypedMatchArm {
                 pattern,
+                guard,
                 body: crate::lower::TypedExpr::Lit {
                     value: Lit::Unit,
                     ty: scrutinee_ty,
@@ -309,7 +317,14 @@ pub(crate) fn check(
         // An unreachable arm still *covers* what it names, so it goes into the
         // matrix either way: `{ _ => 1, A => 2 }` must not then report `B`
         // missing on account of the arm it already rejected.
-        matrix.push(vec![&arm.pattern]);
+        //
+        // **A guarded arm covers nothing** (ADR-176): what it claims depends on
+        // a condition coverage cannot evaluate, so it never joins the matrix —
+        // it satisfies no exhaustiveness and makes no later arm unreachable.
+        // It is still checked above, against the unguarded arms before it.
+        if arm.guard.is_none() {
+            matrix.push(vec![&arm.pattern]);
+        }
     }
 
     // --- Exhaustiveness ---------------------------------------------------
@@ -1114,6 +1129,7 @@ mod tests {
     /// the test built.
     fn arm(pattern: TypedPattern, body_ty: Type) -> TypedMatchArm {
         TypedMatchArm {
+            guard: None,
             pattern,
             body: crate::lower::TypedExpr::Lit {
                 value: Lit::Int(0),

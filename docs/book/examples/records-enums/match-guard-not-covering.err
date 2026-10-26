@@ -1,0 +1,13 @@
+error[Y120]: non-exhaustive match: missing a `_` catch-all arm
+
+  match-guard-not-covering.px:3:5
+  3 |     match n {
+    |     ^^^^^^^^^ non-exhaustive match: missing a `_` catch-all arm...
+  4 |         x if x > 0 => "positive"
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+  5 |         x if x <= 0 => "not positive"
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+  6 |     }
+    | ^^^^^
+
+praxis: 1 error(s)

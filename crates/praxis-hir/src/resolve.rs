@@ -878,6 +878,11 @@ impl Resolver {
             if let Some(pat) = arm.pattern() {
                 self.resolve_pattern_bindings(arm_scope, &pat);
             }
+            // A guard sees the pattern's bindings and nothing the next arm
+            // binds (ADR-176).
+            if let Some(guard) = arm.guard() {
+                self.resolve_expr(arm_scope, &guard);
+            }
             if let Some(body) = arm.body() {
                 self.resolve_expr(arm_scope, &body);
             }

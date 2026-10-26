@@ -1160,6 +1160,33 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- match guards (ADR-176) -----------------------------------------------
+
+/// **ADR-176.** A guard is tried after its pattern matches, with the pattern's
+/// bindings in scope; a false guard falls through to the next arm, which tests
+/// the same value afresh.
+#[test]
+fn a_false_guard_falls_through_to_the_next_arm() {
+    let src = "fn kind(n: Int) -> Int {\n  match n {\n    0 => 1\n    x if x > 100 => 2\n    \
+               x if x % 2 == 0 => 3\n    _ => 4\n  }\n}\n\
+               fn main() -> Int {\n  [0, 101, 102, 4, 7].fold(0, |acc, n| acc * 10 + kind(n))\n}\n";
+    assert_eq!(int_of_program(src), 12_234);
+}
+
+/// **ADR-176.** A guard on a variant reads the payload the pattern bound, and
+/// a guard runs only when its pattern matched: the counting guard below is
+/// asked about the two `Some`s and never about the `None`s.
+#[test]
+fn a_guard_sees_the_payload_and_runs_only_after_its_pattern_matches() {
+    let src = "fn main() -> Int {\n  var asked = 0\n  var total = 0\n  \
+               for o in [Some(5), None, Some(2), None] {\n    \
+               total = total * 10 + match o {\n      \
+               Some(n) if { asked += 1\n n > 3 } => n\n      \
+               Some(n) => n + 10\n      None => 0\n    }\n  }\n  total * 10 + asked\n}\n";
+    // 5, 0, 12, 0 → ((5 * 10 + 0) * 10 + 12) * 10 + 0 = 5120; asked twice.
+    assert_eq!(int_of_program(src), 51_202);
+}
+
 // --- negative literal patterns (ADR-177) ----------------------------------
 
 /// **ADR-177.** `-1` is a literal pattern: each arm tests its own value, a

@@ -566,6 +566,43 @@ fn record_with_function_field_not_equatable() {
     assert!(has_type_error(src));
 }
 
+/// **ADR-176.** A guard is a `Bool` expression in the arm's scope: it reads
+/// the pattern's bindings, a non-`Bool` guard is `Y001`, and a binding the
+/// guard reads is read — so `N011` does not call it unused.
+#[test]
+fn a_match_guard_is_a_bool_that_sees_the_patterns_bindings() {
+    let codes = |src: &str| -> Vec<String> {
+        analyze(src)
+            .diagnostics
+            .iter()
+            .map(|d| d.code().to_string())
+            .collect()
+    };
+    assert!(codes("var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })").is_empty());
+    assert!(
+        codes("var o = Some(2)\nout(match o { Some(k) if k % 2 == 0 => k, _ => 0 })").is_empty()
+    );
+    assert_eq!(
+        codes("var n = 1\nout(match n { a if a + 1 => 1, _ => 0 })"),
+        ["Y001"]
+    );
+    assert_eq!(
+        codes("var n = 1\nout(match n { a if b > 0 => 1, _ => 0 })"),
+        ["N001"]
+    );
+    // A binding the guard reads and the body does not is still read.
+    assert!(
+        codes("var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })")
+            .iter()
+            .all(|c| c != "N011")
+    );
+    // A guard's binding is the arm's alone: the next arm cannot see it.
+    assert_eq!(
+        codes("var n = 1\nout(match n { a if a > 0 => 1, _ => a })"),
+        ["N001"]
+    );
+}
+
 /// **ADR-177.** A negative literal pattern is an `Int` pattern: it unifies
 /// with the scrutinee (so a `Text` scrutinee is `Y001`), its magnitude is read
 /// as an expression's literal is (so `-9223372036854775808` is `Y013`), and it

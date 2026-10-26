@@ -349,6 +349,13 @@ var cost = match tile {
 }
 ```
 
+An arm may carry a guard, `pattern if condition => body` (ADR-176): a `Bool`
+tried after the pattern matches, with its bindings in scope, and a false guard
+sends the value on to the next arm. A guarded arm covers nothing — it never makes
+a match exhaustive and never makes a later arm unreachable — because what it
+claims depends on a condition the coverage check cannot evaluate. A negative
+integer literal, `-1`, is a pattern too (ADR-177).
+
 ### 4.7 Option and absence
 
 `Option[T]` represents normal domain-level absence. It is not an error channel.

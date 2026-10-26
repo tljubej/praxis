@@ -74,6 +74,7 @@ yes
 ## The pattern forms
 
 ```text,fragment
+arm     := pattern ["if" expr] "=>" expr                  // a guarded arm covers nothing
 pattern := "_"                                            // wildcard
          | ["-"] literal                                  // Int (with an optional "-" against it), Text, Char, true, false
          | Ident                                          // binding, or payload-less variant
@@ -159,11 +160,82 @@ help: write the `-` against the number
 praxis: 1 error(s)
 ```
 
-**There are no guards.** `A if n > 3 => …` is one `P001`, *`match` has no
-guards*, under the `if n > 3`. Put the condition in the arm body, or match on
-the condition. A match with an arm like either of these gets no coverage
-answer — no `Y120`, no `Y121` — because the arm's pattern is not what the
-arm was written to test, and the parse error has already said so.
+## Guards
+
+An arm can carry a **guard**, `pattern if condition => body`. The condition is
+a `Bool`, tried after the pattern matches and with its bindings in scope; when
+it is false the value goes on to the next arm, which tests it afresh.
+
+```praxis
+// A guard is the arm's condition: tried after the pattern matches, with its
+// bindings in scope. A false guard sends the value on to the next arm.
+fn describe(n: Int) -> Text {
+    match n {
+        0 => "zero"
+        x if x > 0 => "positive"
+        _ => "negative"
+    }
+}
+out([3, 0, -4].map(|n| describe(n)))
+
+// On a variant, the guard reads the payload the pattern bound.
+fn size(o: Option[Int]) -> Text {
+    match o {
+        Some(n) if n > 9 => "big"
+        Some(_) => "small"
+        None => "none"
+    }
+}
+out([Some(12), Some(4), None].map(|o| size(o)))
+```
+
+```text
+[positive, zero, negative]
+[big, small, none]
+```
+
+**A guarded arm covers nothing.** Whether it matches depends on a condition the
+coverage check cannot evaluate, so it never makes a match exhaustive and never
+makes a later arm unreachable — `Some(n) if n > 9` above leaves `Some(_)`
+something to do. A match needs at least one arm without a guard for every value
+it can be handed, even when the guards between them happen to say everything:
+
+```praxis
+// A guarded arm covers nothing, so a match needs an arm without one.
+fn describe(n: Int) -> Text {
+    match n {
+        x if x > 0 => "positive"
+        x if x <= 0 => "not positive"
+    }
+}
+out(describe(1))
+```
+
+```console
+$ praxis check match-guard-not-covering.px --color never
+error[Y120]: non-exhaustive match: missing a `_` catch-all arm
+
+  match-guard-not-covering.px:3:5
+  3 |     match n {
+    |     ^^^^^^^^^ non-exhaustive match: missing a `_` catch-all arm...
+  4 |         x if x > 0 => "positive"
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+  5 |         x if x <= 0 => "not positive"
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^...
+  6 |     }
+    | ^^^^^
+
+praxis: 1 error(s)
+```
+
+The last guard there is the one to drop: `_ => "not positive"` says the same
+thing and lets the check see it. A guarded arm can itself be unreachable — after
+a `_`, an `x if …` is `Y121` like any other arm.
+
+The guard runs only when its pattern has matched, and at most once per value.
+It is ordinary code, so it can call functions and read anything in scope, and
+the crash debugger's `p` evaluates a `match` with a guard as it evaluates the
+arms: a guard that would mutate is refused.
 
 ## Matching on a character
 

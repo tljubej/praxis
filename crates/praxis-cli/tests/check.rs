@@ -434,11 +434,6 @@ fn an_unsupported_pattern_is_one_diagnostic() {
             "a negative literal pattern is written `-1`, with no space",
         ),
         (
-            "guard_pattern.px",
-            "var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })\n",
-            "`match` has no guards; test the condition in the arm body",
-        ),
-        (
             "interp_pattern.px",
             "var s = \"a\"\nvar x = 1\nout(match s { \"{x}\" => 1, _ => 2 })\n",
             "an interpolated text literal is not a pattern",
@@ -456,10 +451,35 @@ fn an_unsupported_pattern_is_one_diagnostic() {
     // Both shapes in one newline-separated match: two reports, one each.
     let (code, stderr) = check_source(
         "two_unsupported_patterns.px",
-        "var n = 1\nout(match n {\n    1 => 10\n    - 1 => 20\n    a if a > 5 => 30\n    _ => 0\n})\n",
+        "var n = 1\nvar s = \"a\"\nout(match n {\n    1 => 10\n    - 1 => 20\n    _ => 0\n})\n\
+         out(match s { \"{n}\" => 1, _ => 2 })\n",
     );
     assert_eq!(code, 1, "{stderr}");
     assert!(stderr.contains("praxis: 2 error(s)"), "{stderr}");
+}
+
+/// **ADR-176.** A guard is an arm's condition, not an unsupported pattern: a
+/// guarded match checks clean, a guard that is not a `Bool` is the type
+/// error, and a match covered only by a guarded arm is not covered.
+#[test]
+fn a_match_guard_checks_as_the_arms_condition() {
+    let (code, stderr) = check_source(
+        "guard_ok.px",
+        "var n = 1\nout(match n { a if a > 0 => 1, _ => 0 })\n",
+    );
+    assert_eq!(code, 0, "{stderr}");
+    let (code, stderr) = check_source(
+        "guard_not_bool.px",
+        "var n = 1\nout(match n { a if a + 1 => 1, _ => 0 })\n",
+    );
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("error[Y001]"), "{stderr}");
+    let (code, stderr) = check_source(
+        "guard_not_covering.px",
+        "var n = 1\nout(match n { a if a > 0 => 1 })\n",
+    );
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stderr.contains("error[Y120]"), "{stderr}");
 }
 
 /// Assigning to a `fn` name was accepted and **discarded**: the program

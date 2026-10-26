@@ -436,7 +436,7 @@ break_expr   := "break" expr?                -- value only on the same line
 continue_expr:= "continue"
 return_expr  := "return" expr?               -- value only on the same line
 match_expr   := "match" expr_no_record "{" (arm (arm_sep arm)* arm_sep?)? "}"
-arm          := pattern "=>" expr
+arm          := pattern ("if" expr_no_record)? "=>" expr    -- a guard (ADR-176)
 arm_sep      := "," | NEWLINE
 ```
 

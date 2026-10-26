@@ -743,7 +743,13 @@ macro_rules! typed_expr_children {
     (@push $out:ident, $f:ident, opt) => { if let Some(x) = $f { $out.push(&**x) } };
     (@push $out:ident, $f:ident, each) => { $out.extend($f.iter()) };
     (@push $out:ident, $f:ident, field_each) => { $out.extend($f.iter().map(|(_, x)| x)) };
-    (@push $out:ident, $f:ident, arm_each) => { $out.extend($f.iter().map(|a| &a.body)) };
+    // An arm's guard is evaluated before its body, so it comes first.
+    (@push $out:ident, $f:ident, arm_each) => {
+        for a in $f.iter() {
+            $out.extend(a.guard.iter());
+            $out.push(&a.body);
+        }
+    };
     (@push $out:ident, $f:ident, block) => { let _ = $f; };
     (@push $out:ident, $f:ident, block_opt) => { let _ = $f; };
 
@@ -751,7 +757,12 @@ macro_rules! typed_expr_children {
     (@push_mut $out:ident, $f:ident, opt) => { if let Some(x) = $f { $out.push(&mut **x) } };
     (@push_mut $out:ident, $f:ident, each) => { $out.extend($f.iter_mut()) };
     (@push_mut $out:ident, $f:ident, field_each) => { $out.extend($f.iter_mut().map(|(_, x)| x)) };
-    (@push_mut $out:ident, $f:ident, arm_each) => { $out.extend($f.iter_mut().map(|a| &mut a.body)) };
+    (@push_mut $out:ident, $f:ident, arm_each) => {
+        for a in $f.iter_mut() {
+            $out.extend(a.guard.iter_mut());
+            $out.push(&mut a.body);
+        }
+    };
     (@push_mut $out:ident, $f:ident, block) => { let _ = $f; };
     (@push_mut $out:ident, $f:ident, block_opt) => { let _ = $f; };
 
@@ -800,6 +811,10 @@ typed_expr_children! {
 pub struct TypedMatchArm {
     /// The arm's pattern (recursive: may nest sub-patterns in variant payloads).
     pub pattern: TypedPattern,
+    /// The arm's guard, `cond` in `P if cond => …` (ADR-176): a `Bool` tried
+    /// after the pattern matches, with its bindings in scope. A false guard
+    /// sends the value on to the next arm.
+    pub guard: Option<TypedExpr>,
     /// The arm body expression.
     pub body: TypedExpr,
 }
@@ -1897,6 +1912,7 @@ impl<'a> Lowerer<'a> {
             };
             let arm = TypedMatchArm {
                 pattern,
+                guard: None,
                 body: TypedExpr::Block(Box::new(block)),
             };
             block = TypedBlock {
@@ -2926,11 +2942,16 @@ impl<'a> Lowerer<'a> {
                 Some(pat) => self.lower_pattern(&pat, scrutinee_ty),
                 None => TypedPattern::Wildcard,
             };
+            let guard = arm.guard().map(|g| self.lower_expr(&g));
             let body = match arm.body() {
                 Some(b) => self.lower_expr(&b),
                 None => self.error_expr(),
             };
-            arms.push(TypedMatchArm { pattern, body });
+            arms.push(TypedMatchArm {
+                pattern,
+                guard,
+                body,
+            });
         }
         // **Coverage is not asked here** (ADR-130). `Y120`/`Y121` are decided at
         // the end of analysis — `exhaustive::check_matches`, run by `analyze` —

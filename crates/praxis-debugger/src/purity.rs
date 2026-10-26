@@ -229,6 +229,10 @@ fn walk_expr(e: &TypedExpr, module: &Module<'_>) -> Result<(), String> {
         } => {
             walk_expr(scrutinee, module)?;
             for arm in arms {
+                // A guard is code `p` would run too (ADR-176).
+                if let Some(guard) = &arm.guard {
+                    walk_expr(guard, module)?;
+                }
                 walk_expr(&arm.body, module)?;
             }
             Ok(())
@@ -480,6 +484,50 @@ mod tests {
         let err = check(&db, &call).unwrap_err();
         assert!(err.contains("impure"), "{err}");
         assert!(err.contains("push"), "{err}");
+    }
+
+    /// **ADR-176.** A match guard is code `p` would run, so an impure call in a
+    /// guard is refused exactly as one in the arm's body is — and a pure guard
+    /// passes.
+    #[test]
+    fn rejects_an_impure_call_in_a_match_guard() {
+        let mut db = mk_db();
+        let receiver = TypedExpr::Path {
+            symbol: praxis_hir::SymbolId(0),
+            ty: db.int(),
+            span: (0, 0),
+        };
+        let arg = lit_int(&mut db);
+        let push = TypedExpr::MethodCall {
+            receiver: Box::new(receiver),
+            name: "push".to_string(),
+            lowering_symbol: Some(praxis_stdlib::abi::RuntimeSymbol::VecPush),
+            receiver_is_iterable: false,
+            args: vec![arg],
+            purity: Purity::Impure,
+            ty: db.unit(),
+            span: (0, 0),
+        };
+        let matched = |guard: TypedExpr, db: &mut praxis_typeck::TypeDb| TypedExpr::Match {
+            scrutinee: Box::new(lit_int(db)),
+            arms: vec![praxis_hir::TypedMatchArm {
+                pattern: praxis_hir::TypedPattern::Wildcard,
+                guard: Some(guard),
+                body: lit_int(db),
+            }],
+            ty: db.int(),
+            span: (0, 0),
+        };
+        let impure = matched(push, &mut db);
+        let err = check(&db, &impure).unwrap_err();
+        assert!(err.contains("push"), "{err}");
+        let pure_guard = TypedExpr::Lit {
+            value: Lit::Bool(true),
+            ty: db.bool(),
+            span: (0, 0),
+        };
+        let pure = matched(pure_guard, &mut db);
+        assert!(check(&db, &pure).is_ok());
     }
 
     #[test]
