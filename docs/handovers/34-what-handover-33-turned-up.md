@@ -1,0 +1,242 @@
+# What closing handover 33 turned up: two silent wrong answers, two noisy diagnostics, and three things in the tooling
+
+**Date:** 2026-10-26
+**Status:** **open — nothing here is fixed yet.** Two items need the user's
+decision before any code (marked **Ask first**); the other five have a proposed
+fix and can be worked straight through.
+**Build:** every reproduction below was run against `target/debug/praxis` built
+from `6638ec8`, the commit that closed
+[handover 33](./33-what-the-docs-pass-left.md). Run them against the current
+binary and you get the current answer.
+
+Working through handover 33 — its nine defects, four decisions, four debugger
+items, six gates and sixteen language additions — left a short list of things
+that were found and deliberately not fixed, because each was outside the item at
+hand. Some were noticed by the sessions that did Parts A, C and E, and the rest
+while Part D was being built. This handover collects all of them, so none of
+them lives only in a session transcript or a notes file.
+
+The items are ordered by what each costs a user: silent wrong answers first,
+then diagnostics that bury the one line that matters, then tooling.
+
+| # | What | Severity | Ask first? |
+|---|---|---|---|
+| 1 | `..=Int::MAX` drops `Int::MAX` — from the walk, `count()` and `contains` | **medium — silent wrong answer** | no |
+| 2 | a local closure named like a numeric prelude helper calls the helper | **medium — silent wrong answer** | **yes** |
+| 3 | the JIT test harness runs programs that have errors | medium — a test can pass or fail for the wrong reason | no |
+| 4 | a record type in a parameter annotation is a cascade of ~26–88 errors | low | **yes** |
+| 5 | a malformed call in a template capture is underlined by one character | low | no |
+| 6 | catalog doc strings carry ADR and design-decision tags into editor hover | low | no |
+| 7 | `benchmarks/ab.py`'s quiescence gate voids sweeps on Linux | low — tooling | no |
+
+## How to work this handover
+
+The rules are handover 33's, restated so this document stands alone:
+
+- **One commit per item.** The title states the finding as a sentence and the
+  body is long-form. End every message with the `Co-Authored-By` line.
+- **A gate test that fails on the tree before the change**, and say in the
+  commit that it did. Then test the way `AGENTS.md` asks — every feature
+  extensively, unit and integration — and make illegal states unrepresentable.
+- **An ADR for anything that is a decision**, which is at least items 1, 2 and
+  4. The next free number is **185**. Add each one to
+  `docs/decisions/README.md`.
+- **A book change where a reader sees the difference**, with the example quoted
+  by its chapter. Bless only the examples you mean to change, and read every
+  diff.
+- **A Fixed line on the item here**, in handover 33's style (what changed, the
+  gates by name), and keep the Status line current.
+- **ci by hand**, because `just` is not installed. Run these in order:
+  `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace --no-fail-fast` (in the background),
+  `cargo build -p praxis-cli`, and
+  `PRAXIS=$PWD/target/debug/praxis ./docs/book/examples/verify.sh` (452 ok at
+  `6638ec8`). If the example count changes, also run
+  `python3 www/tools/capture.py --stats-only --praxis target/debug/praxis`.
+- Push nothing. Put scratch files outside `docs/book/examples/`, because
+  `verify.sh` walks every `.px` under it.
+
+---
+
+## 1. `..=Int::MAX` drops `Int::MAX`
+
+```praxis,fragment
+var top = 9223372036854775807
+for i in (top - 2)..=top { out(i) }
+out(((top - 2)..=top).count())
+out(((top - 2)..=top).contains(top))
+```
+
+```text,fragment
+9223372036854775805
+9223372036854775806
+2
+false
+```
+
+Three values were asked for, and two came back.
+
+**Where.** `RangeVal::new_inclusive` in `crates/praxis-runtime/src/range.rs`
+normalizes `a..=b` to the half-open `a..b+1`. When `b + 1` overflows, it
+saturates the exclusive end to `i64::MAX`, and the half-open payload
+`[start, i64::MAX)` then excludes `i64::MAX` itself. The test that covers it,
+`an_inclusive_range_to_the_last_int_keeps_that_int`, asserts the loss ("the last
+element is unreachable by index") under a name and doc comment that claim the
+opposite. `Range.contains` (ADR-173) reads the same interval on purpose, so that
+it and a `for` loop cannot disagree. It answers `false` here, which is consistent
+with the walk and wrong.
+
+**Proposed fix.** Make the payload able to hold the interval — an `i128`
+exclusive end, or an explicit "to the top" case — without giving one set of
+values two representations: `1..=4` and `1..5` are one value (ADR-059), and they
+must stay equal, hash alike and print alike. Then `len`, `get`, `contains`,
+`range_format`, `range_equals`, `range_hash` and `range_compare` all follow.
+`range::tests::contains_is_exactly_what_get_walks` already sweeps the saturated
+case and will keep `contains` honest. Also check `0..=Int::MAX`: it has
+2⁶³ members, so `count()` and anything that materializes the range must answer
+or fault, never wrap.
+
+**Done means.** The three answers above are `…805`, `…806`, `…807`, then `3`, then
+`true`, and an ADR records the representation chosen.
+
+## 2. A local closure named like a numeric prelude helper calls the helper — **Ask first**
+
+```praxis,fragment
+var abs = |n| n * 2
+out(abs(3))
+var min = |a, b| a + b
+out(min(4, 5))
+```
+
+```text,fragment
+3
+4
+```
+
+The program's closures never run: `abs(3)` is the prelude's `abs`, and
+`min(4, 5)` is the prelude's `min`. `praxis check` reports nothing.
+
+**Where.** The `Call` arm of `lower_expr_gc` in `crates/praxis-mir/src/build.rs`
+dispatches by *name*: `praxis_stdlib::numeric_helper(callee_name)` (and, just
+below it, `graph_helper`) is tested before the callee is looked up as a local.
+Name resolution knows the call refers to the program's `var`; MIR does not ask
+it.
+
+**The decision.** A top-level `fn abs(n) { … }` is refused with `N004 \`abs\` is
+already declared in this scope`, so the language already has an answer for one
+way of reusing a prelude name. A `var` is accepted. There are two honest fixes,
+and they differ in what the language says:
+
+1. **Honor the shadowing.** A local binding shadows a prelude name, as locals
+   shadow outer names everywhere else. The fix is in MIR: dispatch on what
+   resolution resolved (the symbol), never on the spelling.
+2. **Refuse it.** A `var` that reuses a prelude name is `N004`, like a `fn`.
+   That makes the two declaration forms agree, but it also forbids a common name
+   like `min` for a local.
+
+Either way, MIR must dispatch on the resolved symbol, so that this class of bug
+cannot recur for some other name.
+
+## 3. The JIT test harness runs programs that have errors
+
+`compile` in `crates/praxis-codegen-cranelift/tests/jit.rs` asserts that
+**lowering** produced no diagnostics, but never looks at the parse diagnostics
+or at `analyze_root`'s. A program with a name or type error is therefore
+compiled and run, and the test then reports whatever the lowered remains of it
+compute. Handover 33 met this directly: a test that declared `fn sign(n: Int)`
+collided with the prelude's `sign` (`N004`), and the test failed with an
+unrelated wrong number instead of naming the collision. The same gap means a
+test could *pass* on a program the compiler rejects.
+
+**Proposed fix.** In `compile`, assert that the parse diagnostics and the
+analysis diagnostics hold no `Severity::Error` (warnings such as `N011` and
+`P003` are legitimate in a test program), and print them when they do. Then run
+the whole `jit` suite and fix any test that was silently compiling an erroneous
+program: each one is a test that was not testing what it said. The gate is a
+`#[should_panic]` (or `catch_unwind`) test showing that `compile` refuses a
+program with an `N001`.
+
+## 4. A record type in a parameter annotation is a cascade — **Ask first**
+
+```praxis,fragment
+fn f(p: { lo: Int, hi: Int }) -> Bool {
+    p.lo < p.hi
+}
+out(f({ lo: 1, hi: 2 }))
+```
+
+`praxis check` prints **26 errors** for this one mistake, and a four-field
+version in a realistic program printed 88. It starts with `P001 expected a
+type` at the `{`, then loses the function: `expected \`{\` to begin function
+body`, a `P002` per token across the annotation, `N001` for every field name, an
+`N008` for the `Bool` return type read as a record literal, and `N001` for every
+use of `p` in the body.
+
+**The decision.** Anonymous records are values (ADR-152) and come out of the
+input parser, but no annotation can name one. Is an anonymous record type ever
+writable in an annotation?
+
+- **If not:** the `{` in type position is one `P001` naming the alternatives
+  (leave the parameter unannotated, or declare a `struct`). The parser then
+  skips the balanced `{ … }` and resumes at the `)`, so the signature, the body
+  and the uses parse as written. Handover 33's item 9 (the `-1` and guard
+  cascades) is the model.
+- **If so:** it needs the full treatment — the type grammar, typeck (ADR-152's
+  canonical field order applies), the book's type chapters and tests.
+
+Either way, the gate is a `praxis check` test asserting the program above is
+exactly one error, or none.
+
+## 5. A malformed call in a template capture is underlined by one character
+
+A template capture whose body is a malformed constructor call reports
+`ScanError::CallShape` (`I030`) with a one-character caret. The variant carries
+a `ValidationError` with a full span, but `parser_lower.rs` builds the
+diagnostic's extent from `ScanError::byte_offset()`, which answers only the
+span's start. It then falls through to `Span::at(at)`, because `CallShape` is not
+a name error and so gets no width.
+
+**Proposed fix.** Give the diagnostic the call's real extent, shifted onto the
+source as the other `ScanError` variants are. Make the point-only form
+unrepresentable for an error that knows its extent — for example, have
+`ScanError` answer a span rather than an offset. Gates: a scanner test of the
+reported range, and a `check.rs` test of the caret's width.
+
+## 6. Catalog doc strings carry ADR and design-decision tags into hover
+
+The LSP shows each catalog row's `doc` verbatim in hover and completion, and
+several carry internal references a user cannot use:
+
+```text,fragment
+Format as Text — the same digits `out` writes (ADR-143).
+The Unicode scalar value, as an `Int`. Never faults (ADR-086).
+Smallest (Int) element. Faults on an empty sequence (D1).
+```
+
+At `6638ec8` five rows in `crates/praxis-stdlib/src/builtins.rs` do this.
+
+**Proposed fix.** Move each reference into the Rust doc comment above the row,
+where maintainers read it, and add a test that sweeps `builtin_catalog()` and
+fails on any `doc` containing an ADR number, a `§` reference or a `(D<n>)` tag.
+Run the same sweep over the prelude's `PreludeEntry` descriptions and the
+atomic and constructor `doc()` strings in `crates/praxis-input-parser/src/ast.rs`,
+which also reach hover.
+
+## 7. `benchmarks/ab.py`'s quiescence gate voids sweeps on Linux
+
+`check_quiescent` refuses to measure while the one-minute load average is above
+`MAX_LOAD_1MIN = 0.5`, and it is re-asked between benchmarks so that a build
+starting mid-sweep is caught. On Linux the sweep's *own* runs push the
+one-minute average past 0.5 after about 30 seconds of one benchmark, so the
+re-check voids the sweep it is part of. Handover 33's Part A had to run with
+`--max-load 1.5` to get a result. The comment above the constant explains the
+macOS reasoning (XProtect's exec scans, an editor's steady load), and none of it
+covers load the script generated itself.
+
+**Proposed fix.** Make the gate measure *other* load. Candidates: let the
+one-minute average decay between benchmarks before re-asking, subtract the
+script's own CPU time, or keep the process-name check between benchmarks and the
+load check only at the top. Pick one and write the reason beside the constant.
+Show both cases: a quiet Linux machine completes a full sweep at the default
+ceiling, and a deliberately loaded one (a background `yes > /dev/null`) is
+refused. Leave `benchmarks/results.json` alone unless a fresh sweep is the point.
