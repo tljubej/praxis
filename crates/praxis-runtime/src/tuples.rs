@@ -296,6 +296,24 @@ pub fn point_schema() -> &'static TupleSchema {
         .0
 }
 
+/// The cached `'static` schema for a `pairs()` element (ADR-178): two **null**
+/// slots, because the runtime has no static descriptor to intern per element
+/// type, and each value's own header answers for its slot — `counted_schema`'s
+/// reasoning with both halves unknown.
+pub fn pair_schema() -> &'static TupleSchema {
+    use std::sync::OnceLock;
+    struct SyncPtr(&'static TupleSchema);
+    unsafe impl Send for SyncPtr {}
+    unsafe impl Sync for SyncPtr {}
+    static PAIR: OnceLock<SyncPtr> = OnceLock::new();
+    PAIR.get_or_init(|| {
+        let descriptors: &'static [*const TypeDescriptor] =
+            Box::leak(vec![std::ptr::null(), std::ptr::null()].into_boxed_slice());
+        SyncPtr(Box::leak(Box::new(TupleSchema { descriptors })))
+    })
+    .0
+}
+
 /// The cached `'static` schema for a `(key, count)` pair — `Counter.most_common`'s
 /// element (ADR-183). The key slot is **null**: a counter's key type is
 /// whatever its program counted, the runtime has no static descriptor to

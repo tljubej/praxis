@@ -1160,6 +1160,87 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- pairs and combinations (ADR-178) --------------------------------------
+
+/// **ADR-178.** `pairs()` answers every `(v[i], v[j])` with `i < j`, in index
+/// order, and the pair is a tuple the compiler's own tuples equal.
+#[test]
+fn pairs_answers_every_index_ordered_pair_once() {
+    // (1,2) (1,3) (1,4) (2,3) (2,4) (3,4), each as a two-digit number.
+    assert_eq!(
+        digits_of("[1, 2, 3, 4].pairs().map(|p| p.0 * 10 + p.1)"),
+        1_12_13_14_23_24_34
+    );
+    for (expr, want) in [
+        ("[7].pairs().len()", 0),
+        ("[1, 1, 1].pairs().len()", 3),
+        ("(0..10).pairs().len()", 45),
+        (
+            "[1721, 979, 366, 299, 675, 1456].pairs().find(|p| p.0 + p.1 == 2020).unwrap_or((0, 0)).0",
+            1721,
+        ),
+        ("if [3, 4].pairs()[0] == (3, 4) { 1 } else { 0 }", 1),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+}
+
+/// **ADR-178.** `combinations(k)` answers the k-element subsequences in index
+/// order: none when `k` is longer than the receiver, the one empty one when
+/// `k` is zero, and the receiver itself (as one group) when `k` is its length.
+#[test]
+fn combinations_answers_index_ordered_subsequences() {
+    // 123, 124, 134, 234 — each combination as a three-digit number.
+    assert_eq!(
+        int_of(
+            "[1, 2, 3, 4].combinations(3).map(|c| c.fold(0, |a, n| a * 10 + n))\
+             .fold(0, |acc, n| acc * 1000 + n)"
+        ),
+        123_124_134_234
+    );
+    for (expr, want) in [
+        ("[1, 2, 3].combinations(4).len()", 0),
+        ("[1, 2, 3].combinations(0).len()", 1),
+        ("[1, 2, 3].combinations(0)[0].len()", 0),
+        ("[1, 2, 3].combinations(3).len()", 1),
+        ("(0..10).combinations(3).len()", 120),
+        (
+            "[1721, 979, 366, 299, 675, 1456].combinations(3).find(|c| c.sum() == 2020).unwrap_or([]).product()",
+            241_861_950,
+        ),
+    ] {
+        assert_eq!(int_of(expr), want, "{expr}");
+    }
+}
+
+/// **ADR-178.** A negative `k` is an invalid size, and so is an answer longer
+/// than the runtime will build at a stroke — a fault rather than an abort
+/// (ADR-041).
+#[test]
+fn combinations_of_a_negative_size_or_an_unservable_count_is_an_invalid_size() {
+    for expr in [
+        "[1, 2].combinations(-1).len()",
+        "(0..100000).combinations(3).len()",
+        "(0..100000).pairs().len()",
+    ] {
+        assert_eq!(
+            fault_of(expr),
+            praxis_runtime::FaultKind::InvalidSize,
+            "{expr}"
+        );
+    }
+}
+
+/// **ADR-178.** Groups share their elements, as `windows`' do: an element in
+/// two pairs is one object, and changing it is seen through both.
+#[test]
+fn pairs_and_combinations_share_their_elements() {
+    let src = "fn main() -> Int {\n  var v = [[1], [2], [3]]\n  var ps = v.pairs()\n  \
+               var cs = v.combinations(2)\n  v[0].push(9)\n  \
+               ps[1].0.len() * 10 + cs[0][0].len()\n}\n";
+    assert_eq!(int_of_program(src), 22);
+}
+
 // --- step_by (ADR-179) ----------------------------------------------------
 
 /// Answer `expr` (a `Vec[Int]`) as one number: each element a decimal digit

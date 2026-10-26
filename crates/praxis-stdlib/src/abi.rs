@@ -534,6 +534,10 @@ runtime_symbols! {
     VecUpdateMin = "praxis_vec_update_min": (Ctx, Gc, Gc, Gc) -> GcUnit, Faults;
     // The sliding half of `VecChunks`'s pair; see that row for why it faults.
     VecWindows = "praxis_vec_windows": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    // ADR-178: the two selections. Each faults on an answer too large to build
+    // at a stroke, and `combinations` on a negative size too.
+    VecPairs = "praxis_vec_pairs": (Ctx, Gc) -> Gc, AllocatesAndFaults;
+    VecCombinations = "praxis_vec_combinations": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     WriteStdout = "praxis_write_stdout": (Ctx, Gc) -> GcUnit, Pure;
 }
 

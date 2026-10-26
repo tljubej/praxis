@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 21, 22, 23, 24, 28, 29, 30, 32 and 33. The documentation half of the
+19, 21, 22, 23, 24, 27, 28, 29, 30, 32 and 33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1093,8 +1093,22 @@ corpus: `adr175_by_key` (AoC 2022 day 1).
 **25.** Guards: `P if cond => …`; a guarded arm covers nothing.
 **26.** `-1` adjacent only; `- 1` is one `P001` with a fix; `Y013` past the
 range as in an expression.
-**27.** Both: `pairs() -> Vec[(T, T)]` and `combinations(k) -> Vec[Vec[T]]`,
-barriers; a negative `k` faults `InvalidSize`.
+**27. `pairs` and `combinations` — fixed, both**
+([ADR-178](../decisions/178-a-selection-is-a-barrier-on-the-groupings-model.md)).
+`pairs() -> Vec[(T, T)]` and `combinations(k) -> Vec[Vec[T]]`, in index order;
+`combinations(0)` is `[[]]` and a `k` past the length `[]`. Barriers on
+`chunks`' model — no bound on `T`, elements shared, the outer `Vec` labelled at
+every length — and both fault `InvalidSize` on a negative `k` or on an answer
+larger than `VecExtent::MAX_ITEMS` (ADR-041: a fault, not an abort). Gates:
+`jit::pairs_answers_every_index_ordered_pair_once`,
+`combinations_answers_index_ordered_subsequences`,
+`combinations_of_a_negative_size_or_an_unservable_count_is_an_invalid_size`,
+`pairs_and_combinations_share_their_elements` (all four failed first);
+`runtime::abi::combinations_are_every_increasing_index_set_in_order`,
+`a_combination_count_past_the_extent_is_refused`;
+`builtins::the_selections_are_unbounded_barriers_that_can_fault`. Book:
+`pipelines/pairs-combinations`; corpus: `adr178_pairs_and_combinations` (AoC
+2020 day 1, 2024 day 8).
 **28. `step_by` — fixed**
 ([ADR-179](../decisions/179-a-stride-is-a-fused-stage.md)). `step_by(n)` on
 every iterable keeps positions 0, n, 2n, … of what reaches it, as a fused stage

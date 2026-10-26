@@ -362,6 +362,8 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::VecUpdateMax => praxis_vec_update_max as *const (),
         RuntimeSymbol::VecUpdateMin => praxis_vec_update_min as *const (),
         RuntimeSymbol::VecWindows => praxis_vec_windows as *const (),
+        RuntimeSymbol::VecPairs => praxis_vec_pairs as *const (),
+        RuntimeSymbol::VecCombinations => praxis_vec_combinations as *const (),
         RuntimeSymbol::WriteStdout => praxis_write_stdout as *const (),
     };
     ptr as *const u8
@@ -4023,6 +4025,139 @@ pub unsafe extern "C" fn praxis_vec_chunks(
             .step_by(size)
             .map(move |s| (s, (s + size).min(len)));
         unsafe { vec_of_groups(ctx, vec, groups) }
+    })
+}
+
+/// How many `k`-element combinations of `n` elements there are, or `None` when
+/// the answer could not be built at a stroke (ADR-178): more groups than a
+/// `Vec` may hold, or more element slots across them than one may — the bound
+/// [`VecExtent`](crate::collections::VecExtent) puts on `Vec(n, fill)`, and for
+/// the same reason (ADR-041): a count that merely fits in a `usize` is still an
+/// allocation no host can serve, and refusing it is a fault and not an abort.
+///
+/// `C(n, k)` is computed incrementally in `u128` and stops as soon as it passes
+/// the bound, so it never overflows on the way to saying no.
+fn combination_count(n: usize, k: usize) -> Option<usize> {
+    let max = crate::collections::VecExtent::MAX_ITEMS as u128;
+    if k > n {
+        return Some(0);
+    }
+    let k_small = k.min(n - k) as u128;
+    let n = n as u128;
+    let mut count: u128 = 1;
+    for i in 0..k_small {
+        // `count * (n - i) / (i + 1)` is exact at every step: it is C(n, i + 1)
+        // times (i + 1)! / (i + 1)!, an integer.
+        count = count * (n - i) / (i + 1);
+        if count > max {
+            return None;
+        }
+    }
+    let slots = count.checked_mul(k as u128)?;
+    (count <= max && slots <= max).then_some(count as usize)
+}
+
+/// The index sets of the `k`-element combinations of `0..n`, in lexicographic
+/// order (ADR-178): `[0, 1, …, k-1]` first, each next one the smallest that
+/// follows it. One empty set for `k == 0`, none for `k > n`.
+fn combination_indices(n: usize, k: usize) -> impl Iterator<Item = Vec<usize>> {
+    let mut next = (k <= n).then(|| (0..k).collect::<Vec<usize>>());
+    std::iter::from_fn(move || {
+        let current = next.take()?;
+        // The rightmost index that can still move right, moved, with every
+        // index after it packed in behind it.
+        let mut idx = current.clone();
+        if let Some(i) = (0..k).rev().find(|&i| idx[i] < n - k + i) {
+            idx[i] += 1;
+            for j in i + 1..k {
+                idx[j] = idx[j - 1] + 1;
+            }
+            next = Some(idx);
+        }
+        Some(current)
+    })
+}
+
+/// `seq.pairs()` — every `(v[i], v[j])` with `i < j`, in index order (ADR-178).
+/// The receiver is not touched and the elements are shared, as `windows`'
+/// are.
+///
+/// Raises `InvalidSize` when there would be more pairs than a `Vec` may hold
+/// ([`combination_count`]); every smaller receiver has an answer, an empty one
+/// for fewer than two elements.
+///
+/// # Safety
+/// `ctx` must be live and wired; `vec` must be a valid `Vec` `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_vec_pairs(ctx: *mut RuntimeContext, vec: GcRef) -> GcRef {
+    abi_guard!("praxis_vec_pairs", ctx, {
+        // SAFETY: caller guarantees `vec` is a valid Vec.
+        let len = unsafe { vec_payload(vec) }.items.len();
+        if combination_count(len, 2).is_none() {
+            unsafe { set_fault(ctx, RaisedFault::INVALID_SIZE) };
+            return unsafe { unit_sentinel(ctx) };
+        }
+        let scope = unsafe { NativeScope::new(ctx) };
+        let vec = scope.root(vec);
+        let outer = unsafe { praxis_vec_new(ctx, &crate::tuples::TUPLE as *const _) };
+        let op = unsafe { vec_payload_mut(scope.root(outer)) };
+        let schema = crate::tuples::pair_schema() as *const crate::tuples::TupleSchema;
+        for i in 0..len {
+            for j in i + 1..len {
+                // The pair is reachable from nothing until it is pushed, and
+                // `praxis_tuple_set` does not allocate, so it is pushed before
+                // the next pair is built; its elements are the receiver's.
+                let pair = unsafe { praxis_alloc_tuple(ctx, schema) };
+                let items = &unsafe { vec_payload(vec.get()) }.items;
+                let (a, b) = (items[i], items[j]);
+                unsafe { praxis_tuple_set(ctx, pair, 0, a) };
+                unsafe { praxis_tuple_set(ctx, pair, 1, b) };
+                op.items.push(pair);
+            }
+        }
+        outer
+    })
+}
+
+/// `seq.combinations(k)` — every `k`-element subsequence, in index order
+/// (ADR-178), each a `Vec` labelled with the receiver's element descriptor and
+/// the outer one with `VEC`, ADR-149's rule for a nested answer at every
+/// length. The receiver is not touched and the elements are shared.
+///
+/// `k == 0` answers `[[]]` — there is exactly one way to choose nothing — and a
+/// `k` longer than the receiver answers `[]`. Raises `InvalidSize` for a
+/// negative `k`, and for an answer larger than [`combination_count`] allows.
+///
+/// # Safety
+/// `ctx` must be live and wired; `vec` must be a valid `Vec` `GcRef` and `k` a
+/// valid `Int` `GcRef`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_vec_combinations(
+    ctx: *mut RuntimeContext,
+    vec: GcRef,
+    k: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_vec_combinations", ctx, {
+        // SAFETY: caller guarantees `vec` is a valid Vec and `k` a valid Int.
+        let len = unsafe { vec_payload(vec) }.items.len();
+        let k = usize::try_from(unsafe { int_payload(k) }).ok();
+        let Some(k) = k.filter(|&k| combination_count(len, k).is_some()) else {
+            unsafe { set_fault(ctx, RaisedFault::INVALID_SIZE) };
+            return unsafe { unit_sentinel(ctx) };
+        };
+        let scope = unsafe { NativeScope::new(ctx) };
+        let vec = scope.root(vec);
+        let element_descriptor = unsafe { vec_payload(vec.get()) }.element_descriptor;
+        let outer = unsafe { praxis_vec_new(ctx, &crate::collections::VEC as *const _) };
+        let op = unsafe { vec_payload_mut(scope.root(outer)) };
+        for indices in combination_indices(len, k) {
+            let items = &unsafe { vec_payload(vec.get()) }.items;
+            let members: Vec<GcRef> = indices.iter().map(|&i| items[i]).collect();
+            // Pushed before the next group is built, for `vec_of_groups`' reason.
+            let inner = unsafe { vec_of(ctx, element_descriptor, members.into_iter()) };
+            op.items.push(inner);
+        }
+        outer
     })
 }
 
@@ -10133,6 +10268,49 @@ mod tests {
             assert!(!rt.has_pending_fault());
         }
         unsafe { drop_ctx(ctx) };
+    }
+
+    /// **ADR-178.** `combination_indices` is every strictly increasing index
+    /// sequence of length `k` below `n`, each once, in lexicographic order —
+    /// checked against a filter over all `n^k` sequences — and
+    /// `combination_count` agrees with how many there are.
+    #[test]
+    fn combinations_are_every_increasing_index_set_in_order() {
+        for n in 0..=6_usize {
+            for k in 0..=7_usize {
+                let got: Vec<Vec<usize>> = combination_indices(n, k).collect();
+                let mut want: Vec<Vec<usize>> = Vec::new();
+                let total = n.pow(u32::try_from(k).unwrap());
+                for code in 0..total.max(usize::from(k == 0)) {
+                    let mut digits = Vec::with_capacity(k);
+                    let mut c = code;
+                    for _ in 0..k {
+                        digits.push(c % n.max(1));
+                        c /= n.max(1);
+                    }
+                    digits.reverse();
+                    if digits.windows(2).all(|w| w[0] < w[1]) && (k == 0 || n > 0) {
+                        want.push(digits);
+                    }
+                }
+                assert_eq!(got, want, "C({n}, {k})");
+                assert_eq!(combination_count(n, k), Some(got.len()), "C({n}, {k})");
+            }
+        }
+    }
+
+    /// **ADR-178.** The count refuses an answer the runtime will not build at a
+    /// stroke, by groups or by element slots, and never overflows on the way.
+    #[test]
+    fn a_combination_count_past_the_extent_is_refused() {
+        let max = crate::collections::VecExtent::MAX_ITEMS;
+        assert_eq!(combination_count(1000, 2), Some(499_500));
+        assert_eq!(combination_count(100_000, 2), None, "5e9 pairs");
+        assert_eq!(combination_count(usize::MAX, 3), None);
+        assert_eq!(combination_count(64, 32), None);
+        assert_eq!(combination_count(max, 1), Some(max), "one slot per group");
+        assert_eq!(combination_count(max, 0), Some(1));
+        assert_eq!(combination_count(5, 9), Some(0));
     }
 
     #[test]

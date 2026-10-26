@@ -133,6 +133,10 @@ pub fn builtin_catalog() -> MethodCatalog {
         // result nests a collection inside a collection.
         .entry(seq_chunks())
         .entry(seq_windows())
+        // The two selections (ADR-178): every pair, and every k-subsequence.
+        // Barriers on the groupings' model.
+        .entry(seq_pairs())
+        .entry(seq_combinations())
         // The remaining non-barrier combinators. Each is an intrinsic fused by
         // the MIR pipeline recognizer.
         .entry(seq_take())
@@ -2737,6 +2741,37 @@ fn seq_chunks() -> MethodEntry {
 /// is a perfectly good question about a sequence of two, and its answer is
 /// none. What has no answer is a run of `n <= 0`, which is the same
 /// `InvalidSize` [`seq_chunks`] raises and for the same reason.
+fn seq_pairs() -> MethodEntry {
+    MethodEntry {
+        receiver: iterable_of_t(),
+        name: "pairs",
+        params: vec![],
+        result: TypePattern::Collection {
+            ctor: CollectionCtor::Vec,
+            args: vec![TypePattern::Tuple(vec![
+                TypePattern::var("T"),
+                TypePattern::var("T"),
+            ])],
+        },
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecPairs),
+        doc: "Every (v[i], v[j]) with i < j, in index order.",
+    }
+}
+
+fn seq_combinations() -> MethodEntry {
+    MethodEntry {
+        receiver: iterable_of_t(),
+        name: "combinations",
+        params: vec![TypePattern::Scalar(ScalarType::Int)],
+        result: vec_of_vec_of_t(),
+        purity: Purity::Pure,
+        lowering: MethodLowering::RuntimeSymbol(abi::RuntimeSymbol::VecCombinations),
+        doc: "Every k-element subsequence, in index order; [[]] for k = 0, [] for k \
+              past the length. Faults if k is negative.",
+    }
+}
+
 fn seq_windows() -> MethodEntry {
     MethodEntry {
         receiver: iterable_of_t(),
@@ -4503,6 +4538,42 @@ mod tests {
                  `_neg`/`_abs` are spelled with `0.wrapping_sub(x)`"
             );
         }
+    }
+
+    /// **ADR-178.** `pairs` and `combinations` are barriers on the groupings'
+    /// model: runtime rows on the generic receiver, no bound on the element,
+    /// and both can fault — `combinations` on a negative size and both on an
+    /// answer too large to build. `pairs` answers typed pairs, `combinations`
+    /// nested `Vec`s.
+    #[test]
+    fn the_selections_are_unbounded_barriers_that_can_fault() {
+        let cat = builtin_catalog();
+        let receiver = iterable_of_t();
+        for name in ["pairs", "combinations"] {
+            let row = cat
+                .by_receiver_and_name(&receiver, name)
+                .next()
+                .unwrap_or_else(|| panic!("Iterable.{name} exists"));
+            assert!(matches!(row.lowering, MethodLowering::RuntimeSymbol(_)));
+            assert!(row.bounds().is_empty(), "`{name}` asks nothing of T");
+            assert!(row.can_fault(), "`{name}` can fault");
+        }
+        let pairs = cat.by_receiver_and_name(&receiver, "pairs").next().unwrap();
+        assert_eq!(
+            pairs.result,
+            TypePattern::Collection {
+                ctor: CollectionCtor::Vec,
+                args: vec![TypePattern::Tuple(vec![
+                    TypePattern::var("T"),
+                    TypePattern::var("T"),
+                ])],
+            }
+        );
+        let combinations = cat
+            .by_receiver_and_name(&receiver, "combinations")
+            .next()
+            .unwrap();
+        assert_eq!(combinations.result, vec_of_vec_of_t());
     }
 
     /// **ADR-172.** `Text.int_radix` is `int()`'s row with a base: it takes an

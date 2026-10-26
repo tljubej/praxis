@@ -1,7 +1,7 @@
 # The method catalog
 
-Every method in Praxis is a row in one table. There are 179 of them, they live
-in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 180th
+Every method in Praxis is a row in one table. There are 181 of them, they live
+in `crates/praxis-stdlib/src/builtins.rs`, and there is no way to add a 182nd
 from a program: the language has no `impl`, no traits, no extension methods, and
 a record carries fields but no methods. This chapter is that table.
 
@@ -73,7 +73,7 @@ a freshly boxed `Int`.
 
 Neither flag is restated per method — both are read off the wrapper the row
 lowers to, so a row cannot disagree with the code it calls. Thirty-four of the
-forty-two pipeline rows have no wrapper to read: the compiler fuses them into
+forty-four pipeline rows have no wrapper to read: the compiler fuses them into
 the loop, so their tables below carry no **Allocates** column and their
 **Faults** column is what the fused code does rather than a manifest row.
 
@@ -514,7 +514,7 @@ else.
 
 ## The pipeline
 
-Forty-two rows — forty-one names, because `count` has two arities — sit on
+Forty-four rows — forty-three names, because `count` has two arities — sit on
 one generic receiver that stands for **ten different receivers**: `Vec`,
 `Deque`, `Set`, `MinHeap`, `MaxHeap`, `Range`, `BitSet`, `Map`, `Counter` and
 `Text`. That is the `for` loop's list minus `Grid`, and what a receiver yields
@@ -585,12 +585,14 @@ can change after it is stored`.
 | Method | Result | Requires | Faults | What it does |
 |---|---|---|---|---|
 | `chunks(Int)` | `Vec[Vec[T]]` | — | yes | Consecutive non-overlapping runs of n; the last may be shorter. Faults if n is not positive. |
+| `combinations(Int)` | `Vec[Vec[T]]` | — | yes | Every k-element subsequence, in index order; `[[]]` for k = 0, `[]` for k past the length. Faults if k is negative or the answer is too large to build. |
 | `enumerate()` | `Vec[(Int, T)]` | — | no | Pair each element with its index. |
 | `filter((T) -> Bool)` | `Vec[T]` | — | no | Keep elements satisfying a predicate, collecting into a Vec. |
 | `filter_map((T) -> Option[U])` | `Vec[U]` | — | no | Map each element to an Option and keep the Some payloads. |
 | `flat_map((T) -> Vec[U])` | `Vec[U]` | — | no | Map each element to a Vec and concatenate the results. |
 | `frequencies()` | `Counter[T]` | items usable as keys | no | A Counter holding how many times each element occurs. |
 | `map((T) -> U)` | `Vec[U]` | — | no | Apply a function to each element, collecting into a Vec. |
+| `pairs()` | `Vec[(T, T)]` | — | yes | Every (v[i], v[j]) with i < j, in index order. Faults if the answer is too large to build. |
 | `reversed()` | `Vec[T]` | — | no | A new Vec holding these elements in reverse order. |
 | `skip(Int)` | `Vec[T]` | — | no | Drop the first n elements. |
 | `sorted()` | `Vec[T]` | items orderable | yes | A new Vec holding these elements in ascending order. |
@@ -602,8 +604,8 @@ can change after it is stored`.
 | `windows(Int)` | `Vec[Vec[T]]` | — | yes | Every consecutive run of exactly n, sliding by one. Empty if n exceeds the length; faults if n is not positive. |
 | `zip(Vec[U])` | `Vec[(T, U)]` | — | no | Pair elements with another sequence, stopping at the shorter length. |
 
-`sorted`, `sorted_by_key`, `unique`, `reversed`, `frequencies`, `join`, `chunks`
-and `windows` are **barriers**: each needs the whole sequence before it can
+`sorted`, `sorted_by_key`, `unique`, `reversed`, `frequencies`, `join`, `chunks`,
+`windows`, `pairs` and `combinations` are **barriers**: each needs the whole sequence before it can
 answer anything, so each is a call into the runtime rather than a stage the
 compiler folds into the loop. `reversed` is the clearest case of the definition
 — it cannot answer its first element until it has seen the last. Being a barrier
@@ -617,6 +619,9 @@ Requires column is empty where its neighbours' are not. `chunks` and `windows`
 read none either, and fault for one reason of their own: a size of zero or less
 has no answer. They are the two rows whose result nests a collection inside a
 collection, and [Pipelines](pipelines.md) shows the groups they build.
+`pairs` and `combinations` are their model applied to selection: barriers that
+read no callback, share their elements, and fault on a size that has no answer
+or an answer too large to build at a stroke.
 
 `step_by` is the one *fused* stage that faults, and for `chunks`' reason: a step
 of zero or less has no answer. The fused code checks it once, before the loop

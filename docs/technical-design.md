@@ -933,7 +933,7 @@ Streaming stages and sinks:
 
 Barriers — they need the whole sequence before answering, so they are runtime calls rather than fused stages, and a chain ends at one and begins again from its result:
 
-- `sorted`, `sorted_by_key`, `unique`, `frequencies`, `reversed`, `join`, `chunks`, `windows`
+- `sorted`, `sorted_by_key`, `unique`, `frequencies`, `reversed`, `join`, `chunks`, `windows`, `pairs`, `combinations` — the last two select every pair and every `k`-subsequence in index order (ADR-178)
 
 `sorted_by_key(|item| key)` is how a keyed collection orders its items: no composite is orderable (ADR-045), so a pipeline whose item is a pair has no `sorted`, and the closure extracts an orderable key from an item that is not.
 

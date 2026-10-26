@@ -7897,6 +7897,8 @@ out(a)"
             ("sorted_by_key(|x| x)", RuntimeSymbol::VecSortedByKey),
             ("chunks(2)", RuntimeSymbol::VecChunks),
             ("windows(2)", RuntimeSymbol::VecWindows),
+            ("pairs()", RuntimeSymbol::VecPairs),
+            ("combinations(2)", RuntimeSymbol::VecCombinations),
         ] {
             // A `Set` has a snapshot symbol, so the materialization is that one
             // call — literally "its plan's snapshot symbol before the wrapper".

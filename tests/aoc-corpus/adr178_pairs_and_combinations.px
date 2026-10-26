@@ -1,0 +1,25 @@
+// ADR-178: `pairs()` and `combinations(k)` — every pair and every k-subsequence,
+// in index order.
+//
+// AoC 2020 day 1 on the puzzle's example: the two entries, then the three, that
+// sum to 2020, and their products.
+var expenses = [1721, 979, 366, 299, 675, 1456]
+var two = expenses.pairs().find(|p| p.0 + p.1 == 2020).unwrap_or((0, 0))
+out(two.0 * two.1)
+var three = expenses.combinations(3).find(|c| c.sum() == 2020).unwrap_or([])
+out(three.product())
+
+// AoC 2024 day 8's antinodes for one frequency, on two antennas: each pair of
+// same-frequency antennas makes two points.
+var antennas = [(4, 3), (5, 5)]
+for p in antennas.pairs() {
+    var a = p.0
+    var b = p.1
+    out([(2 * a.0 - b.0, 2 * a.1 - b.1), (2 * b.0 - a.0, 2 * b.1 - a.1)])
+}
+
+// How many there are is the binomial coefficient, and the edges are answers.
+out((0..6).combinations(2).len())
+out((0..6).pairs().len())
+out([1, 2].combinations(0))
+out([1, 2].combinations(3))

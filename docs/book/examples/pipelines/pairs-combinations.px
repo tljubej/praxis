@@ -1,0 +1,13 @@
+// `pairs()` is every (v[i], v[j]) with i < j; `combinations(k)` every k of them,
+// both in index order. AoC 2020 day 1 in two lines.
+var expenses = [1721, 979, 366, 299, 675, 1456]
+var two = expenses.pairs().find(|p| p.0 + p.1 == 2020)
+out(two)
+var three = expenses.combinations(3).find(|c| c.sum() == 2020)
+out(three)
+
+out([1, 2, 3].pairs())
+out([1, 2, 3].combinations(2))
+// Choosing nothing has one answer, and choosing too many has none.
+out([1, 2, 3].combinations(0))
+out([1, 2, 3].combinations(4))

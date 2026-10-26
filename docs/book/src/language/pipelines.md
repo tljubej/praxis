@@ -231,6 +231,8 @@ result.
 | `join(sep)` | `Text` | `Text` — the items must be `Text` |
 | `chunks(n)` | `Int` | `Vec[Vec[T]]` — consecutive runs of `n`, last may be short |
 | `windows(n)` | `Int` | `Vec[Vec[T]]` — every run of exactly `n`, sliding by one |
+| `pairs()` | — | `Vec[(T, T)]` — every `(v[i], v[j])` with `i < j` |
+| `combinations(k)` | `Int` | `Vec[Vec[T]]` — every `k`-element subsequence |
 
 `reversed` is the barrier with an empty requirement column, and that is its own
 claim rather than an omission: `sorted` reads the element's `compare` callback
@@ -326,6 +328,44 @@ Backtrace:
 The `Vec[Vec[Int]]` in that report is the answer's real type: a group is a
 sequence, not a flattened run of elements, and `<uninit>` is the slot the fault
 left unwritten.
+
+`pairs` and `combinations` select rather than group: every two elements, and
+every `k`, in index order — the shape an all-pairs loop with two indices was
+written for. `pairs()` answers typed pairs, so a pair is `p.0` and `p.1` and
+never out of range; `combinations(k)` answers sequences, because its groups have
+no fixed width a tuple could name.
+
+```praxis
+// `pairs()` is every (v[i], v[j]) with i < j; `combinations(k)` every k of them,
+// both in index order. AoC 2020 day 1 in two lines.
+var expenses = [1721, 979, 366, 299, 675, 1456]
+var two = expenses.pairs().find(|p| p.0 + p.1 == 2020)
+out(two)
+var three = expenses.combinations(3).find(|c| c.sum() == 2020)
+out(three)
+
+out([1, 2, 3].pairs())
+out([1, 2, 3].combinations(2))
+// Choosing nothing has one answer, and choosing too many has none.
+out([1, 2, 3].combinations(0))
+out([1, 2, 3].combinations(4))
+```
+
+```text
+Some((1721, 299))
+Some([979, 366, 675])
+[(1, 2), (1, 3), (2, 3)]
+[[1, 2], [1, 3], [2, 3]]
+[[]]
+[]
+```
+
+`combinations(0)` is `[[]]` — there is exactly one way to choose nothing — and a
+`k` past the length is `[]`. A negative `k` faults with `size or extent out of
+range`, as a zero `chunks` does, and so does an answer larger than the runtime
+builds at a stroke: `pairs()` of a hundred thousand elements is five billion
+pairs, and that is a fault rather than an attempt. Like the groupings, they
+share their elements.
 
 `sum`, `product`, `min` and `max` are `Int` operations, not generically numeric.
 `[1.5, 2.5].sum()` is `error[Y001]: expected Int, found Float`. For anything
