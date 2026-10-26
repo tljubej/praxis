@@ -1160,6 +1160,59 @@ fn int_of_program(src: &str) -> i64 {
     result.as_int()
 }
 
+// --- components and topo_sort (ADR-182) ------------------------------------
+
+/// **ADR-182.** `components` flood-fills from each listed node no earlier
+/// component took, so the components follow the list's order and every member
+/// appears once; a node with no neighbours is a component of one.
+#[test]
+fn components_partition_the_nodes_in_list_order() {
+    // 1-2-3 and 4-5 and 6 alone, with symmetric edges.
+    let src = "fn main() -> Int {\n  var edges = Map()\n  \
+               edges[1] = [2]\n  edges[2] = [1, 3]\n  edges[3] = [2]\n  \
+               edges[4] = [5]\n  edges[5] = [4]\n  edges[6] = []\n  \
+               var cs = components([5, 1, 6, 2, 4, 3], |n| edges[n])\n  \
+               cs.fold(0, |acc, c| acc * 1000 + c.len() * 100 + c[0] * 10 + c.sum())\n}\n";
+    // [5, 4] (len 2, first 5, sum 9), [1, 2, 3] (3, 1, 6), [6] (1, 6, 6).
+    assert_eq!(int_of_program(src), 259_316_166);
+    let src =
+        "fn main() -> Int {\n  var none: Vec[Int] = Vec()\n  components(none, |n| [n]).len()\n}\n";
+    assert_eq!(int_of_program(src), 0);
+}
+
+/// **ADR-182.** `topo_sort` puts every node after the ones that point at it,
+/// and among the nodes ready at once it takes the earliest listed — so a
+/// sorted list gives the smallest order. AoC 2018 day 7's example.
+#[test]
+fn topo_sort_takes_the_earliest_listed_ready_node() {
+    let src = "fn main() -> Text {\n  var after = Map()\n  \
+               after[\"C\"] = [\"A\", \"F\"]\n  after[\"A\"] = [\"B\", \"D\"]\n  \
+               after[\"B\"] = [\"E\"]\n  after[\"D\"] = [\"E\"]\n  after[\"F\"] = [\"E\"]\n  \
+               after[\"E\"] = []\n  \
+               topo_sort([\"A\", \"B\", \"C\", \"D\", \"E\", \"F\"], |s| after[s]).join(\"\")\n}\n";
+    let (rt, result) = run_main(src);
+    assert!(!rt.has_pending_fault(), "{:?}", rt.fault());
+    assert_eq!(result.as_text(), "CABDFE");
+}
+
+/// **ADR-182.** A cycle has no topological order, and neither does an edge to
+/// a node the list does not have: both fault `NoAnswer`, as a negative
+/// `dijkstra` weight does.
+#[test]
+fn topo_sort_of_a_cycle_or_an_unlisted_node_has_no_answer() {
+    for src in [
+        "fn main() -> Int {\n  topo_sort([1, 2, 3], |n| [n % 3 + 1]).len()\n}\n",
+        "fn main() -> Int {\n  topo_sort([1], |n| [n]).len()\n}\n",
+        "fn main() -> Int {\n  topo_sort([1, 2], |n| if n == 1 { [7] } else { [] }).len()\n}\n",
+    ] {
+        assert_eq!(
+            fault_of_program(src),
+            praxis_runtime::FaultKind::NoAnswer,
+            "{src}"
+        );
+    }
+}
+
 // --- pairs and combinations (ADR-178) --------------------------------------
 
 /// **ADR-178.** `pairs()` answers every `(v[i], v[j])` with `i < j`, in index

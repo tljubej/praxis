@@ -1,0 +1,21 @@
+// `components` and `topo_sort` take every node at once, and the same kind of
+// neighbour function the walks take.
+var links = Map()
+links[1] = [2]
+links[2] = [1, 3]
+links[3] = [2]
+links[4] = [5]
+links[5] = [4]
+links[6] = []
+out(components([1, 2, 3, 4, 5, 6], |n| links[n]))
+
+// AoC 2018 day 7: each step names the steps that wait for it. Listing the steps
+// sorted makes the earliest-listed ready step the alphabetically first.
+var after = Map()
+after["C"] = ["A", "F"]
+after["A"] = ["B", "D"]
+after["B"] = ["E"]
+after["D"] = ["E"]
+after["F"] = ["E"]
+after["E"] = []
+out(topo_sort(after.keys(), |s| after[s]).join(""))

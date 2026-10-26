@@ -1,0 +1,20 @@
+error: program faulted: an argument this algorithm has no answer for
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    after: Map[Text, Vec[Text]] = {"a": ["b"], "b": ["a"]}
+  temps:
+    <tmp#1: Map[Text, Vec[Text]]> = {"a": ["b"], "b": ["a"]}
+    <tmp#3: Text> @ ""a"" = "a"
+    <tmp#4: Vec[Text]> @ "["b"]" = ["b"]
+    <tmp#5: Text> @ ""b"" = "b"
+    <tmp#6: Unit> = Unit
+    <tmp#7> @ "after["a"] = ["b"]" = Unit
+    <tmp#8: Text> @ ""b"" = "b"
+    <tmp#9: Vec[Text]> @ "["a"]" = ["a"]
+    <tmp#10: Text> @ ""a"" = "a"
+    <tmp#11: Unit> = Unit
+    <tmp#12> @ "after["b"] = ["a"]" = Unit
+  …(4 more)

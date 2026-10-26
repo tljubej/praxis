@@ -175,7 +175,7 @@ for `chars`, `fill:` for `grid`) and `grid`'s `ragged` flag. Those come from
 without anybody updating a list.
 
 The lexical fallback offers what is in scope, and that is mostly the stdlib:
-thirty-seven prelude names and seven built-in type names against however many
+thirty-nine prelude names and seven built-in type names against however many
 the file declares. Each carries its description, and a type name — which has no
 scheme, because nothing instantiates `Int` — says `type` as its detail. A
 `match` over an `Option` offers `Some` and `None` with the prelude's sentences;

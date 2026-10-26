@@ -2,8 +2,9 @@
 
 Two things live in this chapter. `Grid[T]` is the rectangular two-dimensional
 collection: fixed width and height, one `T` per cell, indexed `grid[x, y]`. And
-the prelude has twelve graph helpers — the `bfs`, `dfs`, `dijkstra` and A\*
-families, plus `flood_fill` — which take a start state and a closure that
+the prelude has fourteen graph helpers — the `bfs`, `dfs`, `dijkstra` and A\*
+families, `flood_fill`, and `components` and `topo_sort`, which answer about the
+whole graph — which take a start state (or every node) and a closure that
 answers "what is next to here?". They are related because most puzzle graphs
 *are* a grid, but neither needs the other: a walk never sees a grid, and a grid
 knows nothing about search.
@@ -973,6 +974,7 @@ The full list of stops:
 The list is per *family*, not per name: the weight rules bind all five weighted
 helpers, and a `_path` form stops where its `_distance` form does. It is one
 algorithm answering a different question, not a different algorithm.
+`topo_sort` has stops of its own, below.
 
 The last row is worth stating plainly: a walk calls back into your code, and a
 division by zero inside a neighbour function stops the walk rather than letting
@@ -982,3 +984,88 @@ An estimate that merely *overshoots* is not on that list, and that is the one
 place in this family where you are on your own: A\* cannot detect it without
 computing the answer first, so an inadmissible heuristic is a wrong number
 rather than a stop.
+
+### The whole graph: `components` and `topo_sort`
+
+Two helpers ask about every node at once rather than about what one start
+reaches, so they take the **list of nodes** where the walks take a start, and
+then the same neighbour function:
+
+| Helper | Signature |
+|---|---|
+| `components` | `forall T. (Vec[T], (T) -> Vec[T]) -> Vec[Vec[T]]` |
+| `topo_sort` | `forall T. (Vec[T], (T) -> Vec[T]) -> Vec[T]` |
+
+```praxis
+// `components` and `topo_sort` take every node at once, and the same kind of
+// neighbour function the walks take.
+var links = Map()
+links[1] = [2]
+links[2] = [1, 3]
+links[3] = [2]
+links[4] = [5]
+links[5] = [4]
+links[6] = []
+out(components([1, 2, 3, 4, 5, 6], |n| links[n]))
+
+// AoC 2018 day 7: each step names the steps that wait for it. Listing the steps
+// sorted makes the earliest-listed ready step the alphabetically first.
+var after = Map()
+after["C"] = ["A", "F"]
+after["A"] = ["B", "D"]
+after["B"] = ["E"]
+after["D"] = ["E"]
+after["F"] = ["E"]
+after["E"] = []
+out(topo_sort(after.keys(), |s| after[s]).join(""))
+```
+
+```text
+[[1, 2, 3], [4, 5], [6]]
+CABDFE
+```
+
+`components` floods from each listed node that no earlier component took, so the
+components come in list order and each lists its members in the order that flood
+reached them. It treats the neighbour function as **symmetric** — for a grid's
+regions it is, because "same plant, next door" is — and with one-way edges a
+group is what its first node reaches that no earlier group did.
+
+`topo_sort` puts every listed node after every node that points at it: the
+closure answers which nodes must come *after* this one. When several nodes are
+ready at once it takes the one listed earliest, so listing the nodes sorted —
+`after.keys()` is — gives the alphabetically smallest order, which is what that
+puzzle asks for. A node listed twice is one node.
+
+A cycle has no order, and neither does an edge to a node the list does not have:
+both stop the program, as a negative weight does.
+
+```praxis
+var after = Map()
+after["a"] = ["b"]
+after["b"] = ["a"]
+out(topo_sort(after.keys(), |s| after[s]))
+```
+
+```text
+error: program faulted: an argument this algorithm has no answer for
+
+Backtrace:
+#0   <entry>
+
+  locals:
+    after: Map[Text, Vec[Text]] = {"a": ["b"], "b": ["a"]}
+  temps:
+    <tmp#1: Map[Text, Vec[Text]]> = {"a": ["b"], "b": ["a"]}
+    <tmp#3: Text> @ ""a"" = "a"
+    <tmp#4: Vec[Text]> @ "["b"]" = ["b"]
+    <tmp#5: Text> @ ""b"" = "b"
+    <tmp#6: Unit> = Unit
+    <tmp#7> @ "after["a"] = ["b"]" = Unit
+    <tmp#8: Text> @ ""b"" = "b"
+    <tmp#9: Vec[Text]> @ "["a"]" = ["a"]
+    <tmp#10: Text> @ ""a"" = "a"
+    <tmp#11: Unit> = Unit
+    <tmp#12> @ "after["b"] = ["a"]" = Unit
+  …(4 more)
+```

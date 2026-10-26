@@ -350,9 +350,12 @@ only depth-first declines to promise a cheapest one.
 | `a_star_distance` | `(T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Int]` | Cost of the cheapest route to a goal, or `None`. |
 | `a_star_path` | `(T, (T) -> Vec[T], (T, T) -> Int, (T) -> Int, (T) -> Bool) -> Option[Vec[T]]` | The cheapest route to a goal, start to goal inclusive, or `None`. |
 | `flood_fill` | `(T, (T) -> Vec[T]) -> Set[T]` | Every state reached, unordered. |
+| `components` | `(Vec[T], (T) -> Vec[T]) -> Vec[Vec[T]]` | The connected groups of the listed nodes, in list order. |
+| `topo_sort` | `(Vec[T], (T) -> Vec[T]) -> Vec[T]` | The listed nodes, each after the nodes that point at it, the earliest-listed ready node first. |
 
-The first parameter is always the start state and every other parameter is a
-function of it. The weight function takes two adjacent states, the heuristic
+The first parameter is the start state — or, for `components` and `topo_sort`,
+which answer about the whole graph, the list of every node — and every other
+parameter is a function of a state. The weight function takes two adjacent states, the heuristic
 takes one state and estimates the remaining cost, and the goal is a *predicate*
 rather than a value, so a search can stop on a property.
 
@@ -450,7 +453,8 @@ Most prelude names cannot fail. The ones that can:
 | `clamp` | empty range | `low > high`. There is no value to answer with, and inventing one would be a guess. |
 | `gcd` | integer overflow | Only for `Int`'s minimum with itself, whose answer is 2⁶³. |
 | `lcm` | integer overflow | The multiple does not fit an `Int`, which happens easily. |
-| the twelve graph walks | whatever the closures raise | Your neighbour, weight, heuristic or goal function faulted. |
+| the graph helpers | whatever the closures raise | Your neighbour, weight, heuristic or goal function faulted. |
+| `topo_sort` | an argument this algorithm has no answer for | The successors form a cycle, or name a node the list does not have. |
 | `Vec(n, fill)` | size or extent out of range | `n` is negative, or larger than the runtime will allocate at a stroke (2²⁸). |
 | `Grid(w, h, fill)` | size or extent out of range | An extent is negative, or `w × h` is past 2²⁸ cells. |
 

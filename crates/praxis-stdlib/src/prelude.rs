@@ -186,6 +186,16 @@ pub const PRELUDE: &[PreludeEntry] = &[
         "flood_fill",
         "Every state reachable from a start state, unordered, as a `Set`: `flood_fill(start, |s| neighbors(s))`.",
     ),
+    // The two whole-graph helpers (ADR-182). They take the node list where the
+    // walks take a start, because the question is about every node at once.
+    PreludeEntry::new(
+        "components",
+        "The connected groups of a node list, in list order, each as a `Vec` in the order a flood from its first node reached them: `components(nodes, |s| neighbors(s))`. Neighbours are taken to be symmetric.",
+    ),
+    PreludeEntry::new(
+        "topo_sort",
+        "Every listed node after the nodes that point at it, taking the earliest-listed ready node first: `topo_sort(nodes, |s| successors(s))`. Faults (`NoAnswer`) on a cycle or an edge to an unlisted node.",
+    ),
 ];
 
 /// The built-in **type** names (§4.2's six scalars, `Never`, and `Range`), with
@@ -350,6 +360,18 @@ pub const GRAPH_HELPERS: &[GraphHelper] = &[
         &[GraphParam::Start, GraphParam::Neighbours],
         GraphResult::Reached,
     ),
+    GraphHelper::new(
+        "components",
+        RuntimeSymbol::Components,
+        &[GraphParam::Nodes, GraphParam::Neighbours],
+        GraphResult::Components,
+    ),
+    GraphHelper::new(
+        "topo_sort",
+        RuntimeSymbol::TopoSort,
+        &[GraphParam::Nodes, GraphParam::Neighbours],
+        GraphResult::TopologicalOrder,
+    ),
 ];
 
 /// One parameter of a graph helper, as a shape rather than as a type.
@@ -363,6 +385,10 @@ pub const GRAPH_HELPERS: &[GraphHelper] = &[
 pub enum GraphParam {
     /// The state the walk starts from: a `T`.
     Start,
+    /// `Vec[T]` — every node a whole-graph helper answers about (ADR-182).
+    /// Where it is the first parameter, the state type the walk remembers is
+    /// its element, not the `Vec`.
+    Nodes,
     /// `(T) -> Vec[T]` — the states reachable in one step from a given one.
     /// Returning a `Vec` rather than a lazy sequence is what makes the helper
     /// callable from the runtime, which has no way to drive a pipeline.
@@ -401,6 +427,13 @@ pub enum GraphResult {
     /// its own start — so "no route" and "a route of nothing" would be the same
     /// value.
     Path,
+    /// `Vec[Vec[T]]` — the connected groups of the nodes, in list order
+    /// (ADR-182).
+    Components,
+    /// `Vec[T]` — the nodes in a topological order (ADR-182). Its own variant
+    /// rather than [`VisitOrder`](Self::VisitOrder), which is the same type
+    /// and a different promise.
+    TopologicalOrder,
 }
 
 /// One graph prelude helper: the source name, the wrapper it lowers to, and the
@@ -1012,28 +1045,45 @@ mod tests {
         }
     }
 
-    /// Every helper starts from a state and every other parameter is a function
-    /// of it. That is §6.5's shape — "closure-based algorithms that do not
-    /// require materializing a graph object" — and it is what lets one runtime
-    /// calling convention serve all six: the first operand is a value, the rest
-    /// are closures.
+    /// Every helper starts from a state — or, for the two whole-graph helpers,
+    /// from the list of every node (ADR-182) — and every other parameter is a
+    /// function of a state. That is §6.5's shape, "closure-based algorithms
+    /// that do not require materializing a graph object", and it is what lets
+    /// one runtime calling convention serve all of them: the first operand is a
+    /// value, the rest are closures.
+    ///
+    /// The second half pins the split: a helper that takes the node list
+    /// answers about the whole graph, and one that starts from a state does
+    /// not, so neither kind can drift into the other's result.
     #[test]
-    fn a_graph_helper_takes_a_start_state_and_then_only_functions() {
+    fn a_graph_helper_takes_a_start_or_the_nodes_and_then_only_functions() {
         for h in GRAPH_HELPERS {
-            assert_eq!(
-                h.params.first(),
-                Some(&GraphParam::Start),
-                "{} does not start from a state",
+            let first = h.params.first();
+            assert!(
+                matches!(first, Some(GraphParam::Start | GraphParam::Nodes)),
+                "{} does not start from a state or the node list",
                 h.name
             );
             assert!(
-                h.params[1..].iter().all(|p| *p != GraphParam::Start),
-                "{} takes a second bare state",
+                h.params[1..]
+                    .iter()
+                    .all(|p| !matches!(p, GraphParam::Start | GraphParam::Nodes)),
+                "{} takes a second bare state or list",
                 h.name
             );
             assert!(
                 h.params.contains(&GraphParam::Neighbours),
                 "{} has no way to reach a second state",
+                h.name
+            );
+            let whole_graph = matches!(
+                h.result,
+                GraphResult::Components | GraphResult::TopologicalOrder
+            );
+            assert_eq!(
+                first == Some(&GraphParam::Nodes),
+                whole_graph,
+                "{} mixes a node list with a walk's answer (or the reverse)",
                 h.name
             );
         }

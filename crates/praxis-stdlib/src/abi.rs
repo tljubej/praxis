@@ -309,6 +309,10 @@ runtime_symbols! {
     FloatToInt = "praxis_float_to_int": (Ctx, Gc) -> Gc, AllocatesAndFaults;
     FloatToText = "praxis_float_to_text": (Ctx, Gc) -> Gc, Allocates;
     FloodFill = "praxis_flood_fill": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    // ADR-182: the two whole-graph helpers. `topo_sort` faults `NoAnswer` on a
+    // cycle, and both on whatever their closure raises.
+    Components = "praxis_components": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
+    TopoSort = "praxis_topo_sort": (Ctx, Gc, Gc) -> Gc, AllocatesAndFaults;
     GetInput = "praxis_get_input": (Ctx) -> Gc, AllocatesAndFaults;
     // The named-direction neighbourhoods (§6.4). A record of `Option`s, so
     // every direction is answered — including the ones off the edge, which is

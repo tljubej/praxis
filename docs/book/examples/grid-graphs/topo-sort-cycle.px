@@ -1,0 +1,4 @@
+var after = Map()
+after["a"] = ["b"]
+after["b"] = ["a"]
+out(topo_sort(after.keys(), |s| after[s]))

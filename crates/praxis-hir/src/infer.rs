@@ -318,15 +318,31 @@ impl Inferer {
     /// deferred, claimed by `walk`'s own scheme, and re-checked at each call to
     /// `walk`, which is the whole point of the channel.
     fn require_graph_state(&mut self, callee: SymbolId, state: Option<Type>, at: TextRange) {
-        let is_helper = self.names.get(callee).is_some_and(|s| {
-            s.kind == SymbolKind::Builtin && praxis_stdlib::graph_helper(&s.name).is_some()
-        });
-        if !is_helper {
+        let helper = self
+            .names
+            .get(callee)
+            .filter(|s| s.kind == SymbolKind::Builtin)
+            .and_then(|s| praxis_stdlib::graph_helper(&s.name));
+        let Some(helper) = helper else {
             return;
-        }
+        };
         // No first argument means the call's arity is already wrong, and the
         // mismatch has been reported. There is no state type to constrain.
-        let Some(state) = state else { return };
+        let Some(first) = state else { return };
+        // A whole-graph helper's first argument is the node list, so the state
+        // the walk remembers is its element (ADR-182). The call has already been
+        // unified against the scheme, so a well-typed argument is a `Vec` here;
+        // anything else has had its mismatch reported.
+        let state = match helper.params.first() {
+            Some(praxis_stdlib::GraphParam::Nodes) => match self.db.data(self.db.follow(first)) {
+                praxis_typeck::data::TypeData::Collection {
+                    ctor: CollectionCtor::Vec,
+                    args,
+                } if args.len() == 1 => args[0],
+                _ => return,
+            },
+            _ => first,
+        };
         self.require_cap(state, Capability::Kind(CapKind::HashStable), at);
     }
 
@@ -1145,6 +1161,7 @@ impl Inferer {
                         .iter()
                         .map(|p| match p {
                             praxis_stdlib::GraphParam::Start => state,
+                            praxis_stdlib::GraphParam::Nodes => db.vec(state),
                             praxis_stdlib::GraphParam::Neighbours => {
                                 let states = db.vec(state);
                                 db.func(vec![state], states)
@@ -1180,6 +1197,11 @@ impl Inferer {
                             let states = db.vec(state);
                             db.option_of(states)
                         }
+                        praxis_stdlib::GraphResult::Components => {
+                            let group = db.vec(state);
+                            db.vec(group)
+                        }
+                        praxis_stdlib::GraphResult::TopologicalOrder => db.vec(state),
                     };
                     db.func(params, result)
                 }

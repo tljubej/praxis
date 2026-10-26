@@ -10,7 +10,7 @@ unused binding is a warning, `N011`, silenced by naming it; and ADR-168 says
 there is no formatter. **Part D is decided, all sixteen items, and is being
 implemented one item at a time** — see "Part D, as decided" below the table for
 each item's answer and, once it lands, its **Fixed** line. Landed so far: 18,
-19, 21, 22, 23, 24, 27, 28, 29, 30, 32 and 33. The documentation half of the
+19, 21, 22, 23, 24, 27, 28, 29, 30, 31, 32 and 33. The documentation half of the
 same pass landed as `f2ae255` ("The book says what the compiler does today, and
 forty places had stopped saying it"); this is everything it turned up that is
 not a sentence in a document.
@@ -1153,9 +1153,23 @@ an `Option`" is rewritten with the reason the others stay absent. Gates:
 `builtins::an_option_has_one_row_and_it_is_unwrap_or`. Book:
 `records-enums/option-unwrap-or`; corpus: `adr181_option_unwrap_or` (AoC 2024
 day 1 part 2).
-**31.** `components(Vec[T], (T) -> Vec[T]) -> Vec[Vec[T]]` and
-`topo_sort(Vec[T], (T) -> Vec[T]) -> Vec[T]` (Kahn, earliest-listed ready node
-first; a cycle or an edge leaving the list faults `NoAnswer`).
+**31. `components` and `topo_sort` — fixed**
+([ADR-182](../decisions/182-a-whole-graph-helper-takes-every-node.md)).
+Both take the node list where a walk takes a start (`GraphParam::Nodes`, with
+the key requirement moved to the list's element). `components` floods from each
+listed node no earlier group took, in list order; `topo_sort` is Kahn's
+algorithm taking the earliest-listed ready node first, and faults `NoAnswer` on
+a cycle or an edge to an unlisted node, keeping ADR-157's Option-iff-goal rule.
+§6.5's "remain unimplemented" is rewritten. Gates:
+`jit::components_partition_the_nodes_in_list_order`,
+`topo_sort_takes_the_earliest_listed_ready_node`,
+`topo_sort_of_a_cycle_or_an_unlisted_node_has_no_answer` (all three failed
+first); `graph::components_partition_what_the_listed_nodes_reach_in_list_order`,
+`a_topological_order_takes_the_earliest_listed_ready_node`;
+`infer_tests::a_whole_graph_helper_asks_for_a_key_of_the_listed_nodes_element`;
+`prelude::a_graph_helper_takes_a_start_or_the_nodes_and_then_only_functions`.
+Book: `grid-graphs/components-and-topo-sort`, `topo-sort-cycle`; corpus:
+`adr182_components_and_topo_sort` (AoC 2024 day 12, 2018 day 7).
 **32. `Counter.most_common` — fixed**
 ([ADR-183](../decisions/183-the-most-common-counts-come-first-and-a-tie-goes-to-the-key.md)).
 `most_common(n) -> Vec[(T, Int)]`, largest count first, all of them when `n`

@@ -1,0 +1,35 @@
+// ADR-182: `components` and `topo_sort`, the two graph helpers that answer
+// about every node at once.
+//
+// AoC 2024 day 12 part 1 on the puzzle's first example: a region is a component
+// of same-plant neighbours, and its price is its area times its perimeter.
+var garden = read grid(char)
+
+fn same(g: Grid[Char], p: (Int, Int)) -> Vec[(Int, Int)] {
+    g.neighbors4(p).filter(|q| g[q.0, q.1] == g[p.0, p.1])
+}
+
+var regions = components(garden.positions(), |p| same(garden, p))
+out(regions.len())
+out(regions.map(|r| r.len() * r.map(|p| 4 - same(garden, p).len()).sum()).sum())
+
+// AoC 2018 day 7 part 1 on the puzzle's example: each instruction says one step
+// must finish before another can begin.
+var rules = [
+    "Step C must be finished before step A can begin.",
+    "Step C must be finished before step F can begin.",
+    "Step A must be finished before step B can begin.",
+    "Step A must be finished before step D can begin.",
+    "Step B must be finished before step E can begin.",
+    "Step D must be finished before step E can begin.",
+    "Step F must be finished before step E can begin.",
+]
+var after = Map()
+for line in rules {
+    var r = parse(line, `Step {first:word} must be finished before step {then:word} can begin.`)
+    for step in [r.first, r.then] {
+        if !after.contains(step) { after[step] = Vec() }
+    }
+    after[r.first].push(r.then)
+}
+out(topo_sort(after.keys(), |s| after[s]).join(""))

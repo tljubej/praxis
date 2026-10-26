@@ -205,6 +205,8 @@ pub fn address(symbol: RuntimeSymbol) -> *const u8 {
         RuntimeSymbol::FloatToInt => praxis_float_to_int as *const (),
         RuntimeSymbol::FloatToText => praxis_float_to_text as *const (),
         RuntimeSymbol::FloodFill => praxis_flood_fill as *const (),
+        RuntimeSymbol::Components => praxis_components as *const (),
+        RuntimeSymbol::TopoSort => praxis_topo_sort as *const (),
         RuntimeSymbol::GetInput => praxis_get_input as *const (),
         RuntimeSymbol::GridAround4 => praxis_grid_around4 as *const (),
         RuntimeSymbol::GridAround8 => praxis_grid_around8 as *const (),
@@ -8005,6 +8007,102 @@ pub unsafe extern "C" fn praxis_flood_fill(
                 payload.entries.insert(DynamicKey::new(state));
             }
             result
+        }
+    })
+}
+
+/// A whole-graph helper's node list (ADR-182): its items, and the element
+/// descriptor to label an answer of them with — the `Vec`'s own label, or the
+/// first node's when the `Vec` was never told one.
+///
+/// # Safety
+/// `nodes` must be a valid `Vec` `GcRef`.
+unsafe fn node_list(nodes: GcRef) -> (Vec<GcRef>, *const TypeDescriptor) {
+    let p = unsafe { vec_payload(nodes) };
+    let label = if p.element_descriptor.is_null() {
+        p.items
+            .first()
+            .map_or(std::ptr::null(), |n| n.descriptor() as *const _)
+    } else {
+        p.element_descriptor
+    };
+    (p.items.iter().copied().collect(), label)
+}
+
+/// `components(nodes, neighbours)` — the connected groups of `nodes`, in list
+/// order, as a `Vec` of `Vec`s (ADR-182). The outer `Vec` is labelled `VEC` at
+/// every length and each group with the nodes' element label, ADR-149's rule.
+///
+/// # Safety
+/// `ctx` must be live and wired; `nodes` must be a valid `Vec` `GcRef` and
+/// `neighbours` a `(T) -> Vec[T]` closure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_components(
+    ctx: *mut RuntimeContext,
+    nodes: GcRef,
+    neighbours: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_components", ctx, {
+        // SAFETY: the caller upholds ctx/operand validity.
+        unsafe {
+            let scope = NativeScope::new(ctx);
+            let nodes = scope.root(nodes);
+            let (items, label) = node_list(nodes.get());
+            let mut oracle = ClosureOracle {
+                ctx,
+                scope: &scope,
+                neighbours,
+                weight: unit_sentinel(ctx),
+                heuristic: unit_sentinel(ctx),
+                goal: unit_sentinel(ctx),
+            };
+            let groups = match crate::graph::components(&mut oracle, &items) {
+                Ok(groups) => groups,
+                Err(_) => return unit_sentinel(ctx),
+            };
+            let outer = praxis_vec_new(ctx, &crate::collections::VEC as *const _);
+            let op = vec_payload_mut(scope.root(outer));
+            for group in groups {
+                // Every member is rooted by the oracle; the group is pushed
+                // before the next one is built.
+                op.items.push(states_as_vec(ctx, label, &group));
+            }
+            outer
+        }
+    })
+}
+
+/// `topo_sort(nodes, successors)` — the listed nodes, each after every node
+/// that points at it, the earliest-listed ready node first (ADR-182). Faults
+/// `NoAnswer` on a cycle or on an edge to an unlisted node.
+///
+/// # Safety
+/// `ctx` must be live and wired; `nodes` must be a valid `Vec` `GcRef` and
+/// `successors` a `(T) -> Vec[T]` closure.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn praxis_topo_sort(
+    ctx: *mut RuntimeContext,
+    nodes: GcRef,
+    successors: GcRef,
+) -> GcRef {
+    abi_guard!("praxis_topo_sort", ctx, {
+        // SAFETY: the caller upholds ctx/operand validity.
+        unsafe {
+            let scope = NativeScope::new(ctx);
+            let nodes = scope.root(nodes);
+            let (items, label) = node_list(nodes.get());
+            let mut oracle = ClosureOracle {
+                ctx,
+                scope: &scope,
+                neighbours: successors,
+                weight: unit_sentinel(ctx),
+                heuristic: unit_sentinel(ctx),
+                goal: unit_sentinel(ctx),
+            };
+            match crate::graph::topo_order(&mut oracle, &items) {
+                Ok(order) => states_as_vec(ctx, label, &order),
+                Err(_) => unit_sentinel(ctx),
+            }
         }
     })
 }

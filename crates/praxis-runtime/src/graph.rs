@@ -204,6 +204,102 @@ pub fn reachable(oracle: &mut dyn GraphOracle, start: GcRef) -> Result<Vec<GcRef
     bfs_order(oracle, start)
 }
 
+/// `components(nodes, neighbours)` — the connected groups of `nodes`, in list
+/// order (ADR-182).
+///
+/// A flood from each listed node no earlier group took: the group is what
+/// [`bfs_order`] reaches from it, so its members are in the order that flood
+/// reached them, and a node reached by an earlier flood starts nothing. With
+/// symmetric neighbours that is the connected components; with asymmetric ones
+/// it is still a partition of everything reached, each group "what its first
+/// node reaches that no earlier group did".
+pub fn components(
+    oracle: &mut dyn GraphOracle,
+    nodes: &[GcRef],
+) -> Result<Vec<Vec<GcRef>>, Aborted> {
+    let mut seen = Seen::new();
+    let mut groups = Vec::new();
+    for &root in nodes {
+        oracle.retain(root);
+        if !seen.insert(root) {
+            continue;
+        }
+        let mut group = vec![root];
+        let mut queue = VecDeque::from([root]);
+        while let Some(state) = queue.pop_front() {
+            for next in oracle.neighbours(state)? {
+                oracle.retain(next);
+                if seen.insert(next) {
+                    group.push(next);
+                    queue.push_back(next);
+                }
+            }
+        }
+        groups.push(group);
+    }
+    Ok(groups)
+}
+
+/// `topo_sort(nodes, successors)` — the listed nodes, each after every node
+/// that points at it (ADR-182).
+///
+/// Kahn's algorithm, with the ready nodes taken **earliest-listed first**: a
+/// min-heap of list positions, so a sorted list gives the smallest order and
+/// AoC 2018 day 7's "alphabetically first" is the list's order. A node listed
+/// twice is one node at its first position. Each node's successors are asked
+/// for once.
+///
+/// Faults `NoAnswer` on a cycle, which has no order, and on an edge to a node
+/// the list does not have, because the order would have to place a node the
+/// program never named.
+pub fn topo_order(oracle: &mut dyn GraphOracle, nodes: &[GcRef]) -> Result<Vec<GcRef>, Aborted> {
+    // Each distinct node, in first-listed order, and its position.
+    let mut position: KeyMap<usize> = KeyMap::default();
+    let mut order_of: Vec<GcRef> = Vec::new();
+    for &node in nodes {
+        oracle.retain(node);
+        if let std::collections::hash_map::Entry::Vacant(slot) =
+            position.entry(DynamicKey::new(node))
+        {
+            slot.insert(order_of.len());
+            order_of.push(node);
+        }
+    }
+    let mut successors: Vec<Vec<usize>> = Vec::with_capacity(order_of.len());
+    let mut in_degree = vec![0_usize; order_of.len()];
+    for &node in &order_of {
+        let mut out = Vec::new();
+        for next in oracle.neighbours(node)? {
+            oracle.retain(next);
+            let Some(&j) = position.get(&DynamicKey::new(next)) else {
+                return Err(oracle.abort(FaultKind::NoAnswer));
+            };
+            in_degree[j] += 1;
+            out.push(j);
+        }
+        successors.push(out);
+    }
+    let mut ready: BinaryHeap<Reverse<usize>> = (0..order_of.len())
+        .filter(|&i| in_degree[i] == 0)
+        .map(Reverse)
+        .collect();
+    let mut sorted = Vec::with_capacity(order_of.len());
+    while let Some(Reverse(i)) = ready.pop() {
+        sorted.push(order_of[i]);
+        for &j in &successors[i] {
+            in_degree[j] -= 1;
+            if in_degree[j] == 0 {
+                ready.push(Reverse(j));
+            }
+        }
+    }
+    if sorted.len() < order_of.len() {
+        // Every node left over sits on or behind a cycle.
+        return Err(oracle.abort(FaultKind::NoAnswer));
+    }
+    Ok(sorted)
+}
+
 /// `bfs_distance`/`bfs_path`'s one walk: the shortest route from `start` to a
 /// state satisfying `is_goal`, or `None` when no such state is reachable.
 ///
@@ -668,6 +764,53 @@ mod tests {
 
     fn values(t: &Table, states: &[GcRef]) -> Vec<i64> {
         states.iter().map(|s| t.value(*s)).collect()
+    }
+
+    /// **ADR-182.** `components` is a partition of everything reached, in list
+    /// order: a listed node an earlier flood took starts nothing, a node listed
+    /// twice is one node, and with an asymmetric edge the group is what its
+    /// first node reaches that no earlier group did.
+    #[test]
+    fn components_partition_what_the_listed_nodes_reach_in_list_order() {
+        let (_rt, mut t) = table(&[
+            (1, &[2]),
+            (2, &[1, 3]),
+            (3, &[2]),
+            (4, &[5]),
+            (5, &[]),
+            (6, &[]),
+        ]);
+        let nodes: Vec<GcRef> = [6, 3, 1, 5, 4, 6].iter().map(|&n| t.state(n)).collect();
+        let groups = components(&mut t, &nodes).expect("no closure faults");
+        let groups: Vec<Vec<i64>> = groups.iter().map(|g| values(&t, g)).collect();
+        // 6 alone; 3's flood is 3, 2, 1; 5 reaches nothing (its edge to 4 is one
+        // way, from 4); 4 reaches 5, which 5's group already took.
+        assert_eq!(groups, vec![vec![6], vec![3, 2, 1], vec![5], vec![4]]);
+        assert!(components(&mut t, &[]).expect("empty").is_empty());
+    }
+
+    /// **ADR-182.** `topo_order` puts every node after its predecessors, takes
+    /// the earliest-listed ready node first, treats a node listed twice as one
+    /// and counts a doubled edge twice — and refuses a cycle and an edge out of
+    /// the list with `NoAnswer`.
+    #[test]
+    fn a_topological_order_takes_the_earliest_listed_ready_node() {
+        // 3 -> 1, 3 -> 2, 2 -> 1 (twice); 4 is free.
+        let (_rt, mut t) = table(&[(3, &[1, 2]), (2, &[1, 1]), (1, &[]), (4, &[])]);
+        let nodes: Vec<GcRef> = [4, 1, 2, 3, 2].iter().map(|&n| t.state(n)).collect();
+        let order = topo_order(&mut t, &nodes).expect("acyclic");
+        assert_eq!(values(&t, &order), vec![4, 3, 2, 1]);
+        assert_eq!(t.raised, None);
+
+        let (_rt, mut t) = table(&[(1, &[2]), (2, &[3]), (3, &[1]), (4, &[])]);
+        let nodes: Vec<GcRef> = [4, 1, 2, 3].iter().map(|&n| t.state(n)).collect();
+        assert_eq!(topo_order(&mut t, &nodes), Err(Aborted));
+        assert_eq!(t.raised, Some(FaultKind::NoAnswer), "a cycle");
+
+        let (_rt, mut t) = table(&[(1, &[9])]);
+        let nodes = vec![t.state(1)];
+        assert_eq!(topo_order(&mut t, &nodes), Err(Aborted));
+        assert_eq!(t.raised, Some(FaultKind::NoAnswer), "an unlisted node");
     }
 
     /// The two orders are different walks over the same graph, and each one has

@@ -566,6 +566,28 @@ fn record_with_function_field_not_equatable() {
     assert!(has_type_error(src));
 }
 
+/// **ADR-182.** A whole-graph helper's node list is a `Vec[T]`, and what the
+/// walk remembers is `T` — so a node that is a key is fine, and a node that is
+/// a `Vec` is the key diagnostic, at the element and not at the list.
+#[test]
+fn a_whole_graph_helper_asks_for_a_key_of_the_listed_nodes_element() {
+    for name in ["components", "topo_sort"] {
+        let ok = format!("var g = {name}([1, 2], |n| [n])\nout(g)");
+        assert!(errors_of(&ok).is_empty(), "{name}: {:?}", errors_of(&ok));
+        let codes: Vec<String> = analyze(&format!("out({name}([[1]], |v| [v]))"))
+            .diagnostics
+            .iter()
+            .map(|d| d.code().to_string())
+            .collect();
+        assert_eq!(codes, vec!["Y014".to_string()], "{name}");
+    }
+    let wrong_closure = errors_of("out(topo_sort([1], |n| n))");
+    assert!(
+        wrong_closure.iter().any(|e| e.starts_with("Y001")),
+        "{wrong_closure:?}"
+    );
+}
+
 /// **ADR-175.** A by-key sink asks for an orderable *key* and nothing of the
 /// element: a pair is no key (`Y006`, as `sorted_by_key`'s closure gets), and
 /// a pair is a fine element when the key is an `Int`.
@@ -2375,7 +2397,7 @@ fn a_graph_state_requirement_reaches_through_a_generic_function() {
     )));
 }
 
-/// The half a type test cannot see: each of the twelve lowers to its own
+/// The half a type test cannot see: each of the fourteen lowers to its own
 /// runtime call, not to a `CallTarget::User` the backend cannot resolve.
 #[test]
 fn each_graph_helper_reaches_the_backend() {
@@ -2393,6 +2415,8 @@ fn each_graph_helper_reaches_the_backend() {
         "fn main() -> Option[Vec[Int]] \
          { a_star_path(1, |n| steps(n), |a, b| 1, |n| 0, |n| n == 9) }",
         "fn main() -> Set[Int] { flood_fill(1, |n| steps(n)) }",
+        "fn main() -> Vec[Vec[Int]] { components([1, 2], |n| steps(n)) }",
+        "fn main() -> Vec[Int] { topo_sort([1, 2], |n| steps(n)) }",
     ];
     // One program per row of the table, so a helper added without a lowering
     // fails here rather than at the first program that calls it.
