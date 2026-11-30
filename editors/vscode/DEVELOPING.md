@@ -115,7 +115,7 @@ That writes `editors/vscode/praxis-<version>.vsix`. Install it from the
 Extensions view's `…` menu → **Install from VSIX…**, or with the CLI:
 
 ```bash
-code --install-extension editors/vscode/praxis-0.3.0.vsix
+code --install-extension editors/vscode/praxis-0.4.0.vsix
 ```
 
 Then set `praxis.binaryPath` to an absolute path to the built binary, or put
@@ -178,10 +178,10 @@ registry, and the Marketplace one is the awkward part — see the ADR.
 
 **The version tracks the compiler's minor.** The extension is a launcher for a
 particular toolchain, and a user who installs it should get one that speaks to
-the compiler `cargo install praxis-cli` gives them, so `0.3.x` of this extension
-belongs to `0.3.x` of the workspace. Gate 7 in `grammar.rs` enforces the major
+the compiler `cargo install praxis-cli` gives them, so `0.4.x` of this extension
+belongs to `0.4.x` of the workspace. Gate 7 in `grammar.rs` enforces the major
 and minor and leaves the patch free, which is what lets an extension-only fix
-ship as `0.3.1` without a compiler release.
+ship as `0.4.1` without a compiler release.
 
 So a release is: `just set-version X.Y.Z` at the root, bump `"version"` here to
 match, set the version the book and this file print by hand — gate 14 in

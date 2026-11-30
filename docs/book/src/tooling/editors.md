@@ -495,8 +495,8 @@ It is on the [Visual Studio
 Marketplace](https://marketplace.visualstudio.com/items?itemName=tljubej.praxis)
 and on [Open VSX](https://open-vsx.org/extension/tljubej/praxis), which is
 where VSCodium, Cursor, Windsurf and `code-server` look. The two carry the same
-`.vsix`, and the version tracks the compiler's minor: `0.3.x` of the extension
-is for `0.3.x` of the toolchain.
+`.vsix`, and the version tracks the compiler's minor: `0.4.x` of the extension
+is for `0.4.x` of the toolchain.
 
 The extension ships no compiler. `cargo install praxis-cli` puts `praxis` on
 `PATH`, which is where it looks by default; otherwise point

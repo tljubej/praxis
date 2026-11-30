@@ -1,8 +1,23 @@
 # Changelog
 
-The extension's version tracks the compiler's minor: `0.3.x` of this extension
-is for `0.3.x` of the `praxis` toolchain. Install the compiler with
+The extension's version tracks the compiler's minor: `0.4.x` of this extension
+is for `0.4.x` of the `praxis` toolchain. Install the compiler with
 `cargo install praxis-cli`.
+
+## 0.4.0 — 2026-11-30
+
+- The grammar paints `hex` and `bin` as parser atomics inside a `read`, and
+  `\{` and `\}` as template escapes — the two atomics and the two escapes the
+  `0.4.0` compiler adds (ADR-172, ADR-171).
+- The first warnings. `P003`, an operator that begins a line after a block and
+  so continues it, is shown as a warning with a quick fix for each reading;
+  `N011`, a binding nothing reads, is greyed out and carries the rename to
+  `_name` that silences it. Every other diagnostic is still an error.
+
+Everything else new in `0.4.0` — match guards, negative literal patterns,
+record types in annotations and two dozen new methods — is served by the
+binary, so hover, completion and diagnostics pick it up with no change on this
+side.
 
 ## 0.3.0 — 2026-08-30
 
